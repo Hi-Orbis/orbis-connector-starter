@@ -4,7 +4,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        请先查阅[在线开发手册](https://orbis-sdk.github.io/orbis-connector-starter/)。仅附脱敏样本，不要粘贴凭据或私人数据。[安全与版权问题请私下报告](mailto:hi.orbisapp+legal@gmail.com)。
+        请先查阅[在线开发手册](https://hi-orbis.github.io/orbis-connector-starter/)。仅附脱敏样本，不要粘贴凭据或私人数据。[安全与版权问题请私下报告](mailto:hi.orbisapp+legal@gmail.com)。
   - type: input
     id: context
     attributes:

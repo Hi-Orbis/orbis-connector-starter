@@ -1,7 +1,7 @@
 blank_issues_enabled: false
 contact_links:
   - name: 在线开发手册
-    url: https://orbis-sdk.github.io/orbis-connector-starter/
+    url: https://hi-orbis.github.io/orbis-connector-starter/
     about: 查询模板、接口、测试与部署步骤。
   - name: 私下报告安全或版权问题
     url: mailto:hi.orbisapp+legal@gmail.com
