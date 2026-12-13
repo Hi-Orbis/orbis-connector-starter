@@ -1,0 +1,11 @@
+node_modules/
+.DS_Store
+.env
+.env.*
+*.log
+.test-*/
+my-plugins/
+_site/
+_docs/
+*.zip
+!dist/*.zip

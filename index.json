@@ -1,0 +1,96 @@
+{
+  "schemaVersion": 1,
+  "name": "Orbis Open Connectors",
+  "plugins": [
+    {
+      "id": "org.orbis.connector.archive-audio",
+      "name": "Internet Archive 公版音频",
+      "mediaType": "audio",
+      "version": "1.0.0",
+      "apiVersion": "0.1",
+      "author": "Orbis Open Connectors",
+      "description": "浏览 LibriVox 有声书，以及有公版标记的 Musopen 古典录音。",
+      "license": "MIT",
+      "languages": [
+        "zh-CN",
+        "en",
+        "mul"
+      ],
+      "permissions": {
+        "network": {
+          "origins": [
+            "https://archive.org",
+            "https://*.archive.org"
+          ]
+        }
+      },
+      "download": {
+        "url": "dist/org.orbis.connector.archive-audio.zip",
+        "sha256": "1d426b008b595bc38122b0ee23657b5c72406540e2c011163574bae09a298b30",
+        "size": 10928
+      },
+      "updatedAt": "2026-11-29T07:26:19.568Z"
+    },
+    {
+      "id": "org.orbis.connector.gutendex",
+      "name": "Project Gutenberg 公版经典",
+      "mediaType": "novel",
+      "version": "1.0.1",
+      "apiVersion": "0.1",
+      "author": "Orbis Open Connectors",
+      "description": "通过 Gutendex 查找在美国属于公有领域的 Project Gutenberg 电子书。",
+      "license": "MIT",
+      "languages": [
+        "en",
+        "zh",
+        "fr",
+        "de",
+        "ja",
+        "es"
+      ],
+      "permissions": {
+        "network": {
+          "origins": [
+            "https://gutendex.com",
+            "https://www.gutenberg.org",
+            "https://*.gutenberg.org"
+          ]
+        }
+      },
+      "download": {
+        "url": "dist/org.orbis.connector.gutendex.zip",
+        "sha256": "d73578b15df6d42b7486c06433ee04b22a45e12c49d2336597f4046106154133",
+        "size": 13657
+      },
+      "updatedAt": "2026-12-01T02:18:01.133Z"
+    },
+    {
+      "id": "org.orbis.connector.subsonic",
+      "name": "OpenSubsonic / Navidrome",
+      "mediaType": "audio",
+      "version": "1.0.0",
+      "apiVersion": "0.1",
+      "author": "Orbis Open Connectors",
+      "description": "浏览并播放你有权访问的 OpenSubsonic / Navidrome 音乐库。",
+      "license": "MIT",
+      "languages": [
+        "zh-CN",
+        "en"
+      ],
+      "permissions": {
+        "network": {
+          "origins": [
+            "https://demo.navidrome.org"
+          ]
+        }
+      },
+      "download": {
+        "url": "dist/org.orbis.connector.subsonic.zip",
+        "sha256": "f5d7b55588142fc300fad44e6bd4680c2b822b442cda603fb83452d84b0b376f",
+        "size": 13884
+      },
+      "updatedAt": "2026-11-29T07:23:00.567Z"
+    }
+  ],
+  "updatedAt": "2026-12-01T02:18:01.133Z"
+}

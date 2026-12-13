@@ -1,0 +1,361 @@
+/** Orbis 0.1 数据插件。入口：export default function createPlugin(host)。 */
+export type MediaType = 'novel' | 'manga' | 'video' | 'audio';
+export type Feature = 'browse' | 'filters' | 'account' | 'library' | 'bookshelf' | 'recommend'
+  | 'tags' | 'authorSearch' | 'tagSearch'
+  | 'related' | 'accountProfile' | 'removeFromLibrary' | 'likeReview' | 'spoiler' | 'reviewSort'
+  | 'reviews' | 'chapterReviews' | 'postReview' | 'checkIn' | 'lyrics' | 'comments' | 'danmaku';
+export type Charset = 'utf-8' | 'gbk' | 'gb18030' | 'latin1';
+export interface Manifest {
+  id: string; name: string; version: string; apiVersion: '0.1';
+  mediaType: MediaType; entry: 'index.js'; languages: string[];
+  author: string; license: string; description?: string;
+  /** Public HTTPS base (may include an API prefix); mirrors need a declared network origin. */
+  baseUrl?: string;
+  mirrors?: (string | {label?: string; url: string})[];
+  /** Opt in to the corresponding App controls; a method alone does not enable its control. */
+  features?: Feature[];
+  /** Miru package IDs for which this native plugin provides a replacement. */
+  replacesMiruPackages?: string[];
+  /** Exact HTTPS origins; https://*.example.com covers subdomains, not example.com. */
+  permissions: { network: { origins: string[] } };
+}
+export interface Request {
+  url: string;
+  method?: 'GET' | 'POST';
+  headers?: Record<string, string>;
+  body?: string;
+  /** Charset for the request body and response bytes. Encode query/form fields separately. */
+  charset?: Charset;
+}
+export interface Response {
+  status: number;
+  /** Header names are normalized to lower case by the host. */
+  headers: Record<string, string>;
+  body: string;
+}
+export type ErrorCode = 'BAD_INPUT' | 'AUTH_REQUIRED' | 'ACCESS_DENIED'
+  | 'CAPTCHA_REQUIRED' | 'NETWORK_ERROR' | 'UNSUPPORTED_METHOD'
+  | 'RATE_LIMITED' | 'NOT_FOUND' | 'HTTP_ERROR' | 'PARSE_ERROR'
+  | 'PERMISSION_DENIED' | 'OUTPUT_INVALID' | 'CANCELLED' | 'TIMEOUT';
+export interface PluginError extends Error {
+  code: ErrorCode; retryAfterMs?: number; verifyUrl?: string;
+}
+/** Serializable snapshot, not a DOM handle. html is inner markup. */
+export interface HtmlNode {
+  text: string; html: string; outerHtml: string; attrs: Record<string, string>;
+}
+export interface XPathResult {
+  /** First node's text and all node texts in document order; '' / [] when absent. */
+  text: string; texts: string[]; attr: string; attrs: string[]; htmls: string[];
+}
+export interface HtmlBlocksOptions {
+  /** URL of the fetched page, for relative image URLs. */
+  baseUrl?: string;
+  referer?: string;
+  /** Try image URLs in this order, skipping placeholders and unauthorized origins. */
+  imageAttrs?: string[];
+  removeSelectors?: string[];
+}
+export interface HostHtml {
+  select(content: string, selector: string): Promise<HtmlNode[]>;
+  first(content: string, selector: string): Promise<HtmlNode | null>;
+  xpath(content: string, expression: string): Promise<XPathResult>;
+  /** Extract ordered paragraphs and images; never returns executable page markup. */
+  blocks(content: string, selector: string, options?: HtmlBlocksOptions): Promise<NovelBlock[]>;
+}
+export interface HostCharset {
+  /** Encode text to percent-escaped bytes; charset defaults to UTF-8. */
+  encodeComponent(text: string, charset?: Charset): Promise<string>;
+  encodeForm(fields: Record<string, string>, charset?: Charset): Promise<string>;
+}
+export type DigestEncoding = 'hex' | 'base64' | 'base64url';
+export type ByteEncoding = 'utf8' | 'hex' | 'base64';
+export interface AesInput {
+  mode: 'cbc' | 'ecb'; key: string; iv?: string; data: string;
+  keyEncoding?: ByteEncoding; ivEncoding?: ByteEncoding;
+}
+export interface HostCrypto {
+  md5(text: string): Promise<string>;
+  sha1(text: string): Promise<string>;
+  /** Digest encodings default to hex; base64url is unpadded (OAuth PKCE). */
+  sha256(text: string, encoding?: DigestEncoding): Promise<string>;
+  hmacSha256(key: string, text: string, encoding?: DigestEncoding): Promise<string>;
+  base64Encode(text: string): Promise<string>;
+  base64Decode(text: string): Promise<string>;
+  /** AES-128/192/256 with PKCS#7; CBC requires a 16-byte IV. */
+  aesEncrypt(input: AesInput & {dataEncoding?: ByteEncoding; outputEncoding?: 'base64' | 'hex'}): Promise<string>;
+  aesDecrypt(input: AesInput & {dataEncoding?: 'base64' | 'hex'; outputEncoding?: ByteEncoding}): Promise<string>;
+  /** Raw integer modular exponentiation, without an RSA padding scheme. */
+  rsaModPow(input: {messageHex: string; exponentHex: string; modulusHex: string; padHexLength?: number}): Promise<string>;
+  zlibInflate(base64Data: string): Promise<string>;
+  krcDecode(base64Data: string): Promise<string>;
+}
+export interface Host {
+  /** Only approved origins; host enforces limits, redirects and call cancellation. */
+  request(request: Request): Promise<Response>;
+  /** ACCESS_DENIED 可附白名单 HTTPS verifyUrl，由用户在可见的应用内 WebView 完成验证。 */
+  error(code: ErrorCode, message: string, extra?: {retryAfterMs?: number; verifyUrl?: string}): PluginError;
+  html: HostHtml;
+  charset: HostCharset;
+  crypto: HostCrypto;
+  /** Secure random bytes; up to 65,536 per call. */
+  random(size: number): ArrayBuffer;
+}
+export type MetadataScalar = string | number | boolean | null;
+export type MetadataValue = MetadataScalar | MetadataValue[] | {[key: string]: MetadataValue};
+export interface Credit { name: string; id?: string; role?: string; character?: string; job?: string; avatarUrl?: string }
+export interface RatingInfo {
+  value: number; scale?: number; voteCount?: number; rank?: number;
+  distribution?: number[] | Record<string, number>; source?: string;
+}
+export interface Markers { introStartMs?: number; introEndMs?: number; creditsStartMs?: number; creditsEndMs?: number }
+export interface CatalogFields extends Markers {
+  metadata?: Record<string, MetadataValue>; markers?: Markers | MetadataValue[];
+  credits?: {cast?: Credit[]; crew?: Credit[]} | Credit[]; cast?: Credit[]; crew?: Credit[];
+  rating?: number | RatingInfo; ratingInfo?: RatingInfo; reviews?: Review[]; embeddedReviews?: Review[];
+  wordCount?: number; externalIds?: Record<string, string | number>;
+  trailer?: Resource | string; trailerUrl?: string; subtitles?: Resource[];
+}
+export interface Item extends CatalogFields {
+  /** Stable source identifier, never a title, index or expiring playback URL. */
+  id: string;
+  title: string;
+  url: string;
+  cover?: Resource;
+  authors?: string[];
+  /** Opaque author identity for a source-scoped search (1–1024 characters). */
+  authorId?: string;
+  artist?: string;
+  description?: string;
+  sourceName?: string;
+  tags?: string[];
+  /** Display label → opaque tag identity; up to 16 non-empty pairs (key ≤64, ID ≤512). */
+  tagIds?: Record<string, string>;
+  isComplete?: boolean;
+  lastUpdate?: string;
+  update?: string;
+  /** Optional display metadata for albums/playlists. */
+  kind?: string; subtitle?: string; trackCount?: number;
+}
+/** Page numbers start at 1. Use null, not 0, to mark the last page. */
+export interface Page<T> { items: T[]; nextPage: number | null }
+export interface AccountProfile { loggedIn?: boolean; nickname?: string; name?: string }
+export interface SourceAccountProfile {
+  displayName?: string; handle?: string; avatarUrl?: string; tierLabel?: string;
+  vipActive?: boolean; vipExpiresAt?: string; quotaSummary?: string; signedIn?: boolean;
+}
+export interface LoginField {
+  key: string; label: string; type?: 'text' | 'password' | 'captcha'; secret?: boolean;
+  /** captcha 图可指向同站的 /checkcode.php 等白名单 HTTPS 地址；宿主用本插件的会话取图，供用户输入。 */
+  imageUrl?: string;
+}
+export interface LoginUi {
+  qrLogin?: boolean;
+  fields?: LoginField[];
+  /** 站点正式登录页：用户在应用内网页登录、扫码或过验证码，无需插件重写登录表单。 */
+  webLoginUrl?: string;
+  webLoginDesktopUrl?: string;
+  captureWebCookies?: boolean;
+  requiredCookies?: string[];
+  requireAnyCookie?: boolean;
+  cookieProbeUrls?: string[];
+  webUserAgent?: string;
+  registerUrl?: string;
+  tips?: string;
+}
+export interface QrLoginInput extends PluginInput {
+  origin?: string;
+}
+export interface QrLoginStart {
+  qrText?: string; qrUrl?: string; imageBase64?: string; imageUrl?: string;
+  /** Seconds from receipt. Defaults to 180, capped at 900. Nonpositive means expired. */
+  expiresIn?: number;
+  launchUrl?: string; qrId?: string;
+  context?: Record<string, unknown>; message?: string;
+}
+export interface QrLoginPollInput extends QrLoginInput {
+  qrId?: string; context?: Record<string, unknown>;
+}
+export interface QrLoginPoll {
+  status: 'pending' | 'scanned' | 'confirmed' | 'expired' | 'error';
+  message?: string; context?: Record<string, unknown>;
+  cookie?: string; cookies?: Record<string, string>;
+  cookiesByOrigin?: Record<string, Record<string, string> | string>;
+  token?: string; authorization?: string; headers?: Record<string, string>; origin?: string;
+  user?: string | {nickname?: string; name?: string; username?: string};
+}
+export type FilterValues = Record<string, string[]>;
+export interface FilterGroup {
+  title: string; default?: string; min?: number; max?: number;
+  /** Stable option key → localized label. */
+  options: Record<string, string>;
+}
+export interface Setting {
+  key: string; title: string; description?: string;
+  role?: 'mirror' | 'line' | 'domain' | 'baseUrl';
+  type?: 'text' | 'toggle' | 'radio' | 'secret'; options?: Record<string, string>; secret?: boolean;
+  defaultValue?: string | boolean;
+}
+/** Includes the same optional tags, update status and metadata as a list Item. */
+export interface Detail extends Item { description: string; authors: string[] }
+/** chapters({itemId, page}) returns at most 1,000 per page and 10,000 unique IDs in total. */
+export interface Chapter extends CatalogFields {
+  /** Opaque and stable within its item, including across seasons and lines. */
+  id: string; title: string;
+  /** Optional video season / catalogue group label. */
+  group?: string;
+  seasonId?: string; seasonTitle?: string; seasonNumber?: number; episodeNumber?: number;
+  editionId?: string; lineId?: string; lineTitle?: string;
+  airDate?: string; synopsis?: string; stillUrl?: string; tags?: string[];
+  artist?: string;
+  artistId?: string; album?: string; albumId?: string;
+  isrc?: string;
+  durationMs?: number; cover?: Resource; playable?: boolean; trial?: boolean;
+  vip?: boolean; quality?: string;
+}
+export interface Resource {
+  url: string;
+  label?: string; language?: string; format?: string; mimeType?: string;
+  /** Referer, User-Agent, Accept, Accept-Language or Origin. Account-enabled resolve streams also accept vault-bound Authorization. */
+  headers?: Record<string, string>;
+}
+export type NovelBlock = {type: 'paragraph'; text: string} | {type: 'image'; resource: Resource};
+export interface NovelContent {
+  kind: 'novel';
+  /** Non-empty, in reading order. A pure illustration chapter needs no dummy paragraph. */
+  blocks: NovelBlock[];
+}
+export interface MangaContent { kind: 'manga'; pages: Resource[] }
+export interface VideoContent {
+  kind: 'video';
+  sources: (Resource & {
+    id: string; label: string;
+    mimeType: 'video/mp4' | 'application/vnd.apple.mpegurl' | 'application/dash+xml';
+    /** Unix epoch milliseconds, null when unknown; not a cache lifetime guarantee. */
+    expiresAt: number | null;
+  })[];
+  /** Return [] if the episode has no subtitles. */
+  subtitles: (Resource & {
+    label: string; language?: string;
+    mimeType: 'text/vtt' | 'application/x-subrip' | 'text/srt' | 'text/x-ssa' | 'text/x-ass' | 'text/plain'
+      | 'application/ttml+xml' | 'application/xml' | 'text/xml' | 'application/zip' | 'application/x-zip-compressed';
+  })[];
+  danmaku?: (Resource & {label?: string; mimeType?: 'application/xml' | 'text/xml' | 'application/json' | 'text/plain'})[];
+}
+export interface AudioContent {
+  kind: 'audio';
+  /** The source may explicitly identify a permitted preview segment. */
+  notice?: string;
+  /** Search hint when this catalogue cannot supply a complete track. */
+  fallbackQuery?: string;
+  /** Signals preview/catalogue-only playback, including when sources is empty. */
+  previewOnly?: boolean;
+  sources: (Resource & {
+    id: string; label: string;
+    mimeType:
+      | 'audio/mpeg'
+      | 'audio/mp3'
+      | 'audio/mp4'
+      | 'audio/aac'
+      | 'audio/flac'
+      | 'audio/x-flac'
+      | 'audio/wav'
+      | 'audio/x-wav'
+      | 'audio/ogg'
+      | 'audio/webm'
+      | 'application/vnd.apple.mpegurl'
+      /** Legacy SDK alias; use application/vnd.apple.mpegurl for App playback. */
+      | 'application/x-mpegurl';
+    trial?: boolean;
+    expiresAt: number | null;
+  })[];
+}
+export interface Lyrics {
+  format: 'lrc' | 'yrc' | 'krc' | 'qrc' | 'vtt' | 'srt' | 'ttml'; text: string;
+  translation?: string; romaji?: string; instrumental?: boolean;
+  /** Untimed fallback when text has no valid synchronized lines. */
+  plainText?: string;
+}
+export interface DiscussionFields {
+  spoiler?: boolean; liked?: boolean; likeCount?: number; sort?: string; createdAt?: string; chapterId?: string;
+}
+export interface Comment extends DiscussionFields {
+  id?: string; author?: string; content: string; likedCount?: number; timeLabel?: string;
+  replyAuthor?: string; replyContent?: string;
+}
+/** A work review, chapter comment or reply. IDs are stable at the source. */
+export interface Review extends DiscussionFields {
+  id: string;
+  /** Non-empty when this item has a readable reply thread via reviews({ ..., threadId }). */
+  threadId?: string;
+  title?: string; author: string; content: string; date?: string;
+  replyCount?: number; rating?: number;
+}
+export interface ActionResult { ok?: boolean; message?: string }
+export interface DanmakuAnime {
+  animeId: string; animeTitle: string; season?: string;
+  episodes: {episodeId: string; episodeTitle: string; episodeNumber?: number}[];
+}
+export interface DanmakuResult {
+  format?: 'xml' | 'json'; content?: string;
+  url?: string; headers?: Resource['headers'];
+  comments?: (({timeMs: number} | {p: string}) & {
+    text: string; mode?: number | string; color?: number | string;
+  })[];
+}
+export interface PluginInput {
+  settings?: Record<string, string>;
+  /** Local selection; baseUrl retains the declared base's path. */
+  activeOrigin?: string; baseUrl?: string;
+}
+export interface ChapterInput extends PluginInput { itemId: string; chapterId: string }
+export interface AudioSettingsInput extends PluginInput {}
+export interface ResolveInput extends ChapterInput, AudioSettingsInput {
+  title?: string; artist?: string; durationMs?: number; preferredLevel?: string;
+}
+export interface Plugin {
+  /** Optional with account: omit these methods to use the host's cookie/token form. */
+  loginUi?(input?: PluginInput): Promise<LoginUi>;
+  qrLoginStart?(input: QrLoginInput): Promise<QrLoginStart>;
+  qrLoginPoll?(input: QrLoginPollInput): Promise<QrLoginPoll>;
+  login?(values: PluginInput & {[field: string]: string | Record<string, string> | undefined}): Promise<{success: boolean; session?: {cookie?: string; token?: string}}>;
+  logout?(input?: PluginInput): Promise<ActionResult>;
+  profile?(input?: PluginInput): Promise<AccountProfile>;
+  account?(input?: PluginInput): Promise<AccountProfile>;
+  accountProfile?(input?: PluginInput): Promise<SourceAccountProfile>;
+  /** With only a filter selected the host may pass an empty query. */
+  search(input: {
+    query: string; page: number; filter?: FilterValues;
+    field?: 'author' | 'tag' | 'title' | 'all'; authorId?: string; tagId?: string;
+  } & AudioSettingsInput): Promise<Page<Item>>;
+  /** Required when manifest.features contains browse. */
+  latest?(input: {page: number} & AudioSettingsInput): Promise<Page<Item>>;
+  /** Personal collection using the host session; AUTH_REQUIRED if signed out. */
+  library?(input: {page: number} & AudioSettingsInput): Promise<Page<Item>>;
+  /** bookshelf enables writes to the remote collection; independent of library (listing). */
+  addToLibrary?(input: PluginInput & {itemId: string}): Promise<ActionResult>;
+  removeFromLibrary?(input: PluginInput & {itemId: string}): Promise<ActionResult>;
+  recommend?(input: PluginInput & {itemId: string}): Promise<ActionResult>;
+  related?(input: PluginInput & {itemId: string; relation?: string; page: number}): Promise<Page<Item>>;
+  /** reviews and chapterReviews share a reader; pass threadId to load replies. */
+  reviews?(input: PluginInput & {itemId: string; chapterId?: string; threadId?: string; sort?: string; page: number}): Promise<Page<Review>>;
+  postReview?(input: PluginInput & {itemId: string; chapterId?: string; threadId?: string; title?: string; content: string; spoiler?: boolean}): Promise<ActionResult>;
+  likeReview?(input: PluginInput & {itemId: string; reviewId: string; chapterId?: string; threadId?: string; liked: boolean}): Promise<ActionResult>;
+  checkIn?(input?: PluginInput): Promise<ActionResult>;
+  filters?(input: PluginInput & {filter?: FilterValues}): Promise<{items: Record<string, FilterGroup>}>;
+  settings?(input?: PluginInput): Promise<{items: Setting[]}>;
+  /** Optional lightweight freshness check for a saved item. */
+  checkUpdate?(input: PluginInput & {itemId: string; url: string}): Promise<{update?: string}>;
+  detail(input: {itemId: string} & AudioSettingsInput): Promise<Detail>;
+  chapters(input: {itemId: string; page: number} & AudioSettingsInput): Promise<Page<Chapter>>;
+  read?(input: ChapterInput): Promise<NovelContent | MangaContent>;
+  resolve?(input: ResolveInput): Promise<VideoContent | AudioContent>;
+  resolveShareUrl?(input: ResolveInput & {url: string; shareUrl: string}): Promise<VideoContent>;
+  /** Required when manifest.features contains lyrics. */
+  lyrics?(input: ChapterInput & AudioSettingsInput): Promise<Lyrics>;
+  searchDanmaku?(input: {query: string; episode?: number} & AudioSettingsInput): Promise<{animes: DanmakuAnime[]}>;
+  getDanmaku?(input: {episodeId: string; animeId?: string; title?: string; episode?: number} & AudioSettingsInput): Promise<DanmakuResult>;
+  /** Optional chapter, audio or video comments. */
+  comments?(input: PluginInput & {itemId?: string; chapterId: string; page?: number}): Promise<{items: Comment[]; nextPage?: number | null; hasMore?: boolean}>;
+}
+export type PluginFactory = (host: Host) => Plugin;

@@ -1,0 +1,14 @@
+{
+  "id": "org.example.connector.novel-html",
+  "name": "示例网页小说源",
+  "version": "0.1.0",
+  "apiVersion": "0.1",
+  "mediaType": "novel",
+  "entry": "index.js",
+  "languages": ["zh-CN"],
+  "author": "Orbis模板",
+  "license": "UNLICENSED",
+  "description": "用 CSS 选择器接入网页小说，保留分卷、正文分页与插图。",
+  "features": ["browse", "filters"],
+  "permissions": {"network": {"origins": ["https://catalog.example.invalid"]}}
+}

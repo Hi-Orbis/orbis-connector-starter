@@ -1,0 +1,17 @@
+{
+  "id": "org.example.connector.audio",
+  "name": "示例音乐源",
+  "version": "0.1.0",
+  "apiVersion": "0.1",
+  "mediaType": "audio",
+  "entry": "index.js",
+  "languages": ["zh-CN"],
+  "author": "Orbis模板",
+  "license": "UNLICENSED",
+  "features": ["browse", "filters", "lyrics", "comments", "account"],
+  "permissions": {
+    "network": {
+      "origins": ["https://catalog.example.invalid", "https://media.example.invalid"]
+    }
+  }
+}

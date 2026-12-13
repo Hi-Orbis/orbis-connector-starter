@@ -1,0 +1,14 @@
+{
+  "id": "org.orbis.connector.subsonic",
+  "name": "OpenSubsonic / Navidrome",
+  "version": "1.0.0",
+  "apiVersion": "0.1",
+  "mediaType": "audio",
+  "entry": "index.js",
+  "languages": ["zh-CN", "en"],
+  "author": "Orbis Open Connectors",
+  "license": "MIT",
+  "description": "浏览并播放你有权访问的 OpenSubsonic / Navidrome 音乐库。",
+  "features": ["browse", "filters", "lyrics"],
+  "permissions": {"network": {"origins": ["https://demo.navidrome.org"]}}
+}

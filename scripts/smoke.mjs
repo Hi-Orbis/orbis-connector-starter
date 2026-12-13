@@ -1,0 +1,665 @@
+#!/usr/bin/env node
+// Four-stage live smoke test CLI for Orbis 0.1 connectors.
+// Mirrors Orbis's in-app 来源检测 (PluginHealthCheck) in an isolated Node VM sandbox.
+import {readFile} from 'node:fs/promises';
+import {join, resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {parseArgs} from 'node:util';
+import vm from 'node:vm';
+import {validatePackageFiles} from '../market/package.mjs';
+import {createTestHost} from '../sdk/host-helpers.mjs';
+import {originMatches, validateMethods, validateResource, validateResult} from '../sdk/validate.mjs';
+
+const USAGE = [
+  '用法：',
+  '  npm run smoke -- <plugin-dir> [选项]',
+  '  node scripts/smoke.mjs <plugin-dir> [--query=关键词] [--settings=\'{"key":"val"}\']',
+  '',
+  '选项：',
+  '  --query <文本>      搜索关键词（仅支持搜索的连接器必填；支持 browse 时会同时测 latest 与 search）',
+  '  --settings <JSON>   传入插件设置的 JSON 对象，例如 \'{"region":"0","imageFormat":"1"}\'',
+  '  --item <itemId>     指定第 3 步详情与目录使用的作品 ID（默认取列表第一项）',
+  '  --chapter <id>      指定第 4 步阅读或解析使用的章节 ID（默认取目录第一项）',
+  '  --timeout <毫秒>    单次网络请求超时时间（默认 15000）',
+  '  --skip-media        跳过封面、漫画图与音视频流的可达性探测',
+  '  --json              以 JSON 格式输出完整检测报告',
+  '  --help              显示帮助',
+].join('\n');
+
+const PUBLIC_HEADERS = new Set(['referer', 'accept', 'accept-language', 'user-agent', 'origin']);
+const FORBIDDEN_HEADERS = new Set(['host', 'connection', 'content-length', 'transfer-encoding', 'range', 'accept-encoding']);
+const TOKEN_HEADER = /^[a-z0-9!#$%&'*+.^_`|~-]+$/;
+
+function allowedRequestHeader(key, accountHeaders) {
+  const lower = key.toLowerCase();
+  if (PUBLIC_HEADERS.has(lower) || lower === 'content-type' || lower === 'cookie') return true;
+  return Boolean(
+    accountHeaders &&
+    TOKEN_HEADER.test(lower) &&
+    !FORBIDDEN_HEADERS.has(lower) &&
+    !lower.startsWith('proxy-')
+  );
+}
+
+function formatBytes(bytes) {
+  if (!Number.isFinite(bytes) || bytes < 0) return '0 B';
+  if (bytes < 1024) return bytes + ' B';
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+  return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
+}
+
+function looksLikeImage(bytes, contentType = '') {
+  if (bytes.length < 4) return false;
+  const ct = contentType.toLowerCase();
+  if (ct.includes('text/html') || ct.includes('application/json')) return false;
+  // JPEG, PNG, GIF, RIFF/WebP, AVIF/HEIF (ftyp), BMP, SVG
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return true;
+  if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return true;
+  if (bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x38) return true;
+  if (bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 && bytes.length >= 12 &&
+      bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50) return true;
+  if (bytes.length >= 12 && bytes[4] === 0x66 && bytes[5] === 0x74 && bytes[6] === 0x79 && bytes[7] === 0x70) return true;
+  if (bytes[0] === 0x42 && bytes[1] === 0x4d) return true;
+  return ct.startsWith('image/');
+}
+
+function extractOriginsFromSettings(settings) {
+  const extra = [];
+  for (const value of Object.values(settings ?? {})) {
+    if (typeof value !== 'string') continue;
+    const trimmed = value.trim();
+    if (!/^https:\/\//i.test(trimmed)) continue;
+    try {
+      const u = new URL(trimmed);
+      if (u.protocol === 'https:' && !u.username && !u.password && u.hostname.includes('.')) {
+        extra.push(u.origin);
+      }
+    } catch {}
+  }
+  return extra;
+}
+
+/**
+ * Evaluate a connector ES module inside a clean Node VM context (no process,
+ * fetch, URL, Buffer, fs, or timers), approximating Orbis's QuickJS / JSC sandbox.
+ */
+async function instantiateInSandbox(sourceText, filename, host) {
+  const transformed = rewriteDefaultExport(sourceText);
+  if (transformed) {
+    const sandbox = vm.createContext({
+      console: {log() {}, warn() {}, error() {}},
+    });
+    const factory = new vm.Script(transformed + '\n__orbisDefaultExport;', {filename}).runInContext(sandbox);
+    if (typeof factory !== 'function') {
+      throw new Error('入口文件必须 default export 一个 createPlugin(host) 工厂函数');
+    }
+    return factory(host);
+  }
+  // Fallback for multi-export ES modules that cannot be rewritten with simple export-default replacement.
+  const {default: createPlugin} = await import('data:text/javascript;base64,' + Buffer.from(sourceText, 'utf8').toString('base64'));
+  if (typeof createPlugin !== 'function') {
+    throw new Error('入口文件必须 default export 一个 createPlugin(host) 工厂函数');
+  }
+  return createPlugin(host);
+}
+
+function rewriteDefaultExport(source) {
+  // Refuse any static import statements (Orbis connectors must be self-contained).
+  if (/^\s*import\s+(?:[\w*{}\s,]+\s+from\s+)?['"]/m.test(source)) {
+    throw new Error('连接器 index.js 必须是自包含文件，不允许使用 import 语句');
+  }
+  const fnDecl = /^([ \t]*)export\s+default\s+(async\s+)?function\s*(\*)?\s*([A-Za-z_$][\w$]*)?\s*\(/m;
+  if (fnDecl.test(source)) {
+    return source.replace(fnDecl, (_, indent = '', asyncKw = '', star = '', name = '') =>
+      `${indent}const __orbisDefaultExport = ${asyncKw}function${star} ${name}(`);
+  }
+  const exprDecl = /^([ \t]*)export\s+default\s+/m;
+  if (exprDecl.test(source)) {
+    return source.replace(exprDecl, (_, indent = '') => `${indent}const __orbisDefaultExport = `);
+  }
+  return null;
+}
+
+function createLiveHost({manifest, extraOrigins = [], settings = {}, timeoutMs = 15000, fetchImpl = fetch}) {
+  const effectiveManifest = {
+    ...manifest,
+    permissions: {
+      network: {
+        origins: [...new Set([...manifest.permissions.network.origins, ...extraOrigins])],
+      },
+    },
+  };
+  const accountHeaders = Boolean(manifest.features?.includes('account'));
+  const cookieJar = new Map(); // origin -> Map<name, value>
+  const storageMap = new Map();
+  let requestCount = 0;
+
+  function loadCookies(origin) {
+    const bag = cookieJar.get(origin);
+    if (!bag || bag.size === 0) return '';
+    return [...bag.entries()].map(([k, v]) => `${k}=${v}`).join('; ');
+  }
+
+  function saveCookies(origin, res) {
+    const rawList = typeof res.headers.getSetCookie === 'function'
+      ? res.headers.getSetCookie()
+      : (res.headers.get('set-cookie') ? [res.headers.get('set-cookie')] : []);
+    if (!rawList.length) return;
+    let bag = cookieJar.get(origin);
+    if (!bag) { bag = new Map(); cookieJar.set(origin, bag); }
+    for (const line of rawList) {
+      const first = String(line).split(';')[0] || '';
+      const eq = first.indexOf('=');
+      if (eq <= 0) continue;
+      const name = first.slice(0, eq).trim();
+      const val = first.slice(eq + 1).trim();
+      if (!name || /^(__cf|cf_|_cfuvid)/i.test(name)) continue;
+      if (!val) bag.delete(name);
+      else bag.set(name, val);
+    }
+  }
+
+  async function doFetch(url, options) {
+    let lastErr;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        return await fetchImpl(url, {
+          ...options,
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+      } catch (err) {
+        lastErr = err;
+        const code = err?.cause?.code || err?.code;
+        if (attempt === 0 && (code === 'UND_ERR_SOCKET' || code === 'ECONNRESET')) continue;
+        throw err;
+      }
+    }
+    throw lastErr;
+  }
+
+  async function performHttp(input, {rawBytes = false, extraHeaders = {}} = {}) {
+    if (++requestCount > 64) {
+      throw baseHost.error('REQUEST_LIMIT', '单次调用的网络请求超过 64 次限制');
+    }
+    const method = input.method ?? 'GET';
+    let currentUrl = input.url;
+    const reqHeaders = {};
+    for (const [k, v] of Object.entries(input.headers ?? {})) {
+      if (!allowedRequestHeader(k, accountHeaders)) {
+        throw baseHost.error(
+          'PERMISSION_DENIED',
+          `请求头 "${k}" 不受 Orbis 支持（非公共请求头需在 manifest.features 中声明 "account"）`
+        );
+      }
+      reqHeaders[k] = v;
+    }
+    Object.assign(reqHeaders, extraHeaders);
+    const initialOrigin = new URL(currentUrl).origin;
+
+    for (let hop = 0; hop < 5; hop++) {
+      if (!originMatches(effectiveManifest.permissions.network.origins, currentUrl)) {
+        throw baseHost.error('PERMISSION_DENIED', '域名未在 manifest.permissions.network.origins 中授权：' + currentUrl);
+      }
+      const origin = new URL(currentUrl).origin;
+      const hdrs = origin === initialOrigin ? {...reqHeaders} : {};
+      if (!Object.keys(hdrs).some(k => k.toLowerCase() === 'connection')) {
+        hdrs['Connection'] = 'close';
+      }
+      const jarCookie = loadCookies(origin);
+      if (jarCookie && !Object.keys(hdrs).some(k => k.toLowerCase() === 'cookie')) {
+        hdrs['Cookie'] = jarCookie;
+      }
+
+      let res;
+      try {
+        res = await doFetch(currentUrl, {
+          method,
+          headers: hdrs,
+          body: method === 'POST' ? (input.body ?? undefined) : undefined,
+          redirect: 'manual',
+        });
+      } catch (err) {
+        if (err?.name === 'TimeoutError' || err?.name === 'AbortError') {
+          throw baseHost.error('TIMEOUT', `请求超时（>${timeoutMs}ms）：${currentUrl}`);
+        }
+        throw baseHost.error('HTTP_ERROR', `网络连接失败（${err?.cause?.code || err?.message || 'unknown'}）：${currentUrl}`);
+      }
+
+      saveCookies(origin, res);
+
+      if ([301, 302, 303, 307, 308].includes(res.status)) {
+        if (method !== 'GET') {
+          throw baseHost.error('ACCESS_DENIED', 'POST 请求重定向未被重放');
+        }
+        const location = res.headers.get('location');
+        if (!location) throw baseHost.error('HTTP_ERROR', '重定向响应缺少 Location');
+        const nextUrl = new URL(location, currentUrl);
+        if (nextUrl.protocol !== 'https:') {
+          throw baseHost.error('PERMISSION_DENIED', '拒绝跳转到非 HTTPS 地址：' + nextUrl.href);
+        }
+        currentUrl = nextUrl.href;
+        continue;
+      }
+
+      const buf = new Uint8Array(await res.arrayBuffer());
+      const headers = {};
+      res.headers.forEach((v, k) => { headers[k.toLowerCase()] = v; });
+      return {status: res.status, headers, body: rawBytes ? buf : buf, finalUrl: currentUrl};
+    }
+    throw baseHost.error('HTTP_ERROR', '重定向次数超过 5 次限制');
+  }
+
+  const baseHost = createTestHost({
+    manifest: effectiveManifest,
+    async request(input) {
+      return performHttp(input);
+    },
+  });
+
+  // Expose exact Orbis Host API plus read-only settings/storage helpers for compatibility.
+  const host = {
+    ...baseHost,
+    settings: Object.freeze({...settings}),
+    storage: {
+      async get(key) { return storageMap.get(String(key)) ?? null; },
+      async set(key, value) { storageMap.set(String(key), String(value)); },
+      async remove(key) { storageMap.delete(String(key)); },
+    },
+  };
+
+  return {
+    host,
+    effectiveManifest,
+    resetCounter() { requestCount = 0; },
+    async probeResource(resource, {mediaKind = 'image', hls = false} = {}) {
+      validateResource(resource, effectiveManifest, {stream: mediaKind === 'stream'});
+      const extraHeaders = mediaKind === 'stream' && !hls ? {Range: 'bytes=0-16383'} : {};
+      const t0 = Date.now();
+      const res = await performHttp(
+        {url: resource.url, method: 'GET', headers: resource.headers ?? {}},
+        {rawBytes: true, extraHeaders}
+      );
+      const latencyMs = Date.now() - t0;
+      const bytes = res.body;
+      const ct = res.headers['content-type'] || '';
+      if (res.status !== 200 && res.status !== 206) {
+        throw baseHost.error('HTTP_ERROR', `资源响应异常（HTTP ${res.status}）`);
+      }
+      if (!bytes.length) {
+        throw baseHost.error('OUTPUT_INVALID', '资源返回空数据');
+      }
+      if (mediaKind === 'image' && !looksLikeImage(bytes, ct)) {
+        throw baseHost.error('PARSE_ERROR', `资源不是有效图片（Content-Type: ${ct || '未知'}）`);
+      }
+      if (mediaKind === 'stream') {
+        if (hls) {
+          const text = new TextDecoder('utf-8').decode(bytes.subarray(0, 4096));
+          if (!text.includes('#EXTM3U')) {
+            throw baseHost.error('PARSE_ERROR', 'HLS 播放列表缺少 #EXTM3U 头');
+          }
+        } else if (ct.toLowerCase().includes('text/html') || ct.toLowerCase().includes('application/json')) {
+          throw baseHost.error('PARSE_ERROR', `媒体地址返回了非音视频内容（${ct}）`);
+        }
+      }
+      return {status: res.status, contentType: ct, bytes: bytes.length, latencyMs, url: res.finalUrl};
+    },
+  };
+}
+
+export async function smokePlugin(pluginDir, options = {}) {
+  const dir = resolve(pluginDir);
+  const query = typeof options.query === 'string' ? options.query.trim() : '';
+  const userSettings = options.settings && typeof options.settings === 'object' ? options.settings : {};
+  const timeoutMs = Number.isFinite(options.timeoutMs) && options.timeoutMs > 0 ? options.timeoutMs : 15000;
+  const skipMedia = Boolean(options.skipMedia);
+  const fetchImpl = options.fetchImpl ?? fetch;
+
+  const stages = [];
+  const totalStart = Date.now();
+  let manifest = null;
+  let plugin = null;
+  let runtime = null;
+  let effectiveSettings = {...userSettings};
+
+  function methodInput(fields = {}) {
+    const input = {...fields, settings: effectiveSettings};
+    if (manifest.baseUrl) {
+      input.baseUrl = manifest.baseUrl;
+      input.activeOrigin = new URL(manifest.baseUrl).origin;
+    }
+    return input;
+  }
+
+  async function runStage(id, title, fn) {
+    const t0 = Date.now();
+    try {
+      const detail = await fn();
+      const stage = {id, title, status: 'passed', latencyMs: Date.now() - t0, ...detail};
+      stages.push(stage);
+      return stage;
+    } catch (err) {
+      const stage = {
+        id,
+        title,
+        status: 'failed',
+        latencyMs: Date.now() - t0,
+        code: err?.code || 'ERROR',
+        message: err?.message || String(err),
+      };
+      stages.push(stage);
+      return stage;
+    }
+  }
+
+  // Stage 1: manifest, syntax, sandbox instantiation, methods, settings & filters schema
+  const s1 = await runStage(1, 'manifest & check', async () => {
+    const [manifestBytes, sourceBytes] = await Promise.all([
+      readFile(join(dir, 'manifest.json')),
+      readFile(join(dir, 'index.js')),
+    ]);
+    manifest = validatePackageFiles(manifestBytes, sourceBytes);
+    const sourceText = sourceBytes.toString('utf8');
+
+    const extraOrigins = extractOriginsFromSettings(userSettings);
+    runtime = createLiveHost({manifest, extraOrigins, settings: userSettings, timeoutMs, fetchImpl});
+    plugin = validateMethods(await instantiateInSandbox(sourceText, join(dir, 'index.js'), runtime.host), manifest);
+
+    let settingsCount = 0;
+    if (typeof plugin.settings === 'function') {
+      runtime.resetCounter();
+      const input = methodInput();
+      const settingsRes = validateResult('settings', await plugin.settings(input), runtime.effectiveManifest, input);
+      settingsCount = settingsRes.items.length;
+      const defaults = {};
+      for (const field of settingsRes.items) {
+        if (field.defaultValue !== undefined) defaults[field.key] = String(field.defaultValue);
+      }
+      effectiveSettings = {...defaults, ...userSettings};
+      // Rebuild host if default/user settings introduced any HTTPS origin
+      const mergedOrigins = extractOriginsFromSettings(effectiveSettings);
+      if (mergedOrigins.length > extraOrigins.length) {
+        runtime = createLiveHost({manifest, extraOrigins: mergedOrigins, settings: effectiveSettings, timeoutMs, fetchImpl});
+        plugin = validateMethods(await instantiateInSandbox(sourceText, join(dir, 'index.js'), runtime.host), manifest);
+      }
+    }
+
+    let filterGroups = [];
+    if (manifest.features?.includes('filters')) {
+      runtime.resetCounter();
+      const input = methodInput({filter: {}});
+      const fRes = validateResult('filters', await plugin.filters(input), runtime.effectiveManifest, input);
+      filterGroups = Object.keys(fRes.items);
+    }
+
+    return {
+      summary: `${manifest.id} v${manifest.version} (${manifest.mediaType}) · ${manifest.permissions.network.origins.length} origins · ${settingsCount} settings` +
+        (filterGroups.length ? ` · filters=[${filterGroups.join(',')}]` : ''),
+      plugin: {
+        id: manifest.id,
+        name: manifest.name,
+        version: manifest.version,
+        mediaType: manifest.mediaType,
+        features: manifest.features ?? [],
+        origins: manifest.permissions.network.origins.length,
+        settingsCount,
+        filterGroups,
+      },
+    };
+  });
+
+  if (s1.status !== 'passed') {
+    return {passed: false, totalLatencyMs: Date.now() - totalStart, manifest, stages};
+  }
+
+  // Stage 2: browse (latest) &/or search
+  let sampleItem = null;
+  const s2 = await runStage(2, 'browse & search', async () => {
+    const canBrowse = Boolean(manifest.features?.includes('browse'));
+    if (!canBrowse && !query) {
+      throw runtime.host.error('QUERY_REQUIRED', '此扩展不支持 browse，请传入 --query=关键词 进行搜索检测');
+    }
+    const notes = [];
+    let browseResult = null;
+    let searchResult = null;
+
+    if (canBrowse) {
+      runtime.resetCounter();
+      const input = methodInput({page: 1});
+      browseResult = validateResult('latest', await plugin.latest(input), runtime.effectiveManifest, input);
+      notes.push(`latest=${browseResult.items.length}项`);
+    }
+    if (query) {
+      runtime.resetCounter();
+      const input = methodInput({query, page: 1});
+      searchResult = validateResult('search', await plugin.search(input), runtime.effectiveManifest, input);
+      notes.push(`search("${query}")=${searchResult.items.length}项`);
+    }
+
+    const picked = (query ? searchResult?.items?.[0] : null) ?? browseResult?.items?.[0] ?? searchResult?.items?.[0];
+    if (!picked) {
+      throw runtime.host.error('EMPTY_RESULT', '列表与搜索均未返回可供抽查的作品，请换 --query 关键词重试');
+    }
+    sampleItem = picked;
+    return {
+      summary: `${notes.join(' | ')} · 首项「${picked.title}」(id=${picked.id})`,
+      browseCount: browseResult?.items.length ?? null,
+      searchCount: searchResult?.items.length ?? null,
+      firstItem: {
+        id: picked.id,
+        title: picked.title,
+        coverUrl: picked.cover?.url ?? null,
+      },
+    };
+  });
+
+  if (s2.status !== 'passed') {
+    return {passed: false, totalLatencyMs: Date.now() - totalStart, manifest, stages};
+  }
+
+  // Stage 3: detail, cover verification & chapters
+  const targetItemId = options.itemId || sampleItem.id;
+  let sampleChapter = null;
+  const s3 = await runStage(3, 'detail & chapters', async () => {
+    runtime.resetCounter();
+    const detailInput = methodInput({itemId: targetItemId});
+    const detailRes = validateResult('detail', await plugin.detail(detailInput), runtime.effectiveManifest, detailInput);
+
+    runtime.resetCounter();
+    const chapInput = methodInput({itemId: targetItemId, page: 1});
+    const chapRes = validateResult('chapters', await plugin.chapters(chapInput), runtime.effectiveManifest, chapInput);
+    if (!chapRes.items.length) {
+      throw runtime.host.error('EMPTY_RESULT', '详情可读，但章节/曲目列表为空');
+    }
+    sampleChapter = chapRes.items[0];
+
+    let coverCheck = null;
+    const coverResource = detailRes.cover ?? sampleItem.cover;
+    if (coverResource && !skipMedia) {
+      runtime.resetCounter();
+      coverCheck = await runtime.probeResource(coverResource, {mediaKind: 'image'});
+    }
+
+    const coverLabel = coverCheck
+      ? `封面 HTTP ${coverCheck.status} (${coverCheck.contentType || 'image'}, ${formatBytes(coverCheck.bytes)})`
+      : coverResource ? '封面已跳过探测' : '无封面';
+    return {
+      summary: `详情「${detailRes.title}」· ${coverLabel} · 目录 ${chapRes.items.length} 章${chapRes.nextPage ? '+' : ''} · 首章「${sampleChapter.title}」`,
+      detail: {
+        id: detailRes.id,
+        title: detailRes.title,
+        authors: detailRes.authors ?? (detailRes.artist ? [detailRes.artist] : []),
+        tags: detailRes.tags ?? [],
+      },
+      cover: coverCheck,
+      chapterCount: chapRes.items.length,
+      hasMoreChapters: chapRes.nextPage !== null,
+      firstChapter: {
+        id: sampleChapter.id,
+        title: sampleChapter.title,
+        group: sampleChapter.group ?? null,
+      },
+    };
+  });
+
+  if (s3.status !== 'passed') {
+    return {passed: false, totalLatencyMs: Date.now() - totalStart, manifest, stages};
+  }
+
+  // Stage 4: read (novel / manga) or resolve (video / audio)
+  const targetChapterId = options.chapterId || sampleChapter.id;
+  const isBook = manifest.mediaType === 'novel' || manifest.mediaType === 'manga';
+  await runStage(4, isBook ? 'read' : 'resolve', async () => {
+    runtime.resetCounter();
+    if (isBook) {
+      const readInput = methodInput({itemId: targetItemId, chapterId: targetChapterId});
+      const content = validateResult('read', await plugin.read(readInput), runtime.effectiveManifest, readInput);
+      if (manifest.mediaType === 'novel') {
+        const paragraphs = content.blocks.filter(b => b.type === 'paragraph');
+        const images = content.blocks.filter(b => b.type === 'image');
+        const charCount = paragraphs.reduce((acc, b) => acc + b.text.length, 0);
+        let firstImageCheck = null;
+        if (images[0] && !skipMedia) {
+          runtime.resetCounter();
+          firstImageCheck = await runtime.probeResource(images[0].resource, {mediaKind: 'image'});
+        }
+        return {
+          summary: `正文 ${paragraphs.length} 段（${charCount} 字）· 插图 ${images.length} 张` +
+            (firstImageCheck ? ` · 首图 HTTP ${firstImageCheck.status} (${formatBytes(firstImageCheck.bytes)})` : ''),
+          paragraphCount: paragraphs.length,
+          imageCount: images.length,
+          charCount,
+          preview: paragraphs[0]?.text?.slice(0, 60) ?? null,
+          firstImage: firstImageCheck,
+        };
+      }
+      // manga
+      let firstPageCheck = null;
+      if (!skipMedia) {
+        runtime.resetCounter();
+        firstPageCheck = await runtime.probeResource(content.pages[0], {mediaKind: 'image'});
+      }
+      return {
+        summary: `漫画 ${content.pages.length} 页` +
+          (firstPageCheck
+            ? ` · 首图 HTTP ${firstPageCheck.status} (${firstPageCheck.contentType || 'image'}, ${formatBytes(firstPageCheck.bytes)}, ${firstPageCheck.latencyMs}ms)`
+            : ' · 首图已跳过探测'),
+        pageCount: content.pages.length,
+        firstPageUrl: content.pages[0].url,
+        firstPage: firstPageCheck,
+      };
+    }
+
+    // video / audio
+    const resolveInput = methodInput({itemId: targetItemId, chapterId: targetChapterId});
+    const resolved = validateResult('resolve', await plugin.resolve(resolveInput), runtime.effectiveManifest, resolveInput);
+    if (manifest.mediaType === 'audio' && resolved.sources.length === 0) {
+      return {
+        summary: `目录/元信息模式（sources=0，fallbackQuery=${resolved.fallbackQuery ?? '无'}）`,
+        sourceCount: 0,
+        previewOnly: Boolean(resolved.previewOnly),
+        fallbackQuery: resolved.fallbackQuery ?? null,
+      };
+    }
+    const primary = resolved.sources.find(s => !s.trial) ?? resolved.sources[0];
+    const hls = primary.mimeType.includes('mpegurl');
+    let streamCheck = null;
+    if (!skipMedia) {
+      runtime.resetCounter();
+      streamCheck = await runtime.probeResource(primary, {mediaKind: 'stream', hls});
+    }
+    return {
+      summary: `${resolved.sources.length} 条线路 · 首选「${primary.label}」(${primary.mimeType})` +
+        (streamCheck
+          ? ` · 流探测 HTTP ${streamCheck.status} (${formatBytes(streamCheck.bytes)}, ${streamCheck.latencyMs}ms)`
+          : ' · 流探测已跳过'),
+      sourceCount: resolved.sources.length,
+      primarySource: {id: primary.id, label: primary.label, mimeType: primary.mimeType, url: primary.url},
+      stream: streamCheck,
+    };
+  });
+
+  const passed = stages.length === 4 && stages.every(s => s.status === 'passed');
+  return {passed, totalLatencyMs: Date.now() - totalStart, manifest, stages};
+}
+
+function printReport(report) {
+  const title = report.manifest
+    ? `${report.manifest.name} (${report.manifest.id} v${report.manifest.version})`
+    : 'Orbis 连接器冒烟测试';
+  console.log(`\n=== Orbis Smoke Test: ${title} ===`);
+  for (const stage of report.stages) {
+    const icon = stage.status === 'passed' ? 'PASS' : 'FAIL';
+    const body = stage.status === 'passed'
+      ? stage.summary
+      : `[${stage.code}] ${stage.message}`;
+    console.log(`  [${stage.id}/4] ${icon} ${stage.title} (${stage.latencyMs}ms) — ${body}`);
+    if (stage.status === 'passed' && stage.firstItem?.coverUrl) {
+      console.log(`        cover: ${stage.firstItem.coverUrl}`);
+    }
+    if (stage.status === 'passed' && stage.firstPageUrl) {
+      console.log(`        page[0]: ${stage.firstPageUrl}`);
+    }
+    if (stage.status === 'passed' && stage.primarySource?.url) {
+      console.log(`        stream: ${stage.primarySource.url}`);
+    }
+  }
+  console.log(`\n结果: ${report.passed ? 'ALL PASSED (4/4)' : 'FAILED'} · 总耗时 ${report.totalLatencyMs}ms\n`);
+}
+
+async function main(argv) {
+  const {values, positionals} = parseArgs({
+    args: argv,
+    allowPositionals: true,
+    options: {
+      query: {type: 'string', short: 'q'},
+      settings: {type: 'string', short: 's'},
+      item: {type: 'string'},
+      chapter: {type: 'string'},
+      timeout: {type: 'string'},
+      'skip-media': {type: 'boolean'},
+      json: {type: 'boolean'},
+      help: {type: 'boolean', short: 'h'},
+    },
+  });
+  if (values.help) return console.log(USAGE);
+  if (positionals.length !== 1) {
+    throw new Error('请指定要测试的插件目录。\n\n' + USAGE);
+  }
+  let settings = {};
+  if (values.settings !== undefined) {
+    try {
+      const parsed = JSON.parse(values.settings);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error();
+      settings = Object.fromEntries(Object.entries(parsed).map(([k, v]) => [k, String(v)]));
+    } catch {
+      throw new Error('--settings 必须是有效的 JSON 对象，例如 --settings=\'{"region":"0"}\'');
+    }
+  }
+  const timeoutMs = values.timeout !== undefined ? Number(values.timeout) : 15000;
+  if (!Number.isFinite(timeoutMs) || timeoutMs < 1000) {
+    throw new Error('--timeout 必须是 >= 1000 的毫秒数');
+  }
+
+  const report = await smokePlugin(positionals[0], {
+    query: values.query ?? '',
+    settings,
+    itemId: values.item,
+    chapterId: values.chapter,
+    timeoutMs,
+    skipMedia: Boolean(values['skip-media']),
+  });
+
+  if (values.json) {
+    console.log(JSON.stringify(report, null, 2));
+  } else {
+    printReport(report);
+  }
+  if (!report.passed) process.exitCode = 1;
+}
+
+if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
+  main(process.argv.slice(2)).catch(err => {
+    console.error(err.message);
+    process.exitCode = 1;
+  });
+}

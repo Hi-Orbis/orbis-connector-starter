@@ -1,0 +1,14 @@
+{
+  "id": "org.orbis.connector.archive-audio",
+  "name": "Internet Archive 公版音频",
+  "version": "1.0.0",
+  "apiVersion": "0.1",
+  "entry": "index.js",
+  "mediaType": "audio",
+  "languages": ["zh-CN", "en", "mul"],
+  "author": "Orbis Open Connectors",
+  "license": "MIT",
+  "description": "浏览 LibriVox 有声书，以及有公版标记的 Musopen 古典录音。",
+  "features": ["browse", "filters"],
+  "permissions": {"network": {"origins": ["https://archive.org", "https://*.archive.org"]}}
+}

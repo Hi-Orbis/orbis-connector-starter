@@ -1,0 +1,19 @@
+{
+  "name": "orbis-connector-starter",
+  "version": "1.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "engines": {"node": ">=20"},
+  "scripts": {
+    "docs:build": "node scripts/build-docs.mjs",
+    "ai:create": "node scripts/ai-create.mjs",
+    "create": "node scripts/create.mjs",
+    "pack": "node scripts/pack.mjs",
+    "smoke": "node scripts/smoke.mjs",
+    "test": "node --test test/*.test.mjs",
+    "check": "node scripts/check.mjs",
+    "market:build": "node market/build-index.mjs",
+    "market:validate": "node market/validate-index.mjs index.json --verify-dist"
+  }
+}

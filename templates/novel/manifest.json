@@ -1,0 +1,21 @@
+{
+  "id": "org.example.connector.novel",
+  "name": "示例小说源",
+  "version": "0.1.0",
+  "apiVersion": "0.1",
+  "mediaType": "novel",
+  "entry": "index.js",
+  "languages": [
+    "zh-CN"
+  ],
+  "author": "Orbis模板",
+  "license": "UNLICENSED",
+  "permissions": {
+    "network": {
+      "origins": [
+        "https://catalog.example.invalid",
+        "https://media.example.invalid"
+      ]
+    }
+  }
+}
