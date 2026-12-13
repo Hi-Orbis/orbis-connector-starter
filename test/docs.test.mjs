@@ -18,6 +18,11 @@ test('handbook and AI context coexist with a published subscription', async t =>
   assert.equal(await read('dist/demo.zip'),'untouched');
   const [html,index,full] = await Promise.all(['index.html','llms.txt','llms-full.txt'].map(read));
   const ids = [...html.matchAll(/ id="([^"]+)"/g)].map(m => m[1]);
+  assert.match(html, /<h1 id="overview">/);
+  for (const file of ['SECURITY.md','CONTRIBUTING.md']) {
+    assert.ok(html.includes('href="./'+file+'.txt"'));
+    assert.equal(await read(file+'.txt'), await readFile(join(root,file),'utf8'));
+  }
   assert.equal(new Set(ids).size,ids.length);
   const nav = html.match(/<nav[^>]*>(.*?)<\/nav>/s)[1];
   for (const id of ['start','features','data','lines','login','lyrics','test','publish','compat','ai','types'])

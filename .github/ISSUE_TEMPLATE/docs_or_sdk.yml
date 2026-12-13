@@ -1,0 +1,25 @@
+name: 改进文档或 SDK
+description: 说明使用场景和建议的改动。
+body:
+  - type: markdown
+    attributes:
+      value: |
+        请先查阅[在线开发手册](https://orbis-sdk.github.io/orbis-connector-starter/)。仅附脱敏样本，不要粘贴凭据或私人数据。[安全与版权问题请私下报告](mailto:hi.orbisapp+legal@gmail.com)。
+  - type: input
+    id: context
+    attributes:
+      label: 涉及的页面、接口或模板
+    validations:
+      required: true
+  - type: textarea
+    id: scenario
+    attributes:
+      label: 想完成的任务与遇到的困难
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: 建议的改动与示例
+    validations:
+      required: true

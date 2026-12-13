@@ -105,7 +105,7 @@ function href(path) {
   if (path === 'AGENTS.md') return '#ai';
   if (path === 'index.json' || path === 'dist/') return './index.json';
   if (/^plugins\/[\w-]+\/$/.test(path)) path += 'index.js';
-  if (!/^(LICENSE|sdk\/host-helpers\.mjs|(?:plugins|templates)\/[\w-]+\/index\.js)$/.test(path))
+  if (!/^(LICENSE|SECURITY\.md|CONTRIBUTING\.md|sdk\/host-helpers\.mjs|(?:plugins|templates)\/[\w-]+\/index\.js)$/.test(path))
     throw Error('Unknown documentation link: ' + path);
   sources.add(path);
   return './' + path.replaceAll('/', '-') + '.txt';
@@ -168,7 +168,9 @@ function markdown(source, prefix) {
   return html.join('\n');
 }
 
-const body = markdown(overview,'overview') + markdown(tutorial,'tutorial') +
+// Replace the GitHub banner and workflow badges with a searchable notebook heading.
+const intro = overview.replace(/^<!-- github-only -->[\s\S]*?<!-- \/github-only -->/, '# Orbis Open Connector SDK');
+const body = markdown(intro,'overview') + markdown(tutorial,'tutorial') +
   heading(2,'AI 辅助开发 (llms.txt)','ai') +
   '<p>复制提示词，填入来源信息并附上脱敏样本。也可下载 <a href="./llms.txt">文档索引</a> 或 <a href="./llms-full.txt">完整上下文与五种模板</a>。</p>' +
   block(prompt,'系统与任务提示词','prompt') + heading(2,'类型契约 (0.1 d.ts)','types') + block(types,'TypeScript');

@@ -1,4 +1,16 @@
-# Orbis Open Connector Starter
+<!-- github-only -->
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/hero-dark.svg">
+  <img src="assets/hero-light.svg" width="100%" alt="Orbis Open Connector SDK · 开放数据连接器规范、5 类沙箱模板与 AI 原生开发手册">
+</picture>
+
+<p align="center">
+  <a href="https://github.com/Orbis-SDK/orbis-connector-starter/actions/workflows/validate.yml"><img alt="Validate CI" src="https://github.com/Orbis-SDK/orbis-connector-starter/actions/workflows/validate.yml/badge.svg"></a>
+  <a href="https://github.com/Orbis-SDK/orbis-connector-starter/actions/workflows/publish.yml"><img alt="Pages" src="https://github.com/Orbis-SDK/orbis-connector-starter/actions/workflows/publish.yml/badge.svg"></a>
+</p>
+<!-- /github-only -->
+
+[📖 在线开发手册](https://orbis-sdk.github.io/orbis-connector-starter/) · [🌐 SDK 门户](https://orbis-sdk.github.io/) · [🤖 AI 上下文](https://orbis-sdk.github.io/orbis-connector-starter/llms-full.txt) · [📦 公版示范源](https://orbis-sdk.github.io/orbis-connector-starter/index.json) · [🛡️ 安全与合规](SECURITY.md)
 
 把你有权访问的书库、音视频目录或自建服务接入 Orbis。这个独立工具包包含 5 种连接器模板、离线测试宿主和可自托管的订阅构建工具。连接器只提供数据；阅读、播放和进度由 Orbis 管理。
 
@@ -6,7 +18,13 @@
 
 我的 → 来源管理 → 订阅源目录 → 右上角「仓库」（插件仓库）→ 输入 HTTPS `index.json` 链接或 `owner/repo` → 订阅 → 选择连接器确认 HTTPS 域名权限并安装（或批量导入）。
 
-例如 `https://connectors.example.com/index.json`，请换成发布者提供的实际地址。订阅只添加目录；安装时逐项核对域名。已有本地 `.zip`？在「我的 → 来源管理 → 安装插件」选择文件并确认权限即可。订阅目录免费，来源自身的账号和访问条件仍然适用。
+官方公版示范订阅地址（自托管时换成自己的部署地址）：
+
+```text
+https://orbis-sdk.github.io/orbis-connector-starter/index.json
+```
+
+订阅只添加目录；安装时逐项核对域名。已有本地 `.zip`？在「我的 → 来源管理 → 安装插件」选择文件并确认权限即可。订阅目录免费，来源自身的账号和访问条件仍然适用。
 
 ## 随包提供的三个连接器
 
@@ -74,11 +92,11 @@ App 内的助手只生成可在样本上预览的声明式 JSON 选择规则。�
 - **Cloudflare Pages：** 使用 `npm run market:build -- --site-dir _site` 构建索引和 ZIP；要同时发布文档，再执行 `npm run docs:build -- --site-dir _site`。输出目录为 `_site`。
 - **订阅：** 部署后复制实际站点的 `https://…/index.json`，按上面的安装路径订阅。
 
-[查看部署步骤及自定义域名配置](docs/TUTORIAL.md#publish)。
+[部署步骤及自定义域名配置](docs/TUTORIAL.md#publish) · [贡献指南](CONTRIBUTING.md) · [安全与版权通知](SECURITY.md)
 
 ## App Store / Google Play Review Notes
 
-提交前把示例 URL 替换成已部署、无需审阅账号的 HTTPS 地址，并在待审构建上按步骤实测。
+以下步骤使用官方示范源。自托管时请换成自己部署的公开 HTTPS 地址，并在待审构建上按步骤实测。
 
 ```text
 Orbis is a reader and media player. This build does not subscribe to any
@@ -86,7 +104,7 @@ repository automatically. An optional test repository contains source
 connectors only; it does not bundle any books, recordings, or credentials.
 
 1. Open Me → Source Management → Source Directory → Repositories (top right).
-2. Enter https://connectors.example.com/index.json and tap Subscribe.
+2. Enter https://orbis-sdk.github.io/orbis-connector-starter/index.json and tap Subscribe.
 3. Install “Project Gutenberg 公版经典” and review its HTTPS permissions.
    Search for Pride and Prejudice, open the Jane Austen result and read a chapter.
 4. Install “Internet Archive 公版音频” and review its HTTPS permissions.
