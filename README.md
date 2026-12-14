@@ -1,8 +1,10 @@
 <!-- github-only -->
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/hero-dark.svg">
-  <img src="assets/hero-light.svg" width="100%" alt="Orbis">
+  <img src="assets/hero-light.svg" width="100%" alt="Orbis Open Connector SDK">
 </picture>
+
+**简体中文** · [繁體中文](docs/README.zh-TW.md) · [English](docs/README.en.md) · [日本語](docs/README.ja.md) · [한국어](docs/README.ko.md)
 
 <p align="center">
   <a href="https://github.com/hi-orbis/orbis-connector-starter/actions/workflows/validate.yml">Validate CI ↗</a> ·
@@ -10,7 +12,7 @@
 </p>
 <!-- /github-only -->
 
-[在线开发手册](https://hi-orbis.github.io/orbis-connector-starter/) · [Orbis 应用官网](https://hi-orbis.github.io/) · [AI 上下文](https://hi-orbis.github.io/orbis-connector-starter/llms-full.txt) · [公版示范源](https://hi-orbis.github.io/orbis-connector-starter/index.json) · [安全与合规](SECURITY.md)
+[在线开发手册](https://hi-orbis.github.io/orbis-connector-starter/?lang=zh-CN) · [Orbis 应用官网](https://hi-orbis.github.io/?lang=zh-CN) · [AI 上下文](https://hi-orbis.github.io/orbis-connector-starter/llms-full.txt) · [公版示范源](https://hi-orbis.github.io/orbis-connector-starter/index.json) · [安全与合规](SECURITY.md)
 
 把你有权访问的书库、音视频目录或自建服务接入 Orbis。这个独立工具包包含 6 种连接器模板、离线测试宿主和可自托管的订阅构建工具。连接器只提供数据；阅读、播放和进度由 Orbis 管理。
 
@@ -101,24 +103,21 @@ App 内的助手只生成可在样本上预览的声明式 JSON 选择规则。�
 
 [部署步骤及自定义域名配置](docs/TUTORIAL.md#publish) · [贡献指南](CONTRIBUTING.md) · [安全与版权通知](SECURITY.md)
 
-## App Store / Google Play Review Notes
+## App Store / Google Play 审核说明
 
 以下步骤使用官方示范源。自托管时请换成自己部署的公开 HTTPS 地址，并在待审构建上按步骤实测。
 
 ```text
-Orbis is a reader and media player. This build does not subscribe to any
-repository automatically. An optional test repository contains source
-connectors only; it does not bundle any books, recordings, or credentials.
+Orbis 是阅读器和媒体播放器，不会自动订阅任何仓库。
+可选的示范仓库只提供连接器，不含书籍、录音或登录凭据。
 
-1. Open Me → Source Management → Source Directory → Repositories (top right).
-2. Enter https://hi-orbis.github.io/orbis-connector-starter/index.json and tap Subscribe.
-3. Install “Project Gutenberg 公版经典” and review its HTTPS permissions.
-   Search for Pride and Prejudice, open the Jane Austen result and read a chapter.
-4. Install “Internet Archive 公版音频” and review its HTTPS permissions.
-   Search for Pride and Prejudice, open a LibriVox result and play a chapter.
+1. 打开「我的 → 来源管理 → 订阅源目录 → 右上角的仓库」。
+2. 输入 https://hi-orbis.github.io/orbis-connector-starter/index.json，点击「订阅」。
+3. 确认「Project Gutenberg 公版经典」的 HTTPS 权限并安装。
+   搜索 Pride and Prejudice，打开 Jane Austen 的作品，阅读一章。
+4. 确认「Internet Archive 公版音频」的 HTTPS 权限并安装。
+   搜索 Pride and Prejudice，打开 LibriVox 的录音，播放一章。
 
-No sign-in or purchase is needed for steps 1–4. These sources list editions
-or recordings identified as public domain by the respective catalogues.
-The OpenSubsonic / Navidrome connector is optional and requires an account
-at a user-selected music server. It is not needed for this review.
+步骤 1 至 4 无需登录或购买。各目录将这些版本或录音标为公版。
+OpenSubsonic / Navidrome 是可选连接器，需要用户所选音乐服务器的账号，审核时无需安装。
 ```

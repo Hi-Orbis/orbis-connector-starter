@@ -1,0 +1,124 @@
+<!-- github-only -->
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/hero-dark.svg">
+  <img src="../assets/hero-light.svg" width="100%" alt="Orbis Open Connector SDK">
+</picture>
+
+[简体中文](../README.md) · [繁體中文](README.zh-TW.md) · [English](README.en.md) · [日本語](README.ja.md) · **한국어**
+
+<p align="center">
+  <a href="https://github.com/hi-orbis/orbis-connector-starter/actions/workflows/validate.yml">Validate CI ↗</a> ·
+  <a href="https://github.com/hi-orbis/orbis-connector-starter/actions/workflows/publish.yml">Pages ↗</a>
+</p>
+<!-- /github-only -->
+
+[개발자 노트](https://hi-orbis.github.io/orbis-connector-starter/?lang=ko) · [Orbis 공식 사이트](https://hi-orbis.github.io/?lang=ko) · [AI 참고 자료](https://hi-orbis.github.io/orbis-connector-starter/llms-full-ko.txt) · [퍼블릭 도메인 예제](https://hi-orbis.github.io/orbis-connector-starter/index.json) · [보안](../SECURITY.md)
+
+이용 권한이 있는 전자 도서관, 미디어 카탈로그 또는 직접 운영하는 서버를 Orbis에 연결하세요. 이 독립형 SDK에는 템플릿 6종, 오프라인 테스트 호스트, 구독 목록 배포 도구가 들어 있습니다. 커넥터는 데이터를 제공하고 Orbis는 읽기, 재생, 진행 상황을 관리합니다.
+
+## Orbis에서 목록 구독 및 설치하기
+
+내 정보 → 소스 관리 → 소스 목록 → 오른쪽 위 ‘저장소’로 이동합니다. HTTPS `index.json` 주소나 `owner/repo`를 입력한 뒤 ‘구독’을 누릅니다. 커넥터를 선택하고 HTTPS 도메인 권한을 검토한 후 설치합니다. 여러 개를 한 번에 가져올 수도 있습니다.
+
+공식 퍼블릭 도메인 예제 목록입니다. 직접 호스팅한다면 배포한 주소로 바꾸세요.
+
+```text
+https://hi-orbis.github.io/orbis-connector-starter/index.json
+```
+
+구독하면 목록만 추가됩니다. 도메인은 설치할 때 각각 확인합니다. 로컬 `.zip`이 있으면 ‘내 정보 → 소스 관리 → 플러그인 설치’에서 파일을 선택하고 권한을 확인하세요. 목록 구독은 무료이며 각 소스의 계정 및 이용 조건은 그대로 적용됩니다.
+
+## SDK에 포함된 커넥터 3종
+
+| 커넥터 | 기능 | 이용 조건 |
+| --- | --- | --- |
+| [Project Gutenberg 고전](../plugins/gutendex/) | 미국에서 퍼블릭 도메인에 해당하는 판본을 찾습니다. 목차에는 책 전체를 담은 EPUB이 먼저 나오며 일반 텍스트나 HTML을 장별로 나눠 읽을 수도 있습니다. | 계정 불필요 |
+| [Internet Archive 오디오](../plugins/archive-audio/) | LibriVox 오디오북과 퍼블릭 도메인으로 명시된 Musopen 클래식 녹음을 찾아 재생합니다. | 계정 불필요 |
+| [OpenSubsonic / Navidrome](../plugins/subsonic/) | 접근 권한이 있는 개인 음악 서버에서 앨범, 재생 목록, 곡을 재생하고 서버가 제공하는 가사를 봅니다. | 서버 계정 또는 [Navidrome 공식 데모](https://navidrome.org/demo/) |
+
+세 커넥터 모두 직접 가져와야 Orbis에서 활성화됩니다. ZIP에는 코드와 매니페스트만 들어 있고 책, 녹음, 계정 정보는 없습니다. 배포 전에는 판본이나 녹음별로 출처의 권리 표시와 대상 지역의 규정을 확인하세요. 저자나 작곡가의 생몰 연도만으로는 판단할 수 없습니다.
+
+## 목적별 안내
+
+| 목표 | 참고 자료 |
+| --- | --- |
+| 10분 안에 첫 작품 열기 | [템플릿 6종과 빠른 시작](https://hi-orbis.github.io/orbis-connector-starter/?lang=ko#start) · [기능표](https://hi-orbis.github.io/orbis-connector-starter/?lang=ko#features) |
+| 웹 페이지 또는 API 읽기 | [선택자, JSON, SSR, GBK](https://hi-orbis.github.io/orbis-connector-starter/?lang=ko#data) |
+| 로그인 및 재생 구현 | [WebView, 양식, QR 로그인](https://hi-orbis.github.io/orbis-connector-starter/?lang=ko#login) · [미러, 재생 경로, 미리 듣기](https://hi-orbis.github.io/orbis-connector-starter/?lang=ko#lines) · [암호화와 동기화 가사](https://hi-orbis.github.io/orbis-connector-starter/?lang=ko#lyrics) |
+| 테스트 및 배포 | [테스트와 문제 해결](https://hi-orbis.github.io/orbis-connector-starter/?lang=ko#test) · [목록 게시](https://hi-orbis.github.io/orbis-connector-starter/?lang=ko#publish) · [단일 .js 파일 호환성](https://hi-orbis.github.io/orbis-connector-starter/?lang=ko#compat) |
+| 필드와 메서드 확인 | [Orbis 0.1 타입 정의](../sdk/fanfan.d.ts) · [오프라인 테스트 호스트](../sdk/host-helpers.mjs) · [MIT](../LICENSE) |
+
+## 10분 만에 커넥터 만들기
+
+| 소스 형식 | 템플릿 | 결과 |
+| --- | --- | --- |
+| 연재 웹 페이지 또는 장별 JSON | [novel-html](../templates/novel-html/index.js) 또는 [novel](../templates/novel/index.js) | 장마다 문단과 삽화를 순서대로 표시 |
+| 책 한 권 단위의 EPUB / TXT | [novel-ebook](../templates/novel-ebook/index.js) | 판본마다 목차 항목 생성. `read`가 `kind: 'ebook'`을 반환하면 내장 리더로 파일 열기 |
+| 페이지별 이미지 | [manga](../templates/manga/index.js) | 페이지 순서대로 읽기 |
+| 동영상 또는 오디오 스트림 | [video](../templates/video/index.js) 또는 [audio](../templates/audio/index.js) | 에피소드나 곡별 재생 |
+
+저장소 루트에서 Node.js 20 이상으로 실행하세요. npm 패키지를 따로 설치할 필요가 없습니다. 예제 주소에서는 실제 서비스를 제공하지 않으므로 권한을 받은 HTTPS 출처로 바꿉니다.
+
+```sh
+npm run create -- --template novel-html --id org.example.books \
+  --name "내 서재" --origin https://books.example.com --out plugins/my-books
+# manifest.json과 index.js를 수정하고 민감 정보를 제거한 응답 예제를 test/에 추가합니다.
+npm run check
+npm test
+npm run smoke -- plugins/my-books --query="바다"
+npm run pack -- plugins/my-books my-books.zip
+```
+
+`check`는 공식 템플릿을 검증하고 `test`는 저장소 테스트를 실행합니다. `smoke`는 지정한 커넥터를 실제 네트워크에서 매니페스트와 구문 → 목록 및 검색 → 상세 정보, 표지, 목차 → 읽기 또는 재생 주소 확인 순으로 검사합니다. 검토한 스크립트만 실행하세요. 기존 예제는 `npm run smoke -- plugins/gutendex --query=Austen`으로 확인할 수 있습니다.
+
+## AI로 초안 만들기
+
+1. **채팅:** 개발자 노트에서 ‘AI 프롬프트 복사’를 누르거나 `llms-full-ko.txt`와 민감 정보를 제거한 HTML / JSON 예제를 ChatGPT, Claude, DeepSeek 등에 전달합니다.
+2. **코딩 도우미:** Cursor, Claude Code, Codex에서 저장소를 엽니다. [AGENTS.md](../AGENTS.md)를 자동으로 읽지 않으면 직접 첨부합니다.
+3. **명령줄:** `npm run ai:create`로 예제에서 초안과 오프라인 테스트를 생성합니다.
+
+`npm run docs:build` 후 브라우저에서 `_docs/index.html?lang=ko`를 열면 오프라인에서도 문서를 읽고 프롬프트를 복사할 수 있습니다.
+
+데스크톱 SDK 디렉터리에서 아래 모델명과 URL을 바꿔 실행합니다. 환경 변수 `ORBIS_AI_API_KEY` 또는 서비스에 맞는 `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`를 설정하세요. 예제, URL, 메모가 선택한 서비스로 직접 전송되므로 이용 권한이 있고 민감 정보를 제거한 자료만 사용하세요.
+
+```sh
+npm run ai:create -- --id org.example.books --name "내 서재" --type novel \
+  --url https://books.example.com --sample ./public-sample.html \
+  --prompt "목차의 장 제목과 링크 사용" --provider openai --model YOUR_MODEL --out ./my-books
+```
+
+`--sample`에는 파일 또는 페이지 URL을, `--type`에는 novel, comic, video, audio 중 하나를 지정합니다. 지원 프로토콜은 openai, anthropic, gemini입니다. 호환 서비스는 `--base-url`로 API 기본 주소를 지정합니다. 신뢰하는 서비스에 해당 서비스 전용 키만 보내세요.
+
+생성기는 네트워크 권한을 대상 사이트로 제한하고 파일을 쓰기 전에 매니페스트와 JS 구문을 검증합니다. `my-books/index.js`(`main.js`가 가리키는 SDK 진입점)와 `test/fixtures/routes.json`을 검토한 뒤 `node --test my-books/test/smoke.test.mjs`로 검색, 상세 정보, 목차, 읽기 또는 재생을 테스트합니다. 생성 과정에서는 모델이 쓴 코드를 실행하지 않습니다. 오프라인 호스트는 보안 샌드박스가 아닙니다. 확인 후 `npm run pack -- my-books`로 패키징합니다.
+
+앱 내 도우미는 예제로 미리 볼 수 있는 선언적 JSON 선택 규칙만 생성합니다. 실행 가능한 JavaScript는 데스크톱에서 생성하고 검토, 테스트, 패키징하세요.
+
+## 구독 목록 게시하기
+
+`npm run market:build`는 `plugins/`에서 [index.json](../index.json)과 [dist/](../dist/)의 ZIP 파일을 생성합니다. `npm run market:validate`는 색인, ZIP 구조, 매니페스트, 크기, SHA-256을 검증합니다. 최신 Orbis는 상대 경로를 구독 목록이 있는 HTTPS 디렉터리 기준으로 해석합니다. 절대 주소만 지원하는 버전에는 빌드 시 `--base-url`을 지정합니다.
+
+- **GitHub Pages(권장):** 포크한 후 Pages에서 GitHub Actions를 선택하고 Actions에서 **Publish connector subscription**을 실행합니다. 기본 브랜치가 `main`이면 이후 변경 사항이 자동 배포됩니다.
+- **Cloudflare Pages:** `npm run market:build -- --site-dir _site`로 빌드합니다. 문서도 게시하려면 `npm run docs:build -- --site-dir _site`를 이어서 실행합니다. 출력 디렉터리는 `_site`입니다.
+- **구독:** 배포한 `https://…/index.json` 주소를 복사하고 위의 설치 절차를 따릅니다.
+
+[배포와 사용자 지정 도메인](https://hi-orbis.github.io/orbis-connector-starter/?lang=ko#publish) · [기여 방법](../CONTRIBUTING.md) · [보안과 저작권](../SECURITY.md)
+
+## App Store / Google Play 심사 안내
+
+공식 예제 목록을 기준으로 작성했습니다. 직접 호스팅한다면 실제 공개 HTTPS 주소로 바꾸고 심사 대상 빌드에서 확인하세요.
+
+```text
+Orbis는 리더 겸 미디어 플레이어입니다. 저장소를 자동 구독하지 않습니다.
+선택 사항인 테스트 목록은 커넥터만 제공하며 책, 녹음, 계정 정보를 포함하지 않습니다.
+
+1. 내 정보 → 소스 관리 → 소스 목록 → 오른쪽 위 ‘저장소’를 엽니다.
+2. https://hi-orbis.github.io/orbis-connector-starter/index.json 주소를 입력하고 구독합니다.
+3. ‘Project Gutenberg 公版经典’의 HTTPS 권한을 확인하고 설치합니다.
+   Pride and Prejudice를 검색하여 Jane Austen 작품을 열고 한 장을 읽습니다.
+4. ‘Internet Archive 公版音频’의 HTTPS 권한을 확인하고 설치합니다.
+   Pride and Prejudice를 검색하여 LibriVox 녹음 한 장을 재생합니다.
+
+1~4단계에는 로그인이나 구매가 필요 없습니다. 각 카탈로그에서 퍼블릭 도메인으로 표시한
+판본 또는 녹음입니다. OpenSubsonic / Navidrome은 선택 사항으로 사용자가 지정한 음악
+서버의 계정이 필요하지만 심사에는 사용하지 않습니다.
+```

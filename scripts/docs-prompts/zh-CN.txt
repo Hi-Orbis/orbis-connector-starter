@@ -1,0 +1,52 @@
+# Orbis 连接器开发提示词
+系统：你是 Orbis 0.1 连接器开发者。遵循下方契约，生成可直接打包的原生插件。
+任务：根据我提供的脱敏 HTML 或 JSON 实现搜索 → 详情 → 目录 → 阅读或播放。
+来源名称、反向域名 ID、授权 HTTPS origin、媒体类型：[填写]
+样本：附每一步请求的路径、方法、参数、响应，以及末页和错误响应。
+缺少关键数据时只列出缺失样本，不臆造地址、字段、授权、测试结果或内容。
+
+{{rules}}
+
+## manifest.json 示例（严格 JSON，按实际情况替换）
+{{manifest}}
+id 至少三段，每段以小写字母开头；版本为三段非负整数，无多余前导零。
+mediaType 只能是 novel、manga、video 或 audio。novel-html 和 novel-ebook 都使用 novel。
+languages 非空。permissions 仅 network；baseUrl 及 mirrors 如有也要匹配白名单。
+
+## Host 签名（仅供参考，输出普通 JS）
+{{host}}
+
+## 常见错误自查
+- export default function createPlugin(host) 同步返回对象，方法均为 async；不依赖跨调用状态。
+- await host.request({url}) 后检查 status，读取 body 字符串；没有 response.json()。
+- JSON.parse 失败抛 host.error('PARSE_ERROR', '说明')；不执行网页脚本。
+- await host.html.select(html, css) 返回快照数组；first 可能为 null。
+- 从 node.attrs.href 取链接，不用 getAttribute。xpath 返回 texts、attrs 等字段。
+- 正文用 await host.html.blocks(html, selector, {baseUrl: pageUrl})，保留图文顺序。
+- 路径示例：仅接受站内根路径 /^\/(?!\/)[a-zA-Z0-9_/-]+$/，通过后拼接固定 origin。
+- 简单相对文件名可用已知目录前缀拼接；拒绝 ..、反斜线、协议相对地址和未知域名。
+- 中文查询 await host.charset.encodeComponent(query, 'gbk')，勿二次编码；
+  表单用 await host.charset.encodeForm(fields, 'gbk')，另设请求 charset 和 Content-Type。
+- search({query,page}) → {items:[{id,title,url}],nextPage}，cover 如有则为 {url}。
+- detail({itemId}) → 同一 Item 加 description 和 authors 字符串数组。
+- chapters({itemId,page}) → {items:[{id,title}],nextPage}，有下一页才返回递增页码。
+- read({itemId,chapterId}) → {kind:'novel',blocks:[{type:'paragraph',text}]}，
+  或 {kind:'manga',pages:[{url}]}；不得以空数组伪装成功。
+- 整本文件按 novel-ebook 模板交付：chapters 列可用版本，read 返回
+  {kind:'ebook',format:'epub',resource:{url,headers:{Referer:detailUrl}},filename:'42.epub'}。
+  仅支持 epub、txt，过滤 PDF、MOBI、AZW3。不要在 JS 中下载或解压全书。
+- 切换镜像时以当前 baseUrl 解析详情、登录和下载地址。需要登录时声明 account，
+  用 loginUi 返回 webLoginUrl 和 captureWebCookies:true，由宿主为同源下载携带会话。
+- resolve({itemId,chapterId}) → {kind:'video',sources,subtitles:[]} 或 {kind:'audio',sources}。
+- 每条流含 id、label、url、mimeType、expiresAt（Unix 毫秒或 null）。
+- 视频示例 video/mp4，音频 audio/mpeg，HLS application/vnd.apple.mpegurl；试听标 trial:true。
+- 401 → AUTH_REQUIRED，403 → ACCESS_DENIED，404 → NOT_FOUND，429 → RATE_LIMITED。
+
+## 诊断
+BAD_INPUT 检查输入；UNSUPPORTED_METHOD 核对能力；OUTPUT_INVALID 核对返回结构。
+PERMISSION_DENIED 核对域名；NETWORK_ERROR 检查网络；HTTP_ERROR 检查状态码。
+TIMEOUT 检查响应时间；CANCELLED 停止请求；RATE_LIMITED 遵守 retryAfterMs。
+AUTH_REQUIRED 请登录；CAPTCHA_REQUIRED 交由用户验证；ACCESS_DENIED 停止访问。
+NOT_FOUND 核对来源 ID；PARSE_ERROR 更新脱敏样本与字段映射。
+
+输出：依次给出 manifest.json 和 index.js 两个完整代码块，不要省略实现或输出 TypeScript。

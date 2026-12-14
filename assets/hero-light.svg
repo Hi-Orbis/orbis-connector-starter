@@ -21,7 +21,7 @@
     </g>
     <text x="99" y="-56" font-family="ui-monospace,monospace" font-size="15" letter-spacing="1.2">03 / PROTOCOL 0.1    ·    DEVELOPER NOTEBOOK</text>
     <text x="60" y="24" font-size="59" font-weight="500" letter-spacing="-3">Orbis Open Connector <tspan font-style="italic" font-family="Times New Roman,serif">SDK</tspan><tspan fill="#d9381e">.</tspan></text>
-    <text x="64" y="68" font-size="21" letter-spacing="1">开放数据连接器规范 · 6 种沙箱模板 · AI 开发手册 (llms.txt)</text>
+    <text x="64" y="68" font-family="ui-monospace,monospace" font-size="15" letter-spacing=".65">OPEN SANDBOXED CONNECTOR PROTOCOL 0.1 · 6 TEMPLATES · AI-READY (LLMS.TXT)</text>
     <g transform="translate(981 0)" fill="none" stroke="#0c0c0d">
       <path d="M-181 0H181M0 -150V150" opacity=".28"/>
       <circle r="128" stroke-dasharray="2 5" opacity=".5"/>
