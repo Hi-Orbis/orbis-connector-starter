@@ -1,0 +1,51 @@
+name: Release Orbis Open Connector SDK
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+concurrency:
+  group: release-${{ github.ref }}
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Verify and build release assets
+        env:
+          MARKET_BASE_URL: https://hi-orbis.github.io/orbis-connector-starter
+        run: npm test && npm run check && npm run market:build && npm run market:validate && npm run docs:build
+      - name: Publish with GitHub Actions
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          title="Orbis Open Connector SDK $TAG"
+          assets=(dist/*.zip index.json _docs/llms.txt _docs/llms-full.txt)
+          notes=(--notes "[$title](https://hi-orbis.github.io/orbis-connector-starter/)")
+          if [[ "$TAG" == v1.1.0 ]]; then
+            cat > "$RUNNER_TEMP/notes.md" <<'NOTES'
+          ## 整本电子书支持 / Whole-book delivery
+
+          - Orbis 0.1 新增 `EbookContent`：`read()` 可返回 `kind: 'ebook'` 和 `format: 'epub' | 'txt'`。校验器和冒烟测试已覆盖整本交付。
+          - 新模板 `templates/novel-ebook` 支持用 `baseUrl` 配置自定义域名或镜像，通过 `captureWebCookies` 复用 WebView 登录会话，只列出 EPUB 和 TXT 版本。
+          - `org.orbis.connector.gutendex` v1.1.0 新增整本 EPUB 版本。
+          - 统一 Orbis 品牌图标，更新 AI 开发资料 `llms.txt` 和 `llms-full.txt`。
+          NOTES
+            notes=(--notes-file "$RUNNER_TEMP/notes.md")
+          fi
+          if author=$(gh release view "$TAG" --json author --jq '.author.login'); then
+            [[ "$author" == 'github-actions[bot]' ]] || { echo 'Existing release is not bot-owned'; exit 1; }
+            gh release upload "$TAG" "${assets[@]}" --clobber
+            if [[ "$TAG" == v1.1.0 ]]; then
+              gh release edit "$TAG" --title "$title" "${notes[@]}"
+            fi
+          else
+            gh release create "$TAG" "${assets[@]}" --verify-tag --title "$title" "${notes[@]}"
+          fi
