@@ -20,6 +20,12 @@ Node.js ≥ 20，仅标准库。开发宿主不是安全沙箱，运行前审阅
    browse → latest，filters → filters，lyrics → lyrics，标签检索由 search 处理。
    不伪造授权，不绕过付费或验证码。使用 account + loginUi 的官网 WebView 或扫码流程，
    或抛出 CAPTCHA_REQUIRED / ACCESS_DENIED，验证地址 verifyUrl 必须在白名单中。
+5. 连载章节用 novel 或 novel-html，read 返回 kind: 'novel' 和 blocks。整本 EPUB/TXT
+   用 templates/novel-ebook，mediaType 仍为 novel；chapters 只列可读版本，过滤 PDF、
+   MOBI 和 AZW3。read 返回 {kind:'ebook',format:'epub' 或 'txt',resource:{url}}，
+   可附不含路径和控制字符的 filename（最多 255 字符）。由原生阅读器下载文件。
+   镜像使用当前 baseUrl；登录用 account + loginUi 的 webLoginUrl 和 captureWebCookies:true。
+   下载使用同源会话，不在 resource.headers 写 Cookie，不把临时链接当作版本 ID。
 
 ## 完成前按顺序验证
 

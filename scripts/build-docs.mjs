@@ -1,4 +1,4 @@
-import {mkdir, readFile, writeFile} from 'node:fs/promises';
+import {copyFile, mkdir, readFile, writeFile} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {parseArgs} from 'node:util';
 
@@ -33,7 +33,7 @@ ${rules.trim()}
   "permissions": {"network":{"origins":["https://books.example.com"]}}
 }
 id 至少三段，每段以小写字母开头；版本为三段非负整数，无多余前导零。
-mediaType 只能是 novel、manga、video 或 audio。novel-html 也是 novel。
+mediaType 只能是 novel、manga、video 或 audio。novel-html 和 novel-ebook 都使用 novel。
 languages 非空。permissions 仅 network；baseUrl 及 mirrors 如有也要匹配白名单。
 
 ## Host 签名（仅供参考，输出普通 JS）
@@ -59,6 +59,11 @@ ${types.slice(types.indexOf('export interface Request'), types.indexOf('export t
 - chapters({itemId,page}) → {items:[{id,title}],nextPage}，有下一页才返回递增页码。
 - read({itemId,chapterId}) → {kind:'novel',blocks:[{type:'paragraph',text}]}，
   或 {kind:'manga',pages:[{url}]}；不得以空数组伪装成功。
+- 整本文件按 novel-ebook 模板交付：chapters 列可用版本，read 返回
+  {kind:'ebook',format:'epub',resource:{url,headers:{Referer:detailUrl}},filename:'42.epub'}。
+  仅支持 epub、txt，过滤 PDF、MOBI、AZW3。不要在 JS 中下载或解压全书。
+- 切换镜像时以当前 baseUrl 解析详情、登录和下载地址。需要登录时声明 account，
+  用 loginUi 返回 webLoginUrl 和 captureWebCookies:true，由宿主为同源下载携带会话。
 - resolve({itemId,chapterId}) → {kind:'video',sources,subtitles:[]} 或 {kind:'audio',sources}。
 - 每条流含 id、label、url、mimeType、expiresAt（Unix 毫秒或 null）。
 - 视频示例 video/mp4，音频 audio/mpeg，HLS application/vnd.apple.mpegurl；试听标 trial:true。
@@ -67,7 +72,7 @@ ${types.slice(types.indexOf('export interface Request'), types.indexOf('export t
 输出：依次给出 manifest.json 和 index.js 两个完整代码块，不要省略实现或输出 TypeScript。`;
 
 const fence = (lang, code) => '```' + lang + '\n' + code.trimEnd() + '\n```';
-const examples = await Promise.all(['novel-html','novel','manga','video','audio'].map(async name => {
+const examples = await Promise.all(['novel-html','novel-ebook','novel','manga','video','audio'].map(async name => {
   const root = 'templates/' + name + '/';
   return '## ' + name + '\n\nmanifest.json\n' + fence('json', await read(root + 'manifest.json')) +
     '\n\nindex.js\n' + fence('js', await read(root + 'index.js'));
@@ -172,7 +177,7 @@ function markdown(source, prefix) {
 const intro = overview.replace(/^<!-- github-only -->[\s\S]*?<!-- \/github-only -->/, '# Orbis Open Connector SDK');
 const body = markdown(intro,'overview') + markdown(tutorial,'tutorial') +
   heading(2,'AI 辅助开发 (llms.txt)','ai') +
-  '<p>复制提示词，填入来源信息并附上脱敏样本。也可下载 <a href="./llms.txt">文档索引</a> 或 <a href="./llms-full.txt">完整上下文与五种模板</a>。</p>' +
+  '<p>复制提示词，填入来源信息并附上脱敏样本。也可下载 <a href="./llms.txt">文档索引</a> 或 <a href="./llms-full.txt">完整上下文与六种模板</a>。</p>' +
   block(prompt,'系统与任务提示词','prompt') + heading(2,'类型契约 (0.1 d.ts)','types') + block(types,'TypeScript');
 const links = toc.map(({id,title,level}) => {
   const group = {overview:'入门',tutorial:'开发教程',ai:'参考资料'}[id];
@@ -181,10 +186,14 @@ const links = toc.map(({id,title,level}) => {
 }).join('');
 const html = `<!doctype html>
 <html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Orbis · 连接器开发手册</title><style>${style}</style>
+<title>Orbis · 连接器开发手册</title>
+<link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
+<link rel="icon" type="image/svg+xml" sizes="any" href="./favicon.svg">
+<link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
+<style>${style}</style>
 <header>
   <button id="menu" aria-controls="toc" aria-expanded="false">目录</button>
-  <a class="brand" href="#overview"><b>◎</b> Orbis <span>开发手册</span></a>
+  <a class="brand" href="#overview" aria-label="Orbis 开发手册"><img src="./icon-192.png" alt="Orbis" width="34" height="34"> Orbis <span>开发手册</span></a>
   <div class="search"><input type="search" placeholder="搜索章节或关键词" aria-label="搜索文档"><div id="results" hidden></div></div>
   <button id="theme" aria-label="切换明暗主题">◐</button>
   <a class="full" href="./llms-full.txt">llms-full.txt ↗</a>
@@ -198,7 +207,8 @@ const index = `# Orbis Open Connector Starter
 
 ## 入口
 - [开发手册](./)
-- [提示词、完整契约与五种模板](./llms-full.txt)
+- [提示词、完整契约与六种模板](./llms-full.txt)
+- [整本 EPUB/TXT：novel-ebook 模板，read 返回 kind: 'ebook'](./templates-novel-ebook-index.js.txt)
 - [订阅索引](./index.json)
 
 ## 章节
@@ -207,5 +217,7 @@ ${toc.filter(x => x.level <= 2).map(x => '- ['+x.title+'](./#'+x.id+')').join('\
 await mkdir(out, {recursive:true});
 const write = (file, data) => writeFile(resolve(out,file),data);
 await Promise.all([write('index.html',html),write('llms.txt',index),write('llms-full.txt',full),
+  ...['favicon.svg','apple-touch-icon.png','icon-192.png'].map(file =>
+    copyFile(new URL('../assets/' + file, import.meta.url), resolve(out,file))),
   ...Array.from(sources, async path => write(href(path),await read(path)))]);
 console.log('Built Orbis handbook:', values['site-dir']);

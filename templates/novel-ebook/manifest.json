@@ -1,0 +1,15 @@
+{
+  "id": "org.example.connector.novel-ebook",
+  "name": "整本 EPUB/TXT 归档书库模板",
+  "version": "1.0.0",
+  "apiVersion": "0.1",
+  "entry": "index.js",
+  "mediaType": "novel",
+  "languages": ["zh-CN"],
+  "author": "Example",
+  "license": "MIT",
+  "features": ["account"],
+  "baseUrl": "https://catalog.example.invalid",
+  "mirrors": [{"label": "备用书库", "url": "https://mirror.example.invalid"}],
+  "permissions": {"network": {"origins": ["https://catalog.example.invalid", "https://mirror.example.invalid"]}}
+}

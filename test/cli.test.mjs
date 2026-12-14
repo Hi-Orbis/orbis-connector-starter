@@ -8,7 +8,7 @@ import {fileURLToPath} from 'node:url';
 import {createTestHost} from '../sdk/host-helpers.mjs';
 import {validateManifest, validateResult} from '../sdk/validate.mjs';
 import {smokePlugin} from '../scripts/smoke.mjs';
-import {templates} from './fixtures.mjs';
+import {templates, ebookRoutes, query} from './fixtures.mjs';
 
 const origin = 'https://books.example.com', id = 'com.example.mybook', name = '岛屿“书架”';
 async function temp(t) {
@@ -28,7 +28,11 @@ test('create scaffolds each template with only the requested origin, ID and name
     assert.deepEqual((await readdir(dir)).sort(), ['index.js', 'manifest.json']);
     const manifest = validateManifest(JSON.parse(await readFile(join(dir, 'manifest.json'), 'utf8')));
     assert.equal(manifest.id, id); assert.equal(manifest.name, name);
-    assert.equal(manifest.mediaType, template === 'novel-html' ? 'novel' : template);
+    assert.equal(manifest.mediaType, template.startsWith('novel-') ? 'novel' : template);
+    if (template === 'novel-ebook') {
+      assert.equal(manifest.baseUrl, origin);
+      assert.equal(manifest.mirrors, undefined);
+    }
     assert.deepEqual(manifest.permissions.network.origins, [origin]);
     const source = await readFile(join(dir, 'index.js'), 'utf8');
     assert.ok(source.includes(origin) && !source.includes('.example.invalid'));
@@ -38,6 +42,38 @@ test('create scaffolds each template with only the requested origin, ID and name
     assert.throws(() => run('create', cwd, ...bad));
   }
   assert.deepEqual((await readdir(cwd)).sort(), templates.slice().sort());
+});
+
+test('ebook smoke samples the selected edition, respects skip-media and rejects a login page', async t => {
+  const dir = await temp(t);
+  run('create', dir, ...args('novel-ebook'), '--out', 'library');
+  const routes = ebookRoutes(origin);
+  const plugin = join(dir, 'library');
+  let probes = 0, login = false;
+  const fetchImpl = async (url, {headers}) => {
+    if (routes.has(url)) {
+      const body = routes.get(url);
+      return new Response(typeof body === 'string' ? body : JSON.stringify(body), {headers: {'Set-Cookie': 'session=fixture'}});
+    }
+    probes++;
+    assert.equal(headers.Referer, origin + '/book/42');
+    assert.equal(headers.Cookie, 'session=fixture');
+    assert.ok(headers.Range);
+    if (login) return new Response('<html>Sign in</html>', {headers: {'content-type': 'text/html'}});
+    if (url.endsWith('.txt')) return new Response('正文');
+    assert.equal(url, origin + '/files/42.EPUB?rev=2');
+    return new Response('PK' + 'x'.repeat(20000), {headers: {'content-type': 'application/epub+zip'}});
+  };
+  const smoke = options => smokePlugin(plugin, {query, fetchImpl, ...options});
+  const report = await smoke();
+  assert.ok(report.passed, JSON.stringify(report.stages));
+  assert.equal(report.stages[3].format, 'epub');
+  assert.ok(report.stages[3].file.bytes < 20000);
+  assert.ok((await smoke({skipMedia: true})).passed);
+  assert.equal(probes, 1);
+  assert.equal((await smoke({chapterId: 'txt'})).stages[3].format, 'txt');
+  login = true;
+  assert.equal((await smoke()).stages[3].code, 'PARSE_ERROR');
 });
 
 test('switching SITE_CONFIG to GBK POST exercises the generated plugin without changing engine code', async t => {

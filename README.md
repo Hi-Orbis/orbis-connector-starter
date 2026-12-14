@@ -1,7 +1,7 @@
 <!-- github-only -->
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/hero-dark.svg">
-  <img src="assets/hero-light.svg" width="100%" alt="Orbis Open Connector SDK · 开放数据连接器规范、5 类沙箱模板与 AI 原生开发手册">
+  <img src="assets/hero-light.svg" width="100%" alt="Orbis">
 </picture>
 
 <p align="center">
@@ -12,7 +12,7 @@
 
 [在线开发手册](https://hi-orbis.github.io/orbis-connector-starter/) · [Orbis 应用官网](https://hi-orbis.github.io/) · [AI 上下文](https://hi-orbis.github.io/orbis-connector-starter/llms-full.txt) · [公版示范源](https://hi-orbis.github.io/orbis-connector-starter/index.json) · [安全与合规](SECURITY.md)
 
-把你有权访问的书库、音视频目录或自建服务接入 Orbis。这个独立工具包包含 5 种连接器模板、离线测试宿主和可自托管的订阅构建工具。连接器只提供数据；阅读、播放和进度由 Orbis 管理。
+把你有权访问的书库、音视频目录或自建服务接入 Orbis。这个独立工具包包含 6 种连接器模板、离线测试宿主和可自托管的订阅构建工具。连接器只提供数据；阅读、播放和进度由 Orbis 管理。
 
 ## 在 Orbis 中订阅与安装（免费订阅源目录）
 
@@ -30,7 +30,7 @@ https://hi-orbis.github.io/orbis-connector-starter/index.json
 
 | 连接器 | 可以做什么 | 开始条件 |
 | --- | --- | --- |
-| [Project Gutenberg 公版经典](plugins/gutendex/) | 经 Gutendex 查找在美国属于公有领域的电子书，按语言和主题筛选，打开章节阅读 | 不需要账号 |
+| [Project Gutenberg 公版经典](plugins/gutendex/) | 查找在美国属于公有领域的版本。目录优先列出整本 EPUB，也可按纯文本或 HTML 拆分的章节阅读 | 不需要账号 |
 | [Internet Archive 公版音频](plugins/archive-audio/) | 浏览 LibriVox 有声书与明确标记为公版的 Musopen 古典录音，打开曲目并播放 | 不需要账号 |
 | [OpenSubsonic / Navidrome](plugins/subsonic/) | 浏览你获准访问的自建音乐库，播放专辑、歌单或单曲，读取服务端提供的歌词 | 有效的服务器账号；也可使用 [Navidrome 官方公开演示](https://navidrome.org/demo/) |
 
@@ -40,13 +40,20 @@ https://hi-orbis.github.io/orbis-connector-starter/index.json
 
 | 我想做什么 | 从这里开始 |
 | --- | --- |
-| 10 分钟跑通第一条内容 | [五种模板与快速上手](docs/TUTORIAL.md#start) · [按需能力表](docs/TUTORIAL.md#features) |
+| 10 分钟跑通第一条内容 | [六种模板与快速上手](docs/TUTORIAL.md#start) · [按需能力表](docs/TUTORIAL.md#features) |
 | 读取网页或 API | [选择器、JSON、SSR 与 GBK](docs/TUTORIAL.md#data) |
 | 接入账号与播放 | [WebView、表单与扫码登录](docs/TUTORIAL.md#login) · [镜像、多线路与音频试听](docs/TUTORIAL.md#lines) · [加密与同步歌词](docs/TUTORIAL.md#lyrics) |
 | 验证和分发 | [测试与排错](docs/TUTORIAL.md#test) · [发布订阅](docs/TUTORIAL.md#publish) · [单文件 .js 兼容](docs/TUTORIAL.md#compat) |
 | 查字段和方法签名 | [Orbis 0.1 类型契约](sdk/fanfan.d.ts) · [离线测试宿主](sdk/host-helpers.mjs) · [MIT](LICENSE) |
 
 ## 10 分钟做一个自己的连接器
+
+| 来源提供什么 | 选择模板 | 阅读或播放结果 |
+| --- | --- | --- |
+| 连载网页或分章 JSON | [novel-html](templates/novel-html/index.js) 或 [novel](templates/novel/index.js) | 按章节返回段落和插图 |
+| 整本 EPUB / TXT 书库 | [novel-ebook](templates/novel-ebook/index.js) | 每个版本一个目录项，`read` 返回 `kind: 'ebook'`，原生阅读器打开文件 |
+| 逐页图片 | [manga](templates/manga/index.js) | 按页阅读 |
+| 视频或音频流 | [video](templates/video/index.js) 或 [audio](templates/audio/index.js) | 按集或曲目播放 |
 
 在本目录用 Node.js 20 或更新版本执行，无需安装 npm 依赖。先换成获授权的 HTTPS 域名；示例地址没有线上服务。
 

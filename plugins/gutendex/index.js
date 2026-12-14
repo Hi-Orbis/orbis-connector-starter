@@ -196,8 +196,8 @@ export default function createPlugin(host) {
       return {id: 's-' + stem + (occurrence > 1 ? '-' + occurrence : ''), title, content};
     });
   }
-  async function sections(itemId) {
-    return split(await events(await book(itemId)));
+  function epubUrl(row) {
+    return formats(row, /^application\/epub\+zip(?:;|$)/i)[0];
   }
   return {
     async filters() {
@@ -230,13 +230,27 @@ export default function createPlugin(host) {
     async detail({itemId}) { return item(await book(itemId)); },
     async chapters(input) {
       const page = pageOf(input);
-      const all = (await sections(input.itemId)).slice(0, 10000);
+      const row = await book(input.itemId);
+      const all = epubUrl(row) ? [{id: 'epub', title: '全本 EPUB（原生排版与插图）'}] : [];
+      try {
+        const sections = split(await events(row));
+        all.push(...sections.slice(0, 10000 - all.length));
+      } catch (error) {
+        // A missing or unreadable text edition does not invalidate a separate EPUB.
+        if (!all.length || !['NOT_FOUND', 'PARSE_ERROR'].includes(error.code)) throw error;
+      }
       const offset = (page - 1) * chapterPageSize;
       return {items: all.slice(offset, offset + chapterPageSize).map(({id, title}) => ({id, title})),
         nextPage: all.length > offset + chapterPageSize ? page + 1 : null};
     },
     async read({itemId, chapterId}) {
-      const section = (await sections(itemId)).find(value => value.id === chapterId);
+      const row = await book(itemId);
+      if (chapterId === 'epub') {
+        const url = epubUrl(row);
+        if (!url) throw host.error('NOT_FOUND', '该版本没有 EPUB 文件');
+        return {kind: 'ebook', format: 'epub', resource: {url}, filename: 'pg' + itemId + '.epub'};
+      }
+      const section = split(await events(row)).find(value => value.id === chapterId);
       if (!section) throw host.error('NOT_FOUND', '该版本没有这一个章节');
       return {kind: 'novel', blocks: section.content.map(text => ({type: 'paragraph', text}))};
     },

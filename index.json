@@ -35,10 +35,10 @@
       "id": "org.orbis.connector.gutendex",
       "name": "Project Gutenberg 公版经典",
       "mediaType": "novel",
-      "version": "1.0.1",
+      "version": "1.1.0",
       "apiVersion": "0.1",
       "author": "Orbis Open Connectors",
-      "description": "通过 Gutendex 查找在美国属于公有领域的 Project Gutenberg 电子书。",
+      "description": "通过 Gutendex 查找在美国属于公有领域的 Project Gutenberg 电子书，打开整本 EPUB 或按章节阅读。",
       "license": "MIT",
       "languages": [
         "en",
@@ -59,10 +59,10 @@
       },
       "download": {
         "url": "dist/org.orbis.connector.gutendex.zip",
-        "sha256": "d73578b15df6d42b7486c06433ee04b22a45e12c49d2336597f4046106154133",
-        "size": 13657
+        "sha256": "2cc03684c83f599cdaf8b541d9e060a68535a08aeddae71e25b8aa6b251b82b8",
+        "size": 14404
       },
-      "updatedAt": "2026-12-01T02:18:01.133Z"
+      "updatedAt": "2026-12-14T08:17:51.056Z"
     },
     {
       "id": "org.orbis.connector.subsonic",
@@ -92,5 +92,5 @@
       "updatedAt": "2026-11-29T07:23:00.567Z"
     }
   ],
-  "updatedAt": "2026-12-01T02:18:01.133Z"
+  "updatedAt": "2026-12-14T08:17:51.056Z"
 }

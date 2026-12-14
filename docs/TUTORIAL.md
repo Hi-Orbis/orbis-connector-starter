@@ -2,7 +2,7 @@
 
 先选一条你有权接入的内容，把「搜到 → 打开详情 → 打开一章或一曲」走通。等这条路径成立，再加榜单、筛选、歌词或登录。
 
-1. [五种模板与 10 分钟快速上手](#start)
+1. [六种模板与 10 分钟快速上手](#start)
 2. [按需能力矩阵](#features)
 3. [网页、JSON、SSR 与 GBK](#data)
 4. [多线路、镜像与发现页](#lines)
@@ -14,7 +14,7 @@
 
 <a id="start"></a>
 
-## 1. 五种模板与 10 分钟快速上手
+## 1. 六种模板与 10 分钟快速上手
 
 想让 AI 起草？在文档站点击「复制 AI 开发提示词」，附上脱敏的列表、详情、目录和正文或播放响应。缺少字段时先补样本，再按第 7 章验证。
 
@@ -38,6 +38,7 @@ npm run create -- --template novel --id org.example.books \
 | --- | --- | --- |
 | [novel-html](../templates/novel-html/index.js) | `SITE_CONFIG` 中列表、详情、章节链接和正文的 CSS；先用 UTF-8 GET，站点要求时再改 POST 或字节编码 | `read` 按原顺序返回正文段落、插图 |
 | [novel](../templates/novel/index.js) | 将 JSON 的列表、详情、章节字段和 API 路径映射到稳定 ID | `read` 返回 `{kind:'novel',blocks:[{type:'paragraph',text:'一段正文'}]}` |
+| [novel-ebook](../templates/novel-ebook/index.js) | 映射书目搜索、详情页下载链接、镜像和登录地址 | `read` 返回 `kind: 'ebook'`，由原生阅读器打开整本 EPUB 或 TXT |
 | [manga](../templates/manga/index.js) | 将每话的图片和必要的 Referer 按页序映射；在清单加入 CDN | `read` 返回 `{kind:'manga',pages:[{url:'https://img.example.com/page-1.jpg'}]}` |
 | [video](../templates/video/index.js) | 把一季、一集与线路分开；`resolve` 放 MP4、HLS 或 DASH，字幕独立列出；没有字幕返回 `[]` | 一集内容可切到真实可用线路 |
 | [audio](../templates/audio/index.js) | 把专辑、歌单和曲目区分开；`resolve` 给真实授权音频，`durationMs` 用毫秒 | 一首曲能完整播放，或明确标记试听 `trial:true` |
@@ -45,6 +46,34 @@ npm run create -- --template novel --id org.example.books \
 `search({query,page,filter})`、`detail({itemId})`、`chapters({itemId,page})` 是共同入口。列表和目录用 `{items,nextPage}`，从第 1 页开始，末页写 `null`。作品、章、集、曲的 ID 使用来源的稳定标识，不用标题、数组下标或临时播放 URL。目录每页最多 1,000 条，总计最多 10,000 个不同 ID。加了 `browse`、`filters`、`lyrics` 等清单能力时，应实现对应方法；详情 ID 与输入必须一致。完整字段见 [类型契约](../sdk/fanfan.d.ts)。
 
 先跑 `npm run check` 和 `npm test`。改好接口后执行 `npm run smoke -- plugins/my-books --query=sea`，看到 `ALL PASSED (4/4)` 后用 `npm run pack -- plugins/my-books my-books.zip` 生成本地包。回到「我的 → 来源管理 → 安装插件」导入，确认域名，再搜索同一作品。
+
+### 书库提供整本文件时，怎么列目录？
+
+连载站的一项是一章，返回 `kind: 'novel'` 和图文块。自建 Calibre-Web 或获授权的数字档案库往往直接提供文件：此时一项代表一个版本，`mediaType` 仍是 `novel`。用 [novel-ebook](../templates/novel-ebook/index.js) 起步，按实际书库替换路径和选择器：
+
+```sh
+npm run create -- --template novel-ebook --id org.example.archive \
+  --name "归档书库" --origin https://books.example.com --out plugins/archive-books
+```
+
+1. `search` 读取 JSON 的 `items` 和 `hasMore`，保留书目编号。比如编号 42 对应详情页 `/book/42`，从 HTML 的 `h1`、`.author` 和 `.description` 提取书名、作者和简介。
+2. `chapters` 读取 `a.download`，只收同源的 .epub 和 .txt，忽略 PDF、MOBI、AZW3。若同一格式有多个版本，用来源的稳定编号区分。例如 `<a class="download" data-edition="art" href="/files/42.epub">插图版</a>` 对应 `art:epub`。不要把临时下载地址用作 ID。
+3. `read` 根据版本 ID 重新找当前链接，返回以下 `EbookContent`。宿主负责下载并打开文件，脚本无需把二进制转成字符串。
+
+```js
+return {
+  kind: 'ebook', format: 'epub',
+  resource: {url: 'https://books.example.com/files/42.epub',
+    headers: {Referer: 'https://books.example.com/book/42'}},
+  filename: '42.epub'
+};
+```
+
+TXT 使用 `format: 'txt'` 和对应文件地址。`filename` 可省略；填写时只给文件名，最多 255 字符，不能含路径分隔符、控制字符，也不能是 `.` 或 `..`。下载地址和 Referer 都要匹配已授权的 HTTPS 来源。
+
+**镜像与登录。** 脚手架仅授权你输入的站点。按[镜像配置](#lines)在清单加入实际的 `mirrors` 及对应 origins。模板的 `settings()` 提供 `role: 'baseUrl'`：留空跟随当前镜像，填写时使用获授权的自建域名。需要账号时，声明 `account`，由 `loginUi()` 返回当前站点的 `webLoginUrl` 和 `captureWebCookies: true`。用户在可见的 WebView 登录后，宿主为同源的原生文件下载携带会话。不要在资源头里写 Cookie；切换域名后按需重新登录。
+
+**验收。** `smoke` 默认抽查文件开头，`--skip-media` 只检查返回契约，不请求文件。CLI 不继承手机登录状态。登录书库还要在 App 中选中同一版本，确认能实际打开。
 
 <a id="features"></a>
 
@@ -423,9 +452,9 @@ npm run pack -- plugins/my-books my-books.zip
 
 | 命令 | 做什么 | 什么时候跑 |
 | --- | --- | --- |
-| `npm run check` | 用离线夹具校验五个官方模板的清单与方法契约 | 改动 SDK 或模板后 |
+| `npm run check` | 用离线夹具校验六个官方模板的清单与方法契约 | 改动 SDK 或模板后 |
 | `npm test` | 运行仓库中的脱敏离线单元测试（不联网、可重复） | 每次提交前 |
-| `npm run smoke -- <插件目录> [--query=词] [--settings='{...}']` | **一键 4 阶段真网冒烟检测**，对齐 Orbis App 内「来源检测」：1) 清单与语法 + VM 沙箱隔离校验；2) `latest` / `search`；3) `detail` + 封面图 HTTP 探测 + `chapters`；4) `read` / `resolve` + 漫画首图或音视频流探测 | 写完或修完真实站点连接器、打包安装前 |
+| `npm run smoke -- <插件目录> [--query=词] [--settings='{...}']` | **一键 4 阶段真网冒烟检测**：1) 清单与语法 + VM 沙箱校验；2) `latest` / `search`；3) `detail` + 封面图 HTTP 探测 + `chapters`；4) `read` / `resolve` + 电子书文件、首图或音视频流探测 | 写完或修完真实站点连接器、打包安装前 |
 | `npm run pack -- <插件目录> [输出.zip]` | 仅检查清单和 JS 语法并打包根目录的 `manifest.json` 与 `index.js`（不执行脚本） | 确认测试通过、准备导入手机时 |
 
 `smoke` 在无 `fetch`/`URL`/`Buffer`/`process` 的 Node VM 隔离上下文中运行连接器，并强制检查 Orbis 真实的请求头白名单（发送自定义请求头须在 `manifest.features` 中声明 `account`）与域名授权，帮助你在安装到手机前就发现沙箱兼容问题。常用选项还包括 `--item=<id>`、`--chapter=<id>`、`--timeout=15000`、`--skip-media` 与 `--json`。不要用离线或真网宿主执行来源不明的未审查脚本。

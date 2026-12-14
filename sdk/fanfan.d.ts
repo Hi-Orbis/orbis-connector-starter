@@ -225,6 +225,14 @@ export interface NovelContent {
   /** Non-empty, in reading order. A pure illustration chapter needs no dummy paragraph. */
   blocks: NovelBlock[];
 }
+export interface EbookContent {
+  kind: 'ebook';
+  /** Whole-book archive or plain-text file downloaded and opened natively by the Orbis reader. */
+  format: 'epub' | 'txt';
+  resource: Resource;
+  /** Optional suggested file basename (e.g. 'pg1342.epub'). */
+  filename?: string;
+}
 export interface MangaContent { kind: 'manga'; pages: Resource[] }
 export interface VideoContent {
   kind: 'video';
@@ -348,7 +356,7 @@ export interface Plugin {
   checkUpdate?(input: PluginInput & {itemId: string; url: string}): Promise<{update?: string}>;
   detail(input: {itemId: string} & AudioSettingsInput): Promise<Detail>;
   chapters(input: {itemId: string; page: number} & AudioSettingsInput): Promise<Page<Chapter>>;
-  read?(input: ChapterInput): Promise<NovelContent | MangaContent>;
+  read?(input: ChapterInput): Promise<NovelContent | EbookContent | MangaContent>;
   resolve?(input: ResolveInput): Promise<VideoContent | AudioContent>;
   resolveShareUrl?(input: ResolveInput & {url: string; shareUrl: string}): Promise<VideoContent>;
   /** Required when manifest.features contains lyrics. */

@@ -14,8 +14,7 @@ body {margin:0;background:var(--paper);color:var(--ink);font:16px/1.85 system-ui
 header,.bar,.brand {display:flex;align-items:center}
 header {position:sticky;top:0;z-index:3;height:var(--top);padding:0 4vw;gap:18px;background:var(--paper);border-bottom:1px solid var(--line);font-size:14px}
 .brand {gap:9px;font-size:19px;letter-spacing:-.5px;color:var(--ink);font-weight:700;margin-right:auto}
-.brand b {font-size:31px;position:relative}
-.brand b::after {content:"";width:6px;height:6px;position:absolute;right:1px;top:32%;border-radius:50%;background:var(--accent)}
+.brand img {border-radius:21%}
 .brand span {font-size:14px;font-weight:500;color:var(--muted);border-left:1px solid var(--line);padding-left:12px;margin-left:4px}
 button,input {font:inherit;color:inherit;border:1px solid var(--line);border-radius:4px;background:var(--paper);padding:5px 12px}
 button {cursor:pointer;white-space:nowrap}
@@ -79,7 +78,7 @@ pre code {font-size:14px;padding:0;user-select:text;-webkit-user-select:text}
   #copy {grid-column:4;grid-row:1}
   button {padding:5px 8px}
   .brand {font-size:16px}
-  .brand b {display:none}
+  .brand img {width:26px;height:26px}
   main {width:90%;font-size:15px}
   h2 {font-size:21px}
   h1,h1+p {text-wrap:balance}
@@ -87,4 +86,7 @@ pre code {font-size:14px;padding:0;user-select:text;-webkit-user-select:text}
   #overview+p a {display:inline-block}
   td,th {padding:10px;min-width:7em}
   pre {padding:12px}
+}
+@media(max-width:359px) {
+  .brand {font-size:0;gap:0}
 }

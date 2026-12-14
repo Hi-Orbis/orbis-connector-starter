@@ -3,7 +3,7 @@ import {validateManifest, validateMethods, validateResult} from '../sdk/validate
 import {createTestHost} from '../sdk/host-helpers.mjs';
 
 export const kinds = ['novel', 'manga', 'video', 'audio'];
-export const templates = ['novel', 'novel-html', 'manga', 'video', 'audio'];
+export const templates = ['novel', 'novel-html', 'novel-ebook', 'manga', 'video', 'audio'];
 export const api = 'https://catalog.example.invalid';
 export const media = 'https://media.example.invalid';
 export const query = '星海 & 风';
@@ -13,6 +13,7 @@ export const secondChapterId = 'chapter/2';
 export const expiry = 2000000000000;
 const encodedItem = encodeURIComponent(itemId);
 export function fixtureRoutes(kind) {
+  if (kind === 'novel-ebook') return ebookRoutes();
   const root = api + '/' + kind;
   const work = {id: itemId, title: '星海来信', cover: media + '/cover.jpg'};
   const content = kind === 'novel'
@@ -41,6 +42,16 @@ export function fixtureRoutes(kind) {
     [root + '/items/' + encodedItem + '/chapters/' + encodeURIComponent(chapterId) + '/comments?page=1',
       {items: [{id: 'comment-1', author: '示例听众', content: '海风。'}]}],
     [root + '/account', {nickname: '示例听众'}],
+  ]);
+}
+export function ebookRoutes(origin = api) {
+  return new Map([
+    [origin + '/api/search?q=' + encodeURIComponent(query) + '&page=1', {items: [{id: 42, title: '星海来信'}], hasMore: false}],
+    [origin + '/book/42', '<h1>星海来信</h1><span class="author">林舟</span><p class="description">海岛手记。</p>' +
+      '<a class="download" data-edition="art" href="/files/42.EPUB?rev=2">插图版</a>' +
+      '<a class="download" href="' + origin + '/files/42.txt">文字版</a>' +
+      ['42.pdf?file=.epub', '42.mobi', '42.azw3', '/other.example.com/42.epub', '../42.txt']
+        .map(file => '<a class="download" href="/' + file + '">其他</a>').join('')],
   ]);
 }
 export const webItem = '/book/42/';
@@ -90,7 +101,8 @@ export async function loadFixture(kind, options = {}) {
       if (options.response) return options.response;
       if ((request.method ?? 'GET') !== 'GET') throw new Error('Fixture supports GET only');
       if (!routes.has(request.url)) throw new Error('Missing fixture: ' + request.url);
-      return {status: 200, headers: {}, body: kind === 'novel-html' ? routes.get(request.url) : JSON.stringify(routes.get(request.url))};
+      const body = routes.get(request.url);
+      return {status: 200, headers: {}, body: typeof body === 'string' ? body : JSON.stringify(body)};
     },
   });
   const plugin = validateMethods(createPlugin(host), manifest);

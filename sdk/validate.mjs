@@ -478,12 +478,21 @@ export function validateResult(method, value, manifest, input = {}) {
     if (manifest.mediaType === 'audio' && value.authors === undefined) text(value.artist, 'artist must be text');
     else strings(value.authors, 'authors must be an array');
   } else if (method === 'read' && manifest.mediaType === 'novel') {
-    requireValue(value.kind === 'novel' && Array.isArray(value.blocks) && value.blocks.length > 0, 'novel blocks required');
-    for (const block of value.blocks) {
-      object(block, 'block required');
-      if (block.type === 'paragraph') text(block.text, 'paragraph text required');
-      else if (block.type === 'image') validateResource(block.resource, manifest);
-      else throw new Error('unsupported novel block');
+    if (value.kind === 'ebook') {
+      requireValue(['epub', 'txt'].includes(value.format), 'ebook format must be epub or txt');
+      validateResource(value.resource, manifest);
+      if (value.filename !== undefined) {
+        text(value.filename, 'invalid ebook filename', 255);
+        requireValue(!/[\/\\\x00-\x1f\x7f]|^\.\.?$/.test(value.filename), 'ebook filename must be a safe basename');
+      }
+    } else {
+      requireValue(value.kind === 'novel' && Array.isArray(value.blocks) && value.blocks.length > 0, 'novel blocks required');
+      for (const block of value.blocks) {
+        object(block, 'block required');
+        if (block.type === 'paragraph') text(block.text, 'paragraph text required');
+        else if (block.type === 'image') validateResource(block.resource, manifest);
+        else throw new Error('unsupported novel block');
+      }
     }
   } else if (method === 'read' && manifest.mediaType === 'manga') {
     requireValue(value.kind === 'manga' && Array.isArray(value.pages) && value.pages.length > 0, 'manga pages required');

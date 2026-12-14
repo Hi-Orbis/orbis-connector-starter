@@ -21,7 +21,7 @@ const USAGE = [
   '  --item <itemId>     指定第 3 步详情与目录使用的作品 ID（默认取列表第一项）',
   '  --chapter <id>      指定第 4 步阅读或解析使用的章节 ID（默认取目录第一项）',
   '  --timeout <毫秒>    单次网络请求超时时间（默认 15000）',
-  '  --skip-media        跳过封面、漫画图与音视频流的可达性探测',
+  '  --skip-media        跳过封面、插图、整本电子书与音视频流的可达性探测',
   '  --json              以 JSON 格式输出完整检测报告',
   '  --help              显示帮助',
 ].join('\n');
@@ -177,7 +177,7 @@ function createLiveHost({manifest, extraOrigins = [], settings = {}, timeoutMs =
     throw lastErr;
   }
 
-  async function performHttp(input, {rawBytes = false, extraHeaders = {}} = {}) {
+  async function performHttp(input, {sampleBytes = 0, extraHeaders = {}} = {}) {
     if (++requestCount > 64) {
       throw baseHost.error('REQUEST_LIMIT', '单次调用的网络请求超过 64 次限制');
     }
@@ -241,10 +241,24 @@ function createLiveHost({manifest, extraOrigins = [], settings = {}, timeoutMs =
         continue;
       }
 
-      const buf = new Uint8Array(await res.arrayBuffer());
+      // A file server may ignore Range. Stop reading after the sample even on HTTP 200.
+      let buf;
+      if (sampleBytes && res.body) {
+        buf = new Uint8Array(sampleBytes);
+        let offset = 0;
+        for await (const chunk of res.body) {
+          const part = chunk.subarray(0, sampleBytes - offset);
+          buf.set(part, offset);
+          offset += part.length;
+          if (offset === sampleBytes) break;
+        }
+        buf = buf.subarray(0, offset);
+      } else {
+        buf = new Uint8Array(await res.arrayBuffer());
+      }
       const headers = {};
       res.headers.forEach((v, k) => { headers[k.toLowerCase()] = v; });
-      return {status: res.status, headers, body: rawBytes ? buf : buf, finalUrl: currentUrl};
+      return {status: res.status, headers, body: buf, finalUrl: currentUrl};
     }
     throw baseHost.error('HTTP_ERROR', '重定向次数超过 5 次限制');
   }
@@ -273,11 +287,12 @@ function createLiveHost({manifest, extraOrigins = [], settings = {}, timeoutMs =
     resetCounter() { requestCount = 0; },
     async probeResource(resource, {mediaKind = 'image', hls = false} = {}) {
       validateResource(resource, effectiveManifest, {stream: mediaKind === 'stream'});
-      const extraHeaders = mediaKind === 'stream' && !hls ? {Range: 'bytes=0-16383'} : {};
+      const ebook = mediaKind === 'epub' || mediaKind === 'txt';
+      const extraHeaders = ebook || (mediaKind === 'stream' && !hls) ? {Range: 'bytes=0-16383'} : {};
       const t0 = Date.now();
       const res = await performHttp(
         {url: resource.url, method: 'GET', headers: resource.headers ?? {}},
-        {rawBytes: true, extraHeaders}
+        {sampleBytes: ebook ? 16384 : 0, extraHeaders}
       );
       const latencyMs = Date.now() - t0;
       const bytes = res.body;
@@ -290,6 +305,13 @@ function createLiveHost({manifest, extraOrigins = [], settings = {}, timeoutMs =
       }
       if (mediaKind === 'image' && !looksLikeImage(bytes, ct)) {
         throw baseHost.error('PARSE_ERROR', `资源不是有效图片（Content-Type: ${ct || '未知'}）`);
+      }
+      if (ebook) {
+        if (/text\/html|application\/json/i.test(ct) ||
+            (mediaKind === 'epub' && !(bytes[0] === 0x50 && bytes[1] === 0x4b))) {
+          throw baseHost.error('PARSE_ERROR', '电子书地址未返回预期文件，请检查格式和登录状态');
+        }
+        return {status: res.status, contentType: ct, bytes: bytes.length, latencyMs};
       }
       if (mediaKind === 'stream') {
         if (hls) {
@@ -513,6 +535,14 @@ export async function smokePlugin(pluginDir, options = {}) {
     if (isBook) {
       const readInput = methodInput({itemId: targetItemId, chapterId: targetChapterId});
       const content = validateResult('read', await plugin.read(readInput), runtime.effectiveManifest, readInput);
+      if (content.kind === 'ebook') {
+        runtime.resetCounter();
+        const file = skipMedia ? null : await runtime.probeResource(content.resource, {mediaKind: content.format});
+        return {
+          summary: '整本 ' + content.format.toUpperCase() + (file ? ' · 文件 HTTP ' + file.status : ' · 文件已跳过探测'),
+          kind: content.kind, format: content.format, filename: content.filename, file,
+        };
+      }
       if (manifest.mediaType === 'novel') {
         const paragraphs = content.blocks.filter(b => b.type === 'paragraph');
         const images = content.blocks.filter(b => b.type === 'image');

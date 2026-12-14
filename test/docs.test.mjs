@@ -36,6 +36,14 @@ test('handbook and AI context coexist with a published subscription', async t =>
   assert.ok(full.includes(await readFile(join(root,'sdk/fanfan.d.ts'),'utf8')));
   const prompt = html.match(/<code id="prompt">([^<]+)<\/code>/)[1];
   for (const ban of ['fetch','new URL()']) assert.ok(full.includes(ban) && prompt.includes(ban));
-  for (const template of ['novel-html','novel','manga','video','audio'])
+  for (const file of ['favicon.svg','icon-192.png','apple-touch-icon.png']) {
+    assert.ok(html.includes('href="./'+file+'"'));
+    assert.deepEqual(await readFile(join(out,file)), await readFile(join(root,'assets',file)));
+  }
+  assert.match(html, /class="brand"[^>]*><img src=".\/icon-192.png"/);
+  assert.match(prompt, /kind:'ebook'/);
+  assert.ok(index.includes('./templates-novel-ebook-index.js.txt'));
+  assert.equal(await read('templates-novel-ebook-index.js.txt'), await readFile(join(root,'templates/novel-ebook/index.js'),'utf8'));
+  for (const template of ['novel-html','novel-ebook','novel','manga','video','audio'])
     assert.ok(full.includes(await readFile(join(root,'templates',template,'index.js'),'utf8').then(s => s.trim())));
 });

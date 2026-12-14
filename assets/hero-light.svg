@@ -1,15 +1,27 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1200 280" role="img" aria-labelledby="title">
-  <title id="title">Orbis Open Connector SDK</title>
+  <title id="title">Orbis</title>
   <rect width="1200" height="280" fill="#f6f5f0"/>
   <g transform="translate(0 140)" fill="#0c0c0d" font-family="Helvetica Neue, Arial, sans-serif">
     <path d="M0 -94H1200M0 94H1200M38 -150V150M800 -150V150M1162 -150V150" fill="none" stroke="#0c0c0d" opacity=".14"/>
     <path d="M32 -94h12m-6 -6v12M794 -94h12m-6 -6v12M1156 -94h12m-6 -6v12M32 94h12m-6 -6v12M794 94h12m-6 -6v12M1156 94h12m-6 -6v12" stroke="#0c0c0d" opacity=".72"/>
-    <g transform="translate(74 -62)" fill="none" stroke="#0c0c0d" stroke-width="1.6">
-      <circle r="11"/><circle r="7.5"/><circle r="4"/><circle cx="8" cy="-8" r="3" fill="#d9381e" stroke="none"/>
+    <g transform="translate(74 -62) scale(.62) translate(-32 -32)">
+      <g fill="#0c0c0d">
+        <path d="M20.5 15.8C25 7.1 39 7.1 43.5 15.8Q44.1 17.9 41.9 17.2C36.2 12.7 27.8 12.7 22.1 17.2Q19.9 17.9 20.5 15.8Z"/>
+        <ellipse transform="translate(32 35) rotate(-25)" rx="28" ry="10" fill="none" stroke="#0c0c0d" stroke-width="3.4"/>
+        <path d="M32 19C47 19 53 31 51 42C49.5 50 40 51.5 32 51.5S14.5 50 13 42C11 31 17 19 32 19Z"/>
+        <g fill="#f6f5f0">
+          <rect x="24.5" y="28" width="4.5" height="8.5" rx="2.25"/>
+          <rect x="35" y="28" width="4.5" height="8.5" rx="2.25"/>
+        </g>
+        <g transform="translate(32 35) rotate(-25)" fill="none">
+          <path d="M-22.4 6A28 10 0 0 0 22.4 6" stroke="#f6f5f0" stroke-width="7.5"/>
+          <path d="M-28 0A28 10 0 0 0 28 0" stroke="#0c0c0d" stroke-width="3.4"/>
+        </g>
+      </g>
     </g>
     <text x="99" y="-56" font-family="ui-monospace,monospace" font-size="15" letter-spacing="1.2">03 / PROTOCOL 0.1    ·    DEVELOPER NOTEBOOK</text>
     <text x="60" y="24" font-size="59" font-weight="500" letter-spacing="-3">Orbis Open Connector <tspan font-style="italic" font-family="Times New Roman,serif">SDK</tspan><tspan fill="#d9381e">.</tspan></text>
-    <text x="64" y="68" font-size="21" letter-spacing="1">开放数据连接器规范 · 5 类沙箱模板 · AI 开发手册 (llms.txt)</text>
+    <text x="64" y="68" font-size="21" letter-spacing="1">开放数据连接器规范 · 6 种沙箱模板 · AI 开发手册 (llms.txt)</text>
     <g transform="translate(981 0)" fill="none" stroke="#0c0c0d">
       <path d="M-181 0H181M0 -150V150" opacity=".28"/>
       <circle r="128" stroke-dasharray="2 5" opacity=".5"/>

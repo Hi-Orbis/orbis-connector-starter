@@ -6,7 +6,7 @@ import {parseArgs} from 'node:util';
 import {validateManifest, validateOrigin} from '../sdk/validate.mjs';
 
 const usage = 'npm run create -- --template novel-html --id com.example.mybook --name "示例书源" --origin https://www.example.com [--out ./my-plugins/mybook]';
-const templates = ['novel', 'novel-html', 'manga', 'video', 'audio'];
+const templates = ['novel', 'novel-html', 'novel-ebook', 'manga', 'video', 'audio'];
 async function main() {
   const {values: {template, id, name, origin, out, help}} = parseArgs({options: {
     template: {type: 'string'}, id: {type: 'string'}, name: {type: 'string'}, origin: {type: 'string'},
@@ -21,6 +21,10 @@ async function main() {
   const exampleName = manifest.name;
   Object.assign(manifest, {id, name, author: '请填写作者'});
   manifest.permissions.network.origins = [origin];
+  if (template === 'novel-ebook') {
+    manifest.baseUrl = origin;
+    delete manifest.mirrors; // Only opt in to mirrors the author actually controls.
+  }
   validateManifest(manifest);
   const target = resolve(out ?? join('my-plugins', id));
   // Replace complete JS literals, so quotes in the display name remain data.

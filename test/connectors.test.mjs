@@ -216,6 +216,43 @@ test('Gutendex filters US-public-domain editions, derives recommendations, and r
   await assert.rejects(invoke('read', {itemId: '1', chapterId: 'no-such-chapter'}), {code: 'NOT_FOUND'});
 });
 
+test('Gutendex opens EPUB-only books, rechecks rights and never fetches the archive in JS', async () => {
+  const url = 'https://files.gutenberg.org/1.epub';
+  let row = {...book, formats: {'application/epub+zip; version=3': url}};
+  const invoke = await fixture('gutendex', request => {
+    assert.equal(request.pathname, '/books/1');
+    return row;
+  });
+  const input = {itemId: '1', chapterId: 'epub'};
+  const page = await invoke('chapters', {...input, page: 1});
+  assert.deepEqual(page.items.map(c => c.id), ['epub']);
+  assert.equal(page.nextPage, null);
+  assert.deepEqual(await invoke('read', input), {kind: 'ebook', format: 'epub', resource: {url}, filename: 'pg1.epub'});
+  row = {...row, copyright: true};
+  await assert.rejects(invoke('read', input), {code: 'ACCESS_DENIED'});
+  row = {...book, formats: {'application/epub+zip': 'https://www.gutenberg.org.other.example/1.epub'}};
+  await assert.rejects(invoke('read', input), {code: 'NOT_FOUND'});
+  await assert.rejects(invoke('chapters', input), {code: 'NOT_FOUND'});
+});
+
+test('Gutendex prepends one EPUB without changing split chapter IDs or losing a page boundary', async () => {
+  const formats = {...book.formats};
+  const body = Array.from({length: 101}, (_, i) => 'Chapter ' + (i + 1) + '\n\nParagraph ' + i).join('\n\n');
+  const invoke = await fixture('gutendex', url => {
+    if (url.pathname === '/books/1') return {...book, formats};
+    assert.equal(url.pathname, '/pg1.txt');
+    return {status: 200, body};
+  });
+  const page = number => invoke('chapters', {itemId: '1', page: number});
+  const previous = [...(await page(1)).items, ...(await page(2)).items];
+  formats['application/epub+zip'] = gutenberg + '/pg1.epub';
+  const first = await page(1), next = await page(first.nextPage);
+  assert.equal(next.nextPage, null);
+  assert.equal(first.items[0].id, 'epub');
+  assert.deepEqual([...first.items.slice(1), ...next.items], previous);
+  assert.equal((await invoke('read', {itemId: '1', chapterId: previous[0].id})).blocks[0].text, 'Paragraph 0');
+});
+
 test('Gutendex extracts HTML and splits long unheaded text without dropping prose or splitting Unicode', async () => {
   const long = '读'.repeat(9999) + '🎶' + '书'.repeat(11100);
   const invoke = await fixture('gutendex', url => {

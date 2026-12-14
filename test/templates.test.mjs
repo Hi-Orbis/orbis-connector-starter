@@ -1,7 +1,46 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {validateManifest, validateMethods, validateResource, validateResult} from '../sdk/validate.mjs';
-import {kinds, loadFixture, query, itemId, chapterId, secondChapterId, api, media, expiry} from './fixtures.mjs';
+import {kinds, loadFixture, query, itemId, chapterId, secondChapterId, api, media, expiry, ebookRoutes} from './fixtures.mjs';
+
+test('novel read accepts EPUB/TXT resources only with declared origins and safe optional basenames', async () => {
+  const {manifest} = await loadFixture('novel');
+  const read = fields => validateResult('read', {kind: 'ebook', format: 'epub', resource: {url: api + '/book'}, ...fields}, manifest);
+  assert.equal(read({}).format, 'epub');
+  assert.equal(read({format: 'txt', filename: '海岛.txt'}).filename, '海岛.txt');
+  for (const format of ['pdf', 'mobi', 'azw3', 'EPUB', undefined]) assert.throws(() => read({format}), /ebook format/);
+  assert.throws(() => read({resource: null}), /resource required/);
+  assert.throws(() => read({resource: {url: 'https://unknown.example.com/file'}}), /undeclared resource/);
+  assert.throws(() => read({resource: {url: api, headers: {Referer: 'https://unknown.example.com/'}}}), /undeclared referer/);
+  for (const filename of ['../a', '/a', '..\\a', 'dir/a', '.', '..', 'a\x00b', 'a\nb', 'a\x7f', ' ', 'a'.repeat(256), null]) {
+    assert.throws(() => read({filename}), /ebook filename/);
+  }
+});
+
+test('whole-book starter uses the selected site for login, search, details and fresh edition links', async () => {
+  const mirror = 'https://mirror.example.invalid', routes = ebookRoutes(mirror);
+  const f = await loadFixture('novel-ebook', {routes});
+  assert.equal((await f.invoke('settings')).items[0].role, 'baseUrl');
+  const input = {baseUrl: mirror, itemId: '42', page: 1};
+  assert.deepEqual(await f.invoke('loginUi', input), {webLoginUrl: mirror + '/login', captureWebCookies: true});
+  assert.equal((await f.invoke('loginUi', {...input, settings: {baseUrl: api + '/'}})).webLoginUrl, api + '/login');
+  assert.equal((await f.invoke('search', {...input, query})).items[0].id, '42');
+  assert.deepEqual((await f.invoke('detail', input)).authors, ['林舟']);
+  const page = await f.invoke('chapters', input);
+  assert.deepEqual(page.items.map(item => item.id), ['art:epub', 'txt']);
+  assert.equal(page.nextPage, null);
+  assert.deepEqual((await f.invoke('chapters', {...input, page: 2})).items, []);
+  const detail = mirror + '/book/42';
+  routes.set(detail, routes.get(detail).replace('rev=2', 'rev=3'));
+  assert.deepEqual(await f.invoke('read', {...input, chapterId: 'art:epub'}), {
+    kind: 'ebook', format: 'epub', filename: '42.epub',
+    resource: {url: mirror + '/files/42.EPUB?rev=3', headers: {Referer: detail}},
+  });
+  assert.equal((await f.invoke('read', {...input, chapterId: 'txt'})).filename, '42.txt');
+  await assert.rejects(f.invoke('read', {...input, chapterId: 'pdf'}), {code: 'NOT_FOUND'});
+  const locked = await loadFixture('novel-ebook', {response: {status: 401, body: ''}});
+  await assert.rejects(locked.invoke('detail', input), {code: 'AUTH_REQUIRED'});
+});
 
 test('QR challenge and confirmation validate size, origins and status', async () => {
   const {manifest} = await loadFixture('video');
