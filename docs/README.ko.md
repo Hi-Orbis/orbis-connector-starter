@@ -12,7 +12,7 @@
 </p>
 <!-- /github-only -->
 
-[개발자 노트](https://hi-orbis.github.io/orbis-connector-starter/?lang=ko) · [Orbis 공식 사이트](https://hi-orbis.github.io/?lang=ko) · [AI 참고 자료](https://hi-orbis.github.io/orbis-connector-starter/llms-full-ko.txt) · [퍼블릭 도메인 예제](https://hi-orbis.github.io/orbis-connector-starter/index.json) · [보안](../SECURITY.md)
+[개발자 노트](https://hi-orbis.github.io/orbis-connector-starter/?lang=ko) · [Orbis 공식 사이트](https://orbis.4-ox.com/?lang=ko) · [AI 참고 자료](https://hi-orbis.github.io/orbis-connector-starter/llms-full-ko.txt) · [퍼블릭 도메인 예제](https://hi-orbis.github.io/orbis-connector-starter/index.json) · [보안](../SECURITY.md)
 
 이용 권한이 있는 전자 도서관, 미디어 카탈로그 또는 직접 운영하는 서버를 Orbis에 연결하세요. 이 독립형 SDK에는 템플릿 6종, 오프라인 테스트 호스트, 구독 목록 배포 도구가 들어 있습니다. 커넥터는 데이터를 제공하고 Orbis는 읽기, 재생, 진행 상황을 관리합니다.
 
@@ -47,6 +47,8 @@ https://hi-orbis.github.io/orbis-connector-starter/index.json
 | 로그인 및 재생 구현 | [WebView, 양식, QR 로그인](https://hi-orbis.github.io/orbis-connector-starter/?lang=ko#login) · [미러, 재생 경로, 미리 듣기](https://hi-orbis.github.io/orbis-connector-starter/?lang=ko#lines) · [암호화와 동기화 가사](https://hi-orbis.github.io/orbis-connector-starter/?lang=ko#lyrics) |
 | 테스트 및 배포 | [테스트와 문제 해결](https://hi-orbis.github.io/orbis-connector-starter/?lang=ko#test) · [목록 게시](https://hi-orbis.github.io/orbis-connector-starter/?lang=ko#publish) · [단일 .js 파일 호환성](https://hi-orbis.github.io/orbis-connector-starter/?lang=ko#compat) |
 | 필드와 메서드 확인 | [Orbis 0.1 타입 정의](../sdk/fanfan.d.ts) · [오프라인 테스트 호스트](../sdk/host-helpers.mjs) · [MIT](../LICENSE) |
+
+SDK 코드, 템플릿 및 개발자 가이드는 [MIT 라이선스](../LICENSE)로 공개되며, Orbis 명칭, 로고 및 클라이언트 소프트웨어는 Orbis의 소유로 MIT 상표권 허여 범위에 포함되지 않습니다.
 
 ## 10분 만에 커넥터 만들기
 

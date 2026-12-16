@@ -12,7 +12,7 @@
 </p>
 <!-- /github-only -->
 
-[在线开发手册](https://hi-orbis.github.io/orbis-connector-starter/?lang=zh-CN) · [Orbis 应用官网](https://hi-orbis.github.io/?lang=zh-CN) · [AI 上下文](https://hi-orbis.github.io/orbis-connector-starter/llms-full.txt) · [公版示范源](https://hi-orbis.github.io/orbis-connector-starter/index.json) · [安全与合规](SECURITY.md)
+[在线开发手册](https://hi-orbis.github.io/orbis-connector-starter/?lang=zh-CN) · [Orbis 应用官网](https://orbis.4-ox.com/?lang=zh-CN) · [AI 上下文](https://hi-orbis.github.io/orbis-connector-starter/llms-full.txt) · [公版示范源](https://hi-orbis.github.io/orbis-connector-starter/index.json) · [安全与合规](SECURITY.md)
 
 把你有权访问的书库、音视频目录或自建服务接入 Orbis。这个独立工具包包含 6 种连接器模板、离线测试宿主和可自托管的订阅构建工具。连接器只提供数据；阅读、播放和进度由 Orbis 管理。
 
@@ -47,6 +47,8 @@ https://hi-orbis.github.io/orbis-connector-starter/index.json
 | 接入账号与播放 | [WebView、表单与扫码登录](docs/TUTORIAL.md#login) · [镜像、多线路与音频试听](docs/TUTORIAL.md#lines) · [加密与同步歌词](docs/TUTORIAL.md#lyrics) |
 | 验证和分发 | [测试与排错](docs/TUTORIAL.md#test) · [发布订阅](docs/TUTORIAL.md#publish) · [单文件 .js 兼容](docs/TUTORIAL.md#compat) |
 | 查字段和方法签名 | [Orbis 0.1 类型契约](sdk/fanfan.d.ts) · [离线测试宿主](sdk/host-helpers.mjs) · [MIT](LICENSE) |
+
+SDK 代码、模板与开发手册以 [MIT](LICENSE) 协议开源；Orbis 名称、徽标及客户端软件归 Orbis 所有，不在 MIT 商标授权范围内。
 
 ## 10 分钟做一个自己的连接器
 

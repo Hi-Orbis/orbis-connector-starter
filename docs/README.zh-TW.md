@@ -12,7 +12,7 @@
 </p>
 <!-- /github-only -->
 
-[線上開發手冊](https://hi-orbis.github.io/orbis-connector-starter/?lang=zh-TW) · [Orbis 應用官網](https://hi-orbis.github.io/?lang=zh-TW) · [AI 參考資料](https://hi-orbis.github.io/orbis-connector-starter/llms-full-zh-TW.txt) · [公版示範來源](https://hi-orbis.github.io/orbis-connector-starter/index.json) · [安全與合規](../SECURITY.md)
+[線上開發手冊](https://hi-orbis.github.io/orbis-connector-starter/?lang=zh-TW) · [Orbis 應用官網](https://orbis.4-ox.com/?lang=zh-TW) · [AI 參考資料](https://hi-orbis.github.io/orbis-connector-starter/llms-full-zh-TW.txt) · [公版示範來源](https://hi-orbis.github.io/orbis-connector-starter/index.json) · [安全與合規](../SECURITY.md)
 
 將你有權存取的書庫、影音目錄或自架服務連上 Orbis。這套獨立的 SDK 提供 6 種連接器範本、離線測試環境，以及自行建置和發布訂閱目錄的工具。連接器只提供資料；閱讀、播放和進度由 Orbis 管理。
 
@@ -47,6 +47,8 @@ https://hi-orbis.github.io/orbis-connector-starter/index.json
 | 接入帳號與播放 | [WebView、表單與掃描 QR 碼登入](https://hi-orbis.github.io/orbis-connector-starter/?lang=zh-TW#login) · [鏡像站、多線路與音樂試聽](https://hi-orbis.github.io/orbis-connector-starter/?lang=zh-TW#lines) · [加密與同步歌詞](https://hi-orbis.github.io/orbis-connector-starter/?lang=zh-TW#lyrics) |
 | 驗證和散布 | [測試與疑難排解](https://hi-orbis.github.io/orbis-connector-starter/?lang=zh-TW#test) · [發布訂閱](https://hi-orbis.github.io/orbis-connector-starter/?lang=zh-TW#publish) · [單一檔案 .js 相容](https://hi-orbis.github.io/orbis-connector-starter/?lang=zh-TW#compat) |
 | 查欄位和方法簽名 | [Orbis 0.1 型別契約](../sdk/fanfan.d.ts) · [離線測試宿主](../sdk/host-helpers.mjs) · [MIT](../LICENSE) |
+
+SDK 程式碼、範本與開發手冊以 [MIT](../LICENSE) 授權條款開源；Orbis 名稱、徽標及用戶端軟體歸 Orbis 所有，不在 MIT 商標授權範圍內。
 
 ## 10 分鐘做一個自己的連接器
 

@@ -12,7 +12,7 @@
 </p>
 <!-- /github-only -->
 
-[開発者ノート](https://hi-orbis.github.io/orbis-connector-starter/?lang=ja) · [Orbis 公式サイト](https://hi-orbis.github.io/?lang=ja) · [AI 用資料](https://hi-orbis.github.io/orbis-connector-starter/llms-full-ja.txt) · [パブリックドメインのサンプル](https://hi-orbis.github.io/orbis-connector-starter/index.json) · [セキュリティ](../SECURITY.md)
+[開発者ノート](https://hi-orbis.github.io/orbis-connector-starter/?lang=ja) · [Orbis 公式サイト](https://orbis.4-ox.com/?lang=ja) · [AI 用資料](https://hi-orbis.github.io/orbis-connector-starter/llms-full-ja.txt) · [パブリックドメインのサンプル](https://hi-orbis.github.io/orbis-connector-starter/index.json) · [セキュリティ](../SECURITY.md)
 
 利用許可のある電子図書館、映像・音楽カタログ、自前のサーバーを Orbis に接続できます。この SDK には 6 種類のテンプレート、オフラインのテスト用ホスト、配信用カタログのビルドツールが含まれます。コネクターはデータを提供し、閲覧・再生や進捗の管理は Orbis が担います。
 
@@ -47,6 +47,8 @@ https://hi-orbis.github.io/orbis-connector-starter/index.json
 | ログインや再生に対応する | [WebView・フォーム・QR ログイン](https://hi-orbis.github.io/orbis-connector-starter/?lang=ja#login) · [ミラー・再生経路・試聴](https://hi-orbis.github.io/orbis-connector-starter/?lang=ja#lines) · [暗号処理と同期歌詞](https://hi-orbis.github.io/orbis-connector-starter/?lang=ja#lyrics) |
 | 動作を確認して配布する | [テストとトラブル対処](https://hi-orbis.github.io/orbis-connector-starter/?lang=ja#test) · [カタログの公開](https://hi-orbis.github.io/orbis-connector-starter/?lang=ja#publish) · [単一 .js ファイルとの互換性](https://hi-orbis.github.io/orbis-connector-starter/?lang=ja#compat) |
 | フィールドやメソッドを調べる | [Orbis 0.1 型定義](../sdk/fanfan.d.ts) · [テスト用ホスト](../sdk/host-helpers.mjs) · [MIT](../LICENSE) |
+
+SDK のコード、テンプレート、開発者ガイドは [MIT ライセンス](../LICENSE) で公開されています。Orbis の名称、ロゴ、およびクライアントソフトウェアは Orbis に帰属し、MIT ライセンスによる商標権の許諾は含まれません。
 
 ## 10 分でコネクターを作る
 

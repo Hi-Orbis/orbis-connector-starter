@@ -12,7 +12,7 @@
 </p>
 <!-- /github-only -->
 
-[Developer Notebook](https://hi-orbis.github.io/orbis-connector-starter/?lang=en) · [Orbis](https://hi-orbis.github.io/?lang=en) · [AI context](https://hi-orbis.github.io/orbis-connector-starter/llms-full-en.txt) · [Public domain examples](https://hi-orbis.github.io/orbis-connector-starter/index.json) · [Security](../SECURITY.md)
+[Developer Notebook](https://hi-orbis.github.io/orbis-connector-starter/?lang=en) · [Orbis](https://orbis.4-ox.com/?lang=en) · [AI context](https://hi-orbis.github.io/orbis-connector-starter/llms-full-en.txt) · [Public domain examples](https://hi-orbis.github.io/orbis-connector-starter/index.json) · [Security](../SECURITY.md)
 
 Connect Orbis to a library, media catalog or self-hosted service you have permission to use. This standalone SDK includes six templates, an offline test host and tools for publishing your own subscription catalog. Connectors supply data. Orbis handles reading, playback and progress.
 
@@ -47,6 +47,8 @@ These connectors become active in Orbis only after you import them. The ZIP file
 | Add accounts and playback | [WebView, form and QR sign-in](https://hi-orbis.github.io/orbis-connector-starter/?lang=en#login) · [Mirrors, streams and previews](https://hi-orbis.github.io/orbis-connector-starter/?lang=en#lines) · [Cryptography and synced lyrics](https://hi-orbis.github.io/orbis-connector-starter/?lang=en#lyrics) |
 | Test and distribute | [Testing and diagnostics](https://hi-orbis.github.io/orbis-connector-starter/?lang=en#test) · [Publish a catalog](https://hi-orbis.github.io/orbis-connector-starter/?lang=en#publish) · [Single-file .js compatibility](https://hi-orbis.github.io/orbis-connector-starter/?lang=en#compat) |
 | Look up field and method signatures | [Orbis 0.1 types](../sdk/fanfan.d.ts) · [Offline test host](../sdk/host-helpers.mjs) · [MIT](../LICENSE) |
+
+SDK code, templates and the developer handbook are open-sourced under the [MIT License](../LICENSE); the Orbis name, emblem and client software are proprietary to Orbis and no trademark rights are granted under MIT.
 
 ## Build a connector in ten minutes
 
