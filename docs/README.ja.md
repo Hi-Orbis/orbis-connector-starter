@@ -12,7 +12,7 @@
 </p>
 <!-- /github-only -->
 
-[開発者ノート](https://hi-orbis.github.io/orbis-connector-starter/?lang=ja) · [Orbis 公式サイト](https://hi.4-ox.com/?lang=ja) · [AI 用資料](https://hi-orbis.github.io/orbis-connector-starter/llms-full-ja.txt) · [パブリックドメインのサンプル](https://hi-orbis.github.io/orbis-connector-starter/index.json) · [セキュリティ](../SECURITY.md)
+[開発者ノート](https://hi-orbis.github.io/orbis-connector-starter/?lang=ja) · [Orbis 公式サイト](https://orbis.4-ox.com/?lang=ja) · [AI 用資料](https://hi-orbis.github.io/orbis-connector-starter/llms-full-ja.txt) · [パブリックドメインのサンプル](https://hi-orbis.github.io/orbis-connector-starter/index.json) · [セキュリティ](../SECURITY.md)
 
 利用許可のある電子図書館、映像・音楽カタログ、自前のサーバーを Orbis に接続できます。この SDK には 6 種類のテンプレート、オフラインのテスト用ホスト、配信用カタログのビルドツールが含まれます。コネクターはデータを提供し、閲覧・再生や進捗の管理は Orbis が担います。
 
