@@ -37,7 +37,12 @@ for (const dir of dirs) {
   plugins.push({...entry, download: {url: base ? new URL(file, base).href : file, sha256, size: zip.length},
     updatedAt: old?.download?.sha256 === sha256 && old.updatedAt ? old.updatedAt : now});
 }
-const index = validateIndex({schemaVersion: SCHEMA_VERSION, name: meta.name, plugins});
+const index = validateIndex({
+  schemaVersion: SCHEMA_VERSION,
+  name: meta.name,
+  ...(meta.description ? {description: meta.description} : {}),
+  plugins,
+});
 const {updatedAt: oldDate, ...oldIndex} = previous ?? {};
 index.updatedAt = oldDate && JSON.stringify(index) === JSON.stringify(oldIndex) ? oldDate : now;
 const body = JSON.stringify(index, null, 2) + '\n';

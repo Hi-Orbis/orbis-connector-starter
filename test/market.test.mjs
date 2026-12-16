@@ -26,11 +26,15 @@ async function setup(t, copyPlugins = true) {
   return dir;
 }
 
+const demoDisclaimer = '示范/参考连接器，不保证更新与持续可用；公版范围以来源标注和您所在地区法律为准。';
 test('delivered whitelist, ZIPs, digests and manifests agree with connector sources', async () => {
   assert.match(validate(starter), /plugins OK/);
   const index = validateIndex(await readJson(join(starter, 'index.json')));
+  assert.ok(index.description?.includes(demoDisclaimer));
   assert.ok(ids.every(id => index.plugins.some(row => row.id === id)));
-  for (const {id, download} of index.plugins.filter(row => ids.includes(row.id))) {
+  for (const {id, name, description, download} of index.plugins.filter(row => ids.includes(row.id))) {
+    assert.match(name, /示范/);
+    assert.ok(description?.includes(demoDisclaimer));
     assert.ok(new URL(download.url, 'https://market.example.com/').pathname.endsWith('/dist/' + id + '.zip'));
     const files = readStoredZip(await readFile(join(starter, 'dist', id + '.zip')));
     const dir = id.split('.').at(-1);

@@ -32,11 +32,11 @@ https://hi-orbis.github.io/orbis-connector-starter/index.json
 
 | 连接器 | 可以做什么 | 开始条件 |
 | --- | --- | --- |
-| [Project Gutenberg 公版经典](plugins/gutendex/) | 查找在美国属于公有领域的版本。目录优先列出整本 EPUB，也可按纯文本或 HTML 拆分的章节阅读 | 不需要账号 |
-| [Internet Archive 公版音频](plugins/archive-audio/) | 浏览 LibriVox 有声书与明确标记为公版的 Musopen 古典录音，打开曲目并播放 | 不需要账号 |
-| [OpenSubsonic / Navidrome](plugins/subsonic/) | 浏览你获准访问的自建音乐库，播放专辑、歌单或单曲，读取服务端提供的歌词 | 有效的服务器账号；也可使用 [Navidrome 官方公开演示](https://navidrome.org/demo/) |
+| [Project Gutenberg 公版经典（示范）](plugins/gutendex/) | 查找在美国属于公有领域的版本。目录优先列出整本 EPUB，也可按纯文本或 HTML 拆分的章节阅读 | 不需要账号 |
+| [Internet Archive 公版音频（示范）](plugins/archive-audio/) | 浏览 LibriVox 有声书与明确标记为公版的 Musopen 古典录音，打开曲目并播放 | 不需要账号 |
+| [OpenSubsonic / Navidrome（示范）](plugins/subsonic/) | 浏览你获准访问的自建音乐库，播放专辑、歌单或单曲，读取服务端提供的歌词 | 有效的服务器账号；也可使用 [Navidrome 官方公开演示](https://navidrome.org/demo/) |
 
-这三个连接器随本工具包提供，用户主动导入后才在 Orbis 中启用。ZIP 只有代码和清单，不含书籍、录音或任何账号。公版范围以来源标记和使用地为准；发行前核对目标地区以及具体版本或录音，不能只按作者或作曲家年代判断。
+这三个连接器随本工具包提供，作为示范/参考连接器，不保证更新与持续可用；公版范围以来源标注和您所在地区法律为准。它们在用户主动导入后才在 Orbis 中启用；ZIP 只有代码和清单，不含书籍、录音或任何账号。发行前核对目标地区以及具体版本或录音，不能只按作者或作曲家年代判断。
 
 ## 开发导航
 
@@ -113,11 +113,11 @@ Orbis 是阅读器和媒体播放器，不会自动订阅任何仓库。
 
 1. 打开「我的 → 来源管理 → 订阅源目录 → 右上角的仓库」。
 2. 输入 https://hi-orbis.github.io/orbis-connector-starter/index.json，点击「订阅」。
-3. 确认「Project Gutenberg 公版经典」的 HTTPS 权限并安装。
+3. 确认「Project Gutenberg 公版经典（示范）」的 HTTPS 权限并安装。
    搜索 Pride and Prejudice，打开 Jane Austen 的作品，阅读一章。
-4. 确认「Internet Archive 公版音频」的 HTTPS 权限并安装。
+4. 确认「Internet Archive 公版音频（示范）」的 HTTPS 权限并安装。
    搜索 Pride and Prejudice，打开 LibriVox 的录音，播放一章。
 
 步骤 1 至 4 无需登录或购买。各目录将这些版本或录音标为公版。
-OpenSubsonic / Navidrome 是可选连接器，需要用户所选音乐服务器的账号，审核时无需安装。
+OpenSubsonic / Navidrome（示范）是可选连接器，需要用户所选音乐服务器的账号，审核时无需安装。
 ```

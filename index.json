@@ -1,15 +1,16 @@
 {
   "schemaVersion": 1,
-  "name": "Orbis Open Connectors",
+  "name": "Orbis Open Connectors（示范/参考源）",
+  "description": "Orbis 官方 SDK 随附的公版与自建服务参考订阅目录。示范/参考连接器，不保证更新与持续可用；公版范围以来源标注和您所在地区法律为准。",
   "plugins": [
     {
       "id": "org.orbis.connector.archive-audio",
-      "name": "Internet Archive 公版音频",
+      "name": "Internet Archive 公版音频（示范）",
       "mediaType": "audio",
       "version": "1.0.0",
       "apiVersion": "0.1",
       "author": "Orbis Open Connectors",
-      "description": "浏览 LibriVox 有声书，以及有公版标记的 Musopen 古典录音。",
+      "description": "浏览 LibriVox 有声书，以及有公版标记的 Musopen 古典录音。示范/参考连接器，不保证更新与持续可用；公版范围以来源标注和您所在地区法律为准。",
       "license": "MIT",
       "languages": [
         "zh-CN",
@@ -26,19 +27,19 @@
       },
       "download": {
         "url": "dist/org.orbis.connector.archive-audio.zip",
-        "sha256": "1d426b008b595bc38122b0ee23657b5c72406540e2c011163574bae09a298b30",
-        "size": 10928
+        "sha256": "ab4150b9da9441a00dc750a7b4adaee19ac79ac92c5a40f5a280d8aa31b9e52e",
+        "size": 11058
       },
-      "updatedAt": "2026-11-29T07:26:19.568Z"
+      "updatedAt": "2026-12-16T08:59:08.873Z"
     },
     {
       "id": "org.orbis.connector.gutendex",
-      "name": "Project Gutenberg 公版经典",
+      "name": "Project Gutenberg 公版经典（示范）",
       "mediaType": "novel",
       "version": "1.1.0",
       "apiVersion": "0.1",
       "author": "Orbis Open Connectors",
-      "description": "通过 Gutendex 查找在美国属于公有领域的 Project Gutenberg 电子书，打开整本 EPUB 或按章节阅读。",
+      "description": "通过 Gutendex 查找在美国属于公有领域的 Project Gutenberg 电子书，打开整本 EPUB 或按章节阅读。示范/参考连接器，不保证更新与持续可用；公版范围以来源标注和您所在地区法律为准。",
       "license": "MIT",
       "languages": [
         "en",
@@ -59,19 +60,19 @@
       },
       "download": {
         "url": "dist/org.orbis.connector.gutendex.zip",
-        "sha256": "2cc03684c83f599cdaf8b541d9e060a68535a08aeddae71e25b8aa6b251b82b8",
-        "size": 14404
+        "sha256": "9d19f4b6debbe4b7eb168070d2cb340190836232d58b11a355575835239e7aea",
+        "size": 14534
       },
-      "updatedAt": "2026-12-14T08:17:51.056Z"
+      "updatedAt": "2026-12-16T08:59:08.873Z"
     },
     {
       "id": "org.orbis.connector.subsonic",
-      "name": "OpenSubsonic / Navidrome",
+      "name": "OpenSubsonic / Navidrome（示范）",
       "mediaType": "audio",
       "version": "1.0.0",
       "apiVersion": "0.1",
       "author": "Orbis Open Connectors",
-      "description": "浏览并播放你有权访问的 OpenSubsonic / Navidrome 音乐库。",
+      "description": "浏览并播放你有权访问的 OpenSubsonic / Navidrome 音乐库。示范/参考连接器，不保证更新与持续可用；公版范围以来源标注和您所在地区法律为准。",
       "license": "MIT",
       "languages": [
         "zh-CN",
@@ -86,11 +87,11 @@
       },
       "download": {
         "url": "dist/org.orbis.connector.subsonic.zip",
-        "sha256": "f5d7b55588142fc300fad44e6bd4680c2b822b442cda603fb83452d84b0b376f",
-        "size": 13884
+        "sha256": "e721753bf6b1782b676e974517ce80f1efd07517d21aff18ff5ee14844e19ef1",
+        "size": 14014
       },
-      "updatedAt": "2026-11-29T07:23:00.567Z"
+      "updatedAt": "2026-12-16T08:59:08.873Z"
     }
   ],
-  "updatedAt": "2026-12-14T08:17:51.056Z"
+  "updatedAt": "2026-12-16T08:59:08.873Z"
 }

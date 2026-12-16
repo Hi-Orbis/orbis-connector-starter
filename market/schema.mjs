@@ -61,6 +61,7 @@ export function validateIndex(index) {
   if (!index || typeof index !== 'object') fail('index', 'object required');
   if (index.schemaVersion !== SCHEMA_VERSION) fail('index.schemaVersion', `must be ${SCHEMA_VERSION}`);
   text(index.name, 'index.name', 100);
+  if (index.description !== undefined) text(index.description, 'index.description', 1000);
   if (!Array.isArray(index.plugins)) fail('index.plugins', 'list required');
   if (index.plugins.length > MAX_PLUGINS) fail('index.plugins', `at most ${MAX_PLUGINS}`);
   const seen = new Set();
