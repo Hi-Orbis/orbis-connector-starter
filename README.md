@@ -12,7 +12,7 @@
 </p>
 <!-- /github-only -->
 
-[在线开发手册](https://hi-orbis.github.io/orbis-connector-starter/?lang=zh-CN) · [Orbis 应用官网](https://orbis.4-ox.com/?lang=zh-CN) · [AI 上下文](https://hi-orbis.github.io/orbis-connector-starter/llms-full.txt) · [公版示范源](https://hi-orbis.github.io/orbis-connector-starter/index.json) · [安全与合规](SECURITY.md)
+[在线开发手册](https://hi-orbis.github.io/orbis-connector-starter/?lang=zh-CN) · [Orbis 应用官网](https://hi.4-ox.com/?lang=zh-CN) · [AI 上下文](https://hi-orbis.github.io/orbis-connector-starter/llms-full.txt) · [公版示范源](https://hi-orbis.github.io/orbis-connector-starter/index.json) · [安全与合规](SECURITY.md)
 
 把你有权访问的书库、音视频目录或自建服务接入 Orbis。这个独立工具包包含 6 种连接器模板、离线测试宿主和可自托管的订阅构建工具。连接器只提供数据；阅读、播放和进度由 Orbis 管理。
 

@@ -12,7 +12,7 @@
 </p>
 <!-- /github-only -->
 
-[Developer Notebook](https://hi-orbis.github.io/orbis-connector-starter/?lang=en) · [Orbis](https://orbis.4-ox.com/?lang=en) · [AI context](https://hi-orbis.github.io/orbis-connector-starter/llms-full-en.txt) · [Public domain examples](https://hi-orbis.github.io/orbis-connector-starter/index.json) · [Security](../SECURITY.md)
+[Developer Notebook](https://hi-orbis.github.io/orbis-connector-starter/?lang=en) · [Orbis](https://hi.4-ox.com/?lang=en) · [AI context](https://hi-orbis.github.io/orbis-connector-starter/llms-full-en.txt) · [Public domain examples](https://hi-orbis.github.io/orbis-connector-starter/index.json) · [Security](../SECURITY.md)
 
 Connect Orbis to a library, media catalog or self-hosted service you have permission to use. This standalone SDK includes six templates, an offline test host and tools for publishing your own subscription catalog. Connectors supply data. Orbis handles reading, playback and progress.
 
