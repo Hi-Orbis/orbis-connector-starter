@@ -1,6 +1,6 @@
 # `rating-provider` — 通用多平台评分与口碑插件模板
 
-本模板展示如何在 Orbis 0.1 中基于 **`features: ["ratings"]` + `lookupRating(input)`** 对接任意第三方评分与口碑平台（全中立示例域名 `https://ratings.example.com` 与中立示例名 `示例评分库 / Sample Ratings`，无任何真实商业站点名或绕过逻辑）。
+本模板展示如何在 Orbis 0.1 中基于 **`features: ["ratings"]` + `lookupRating(input)`** 对接任意第三方评分与口碑平台（使用中性示例域名 `https://ratings.example.com` 与示例名 `示例评分库 / Sample Ratings`）。
 
 ## 核心能力一览
 

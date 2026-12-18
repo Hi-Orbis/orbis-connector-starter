@@ -12,7 +12,7 @@
 </p>
 <!-- /github-only -->
 
-[線上開發手冊](https://hi-orbis.github.io/orbis-connector-starter/?lang=zh-TW) · [Orbis 應用官網](https://orbis.4-ox.com/?lang=zh-TW) · [AI 參考資料](https://hi-orbis.github.io/orbis-connector-starter/llms-full-zh-TW.txt) · [公版示範來源](https://hi-orbis.github.io/orbis-connector-starter/index.json) · [安全與合規](../SECURITY.md)
+[線上開發手冊](https://hi-orbis.github.io/orbis-connector-starter/?lang=zh-TW) · [Agent Skill](https://hi-orbis.github.io/orbis-connector-starter/?lang=zh-TW#skill) · [Orbis 應用官網](https://orbis.4-ox.com/?lang=zh-TW) · [AI 參考資料](https://hi-orbis.github.io/orbis-connector-starter/llms-full-zh-TW.txt) · [公版示範來源](https://hi-orbis.github.io/orbis-connector-starter/index.json) · [安全說明](../SECURITY.md)
 
 將你有權存取的書庫、影音目錄、評分平台或自架服務連上 Orbis。這套獨立的 SDK 提供 8 種連接器範本（含 `custom-protocol` 自訂協定範本與 `rating-provider` 通用多平台評分範本）、完整 6 組 `host.*` 離線測試環境，以及自行建置和發布訂閱目錄的工具。連接器只提供資料；閱讀、播放和進度由 Orbis 管理。
 
@@ -26,7 +26,7 @@
 https://hi-orbis.github.io/orbis-connector-starter/index.json
 ```
 
-訂閱只新增目錄；安裝時逐項核對網域。已有本機 `.zip`？在「我的 → 來源管理 → 安裝外掛程式」選擇檔案並確認權限即可。訂閱目錄免費，來源自身的帳號和存取條件仍然適用。此外，Orbis 原生支援直接匯入獲授權的標準 CMS VOD 介面（`type: 0` XML / `type: 1` JSON，`/provide/vod/`）與純資料單倉/多倉媒體清單（`sites` / `lives` / `urls` / `storeHouse`）；為保障跨端一致性與使用者資產安全，宿主僅執行純資料介面與受控 JS 沙箱，不執行外部 `jar`/`spider` 原生位元組碼。嚴格的網域白名單（`network.origins`）、獨立加密 Vault 隔離與零本機檔案存取，不僅為了應用商店合規，更是為了防止惡意腳本竊取其他站點 Cookie/憑證、掃描家庭路由器/NAS 或讀取你的本機私密書庫。
+訂閱只新增目錄，安裝時逐項確認連接器請求的網域。已有本機 `.zip`？在「我的 → 來源管理 → 安裝外掛程式」選擇檔案並確認權限即可。訂閱目錄免費，來源自身的帳號和存取條件仍然適用。此外，Orbis 原生支援直接匯入標準 CMS VOD 介面（`type: 0` XML / `type: 1` JSON，`/provide/vod/`）與純資料單倉/多倉媒體清單（`sites` / `lives` / `urls` / `storeHouse`），並在 Android 與 iOS 上執行統一的受控 JS 執行環境（預設按 `network.origins` 管理網路權限、按外掛隔離加密工作階段且不存取本機檔案系統；對接自建協定或區域網路服務時可按需開啟寬鬆網路模式）。
 
 ## 隨包提供的三個連接器
 
@@ -97,6 +97,17 @@ npm run ai:create -- --id org.example.books --name "我的書庫" --type novel \
 
 App 內的助手只產生可在樣本上預覽的宣告式 JSON 選擇規則。需要可執行 JavaScript 的連接器在桌面產生，由開發者審閱、測試和封裝。
 
+## 使用 Agent Skill 快速開發
+
+本儲存庫隨附標準 Agent Skill [`orbis-plugin-dev`](../skills/orbis-plugin-dev/SKILL.md) 與精簡參考手冊 [`api-cheatsheet.md`](../skills/orbis-plugin-dev/references/api-cheatsheet.md)，涵蓋 8 種範本初始化、完整 `Plugin` / `Feature` / `host.*` API 速查、進階能力（篩選分組、漫畫切片重排、直播彈幕與表情、巢狀回覆、多平台評分、登入與驗證）以及離線單元測試與本機冒煙流程。
+
+你也可以在[線上開發手冊的 Agent Skill 區塊](https://hi-orbis.github.io/orbis-connector-starter/?lang=zh-TW#skill)一鍵複製 `SKILL.md`，或直接下載封裝好的 [orbis-plugin-dev-skill.zip](https://hi-orbis.github.io/orbis-connector-starter/orbis-plugin-dev-skill.zip) 並解壓至所使用的程式助手 Skill 目錄：
+
+```sh
+curl -fsSL https://hi-orbis.github.io/orbis-connector-starter/orbis-plugin-dev-skill.zip -o orbis-plugin-dev-skill.zip
+unzip -o orbis-plugin-dev-skill.zip -d ~/.claude/skills/   # 亦支援 ~/.codex/skills/、.cursor/skills/、.agents/skills/
+```
+
 ## 發布自己的訂閱
 
 `npm run market:build` 從 `plugins/` 產生 [index.json](../index.json) 和 [dist/](../dist/) 下的 ZIP；`npm run market:validate` 核對索引、ZIP 結構、清單、大小和 SHA-256。新版本 Orbis 可將相對下載網址解析為訂閱站同目錄的 HTTPS 資源。要給只支援絕對下載網址的版本提供訂閱，建置時傳入 `--base-url`。
@@ -106,22 +117,3 @@ App 內的助手只產生可在樣本上預覽的宣告式 JSON 選擇規則。�
 - **訂閱：** 部署後複製實際站點的 `https://…/index.json`，按上面的安裝路徑訂閱。
 
 [部署步驟及自訂網域設定](https://hi-orbis.github.io/orbis-connector-starter/?lang=zh-TW#publish) · [貢獻指南](../CONTRIBUTING.md) · [安全與版權通知](../SECURITY.md)
-
-## App Store / Google Play 審查說明
-
-以下步驟使用官方示範來源。自行架設時請換成自己部署的公開 HTTPS 網址，並在待審建置上按步驟實測。
-
-```text
-Orbis 是閱讀器與媒體播放器，不會自動訂閱任何儲存庫。
-選用的示範目錄只提供連接器，不含書籍、錄音或登入憑證。
-
-1. 開啟「我的 → 來源管理 → 訂閱來源目錄 → 右上角的儲存庫」。
-2. 輸入 https://hi-orbis.github.io/orbis-connector-starter/index.json，點選「訂閱」。
-3. 確認「Project Gutenberg 公版经典」的 HTTPS 權限並安裝。
-   搜尋 Pride and Prejudice，開啟 Jane Austen 的作品並閱讀一章。
-4. 確認「Internet Archive 公版音频」的 HTTPS 權限並安裝。
-   搜尋 Pride and Prejudice，開啟 LibriVox 的錄音並播放一章。
-
-步驟 1 至 4 不必登入或購買。各目錄已將這些版本或錄音標示為公版。
-OpenSubsonic / Navidrome 為選用項目，需使用者所選音樂伺服器的帳號，審查時不必安裝。
-```

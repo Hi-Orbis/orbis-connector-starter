@@ -3,13 +3,27 @@ import {existsSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {parseArgs} from 'node:util';
 import {locales} from './docs-locales.mjs';
+import {zipStore} from '../market/zip.mjs';
 
 const {values} = parseArgs({options: {'site-dir': {type: 'string', default: '_docs'}}});
 const out = resolve(values['site-dir']);
 const read = file => readFile(new URL('../' + file, import.meta.url), 'utf8');
-const [rules, types, style, client] = await Promise.all([
-  'AGENTS.md', 'sdk/fanfan.d.ts', 'scripts/docs.css', 'scripts/docs.js'
-].map(read));
+const readBytes = file => readFile(new URL('../' + file, import.meta.url));
+const [rules, types, style, client, skillMd, skillCheatsheet, skillMdBytes, skillCheatsheetBytes] = await Promise.all([
+  read('AGENTS.md'),
+  read('sdk/fanfan.d.ts'),
+  read('scripts/docs.css'),
+  read('scripts/docs.js'),
+  read('skills/orbis-plugin-dev/SKILL.md'),
+  read('skills/orbis-plugin-dev/references/api-cheatsheet.md'),
+  readBytes('skills/orbis-plugin-dev/SKILL.md'),
+  readBytes('skills/orbis-plugin-dev/references/api-cheatsheet.md'),
+]);
+const skillZip = zipStore([
+  {name: 'orbis-plugin-dev/SKILL.md', data: skillMdBytes},
+  {name: 'orbis-plugin-dev/references/api-cheatsheet.md', data: skillCheatsheetBytes},
+]);
+
 const host = `${types.match(/export type Charset = (.*);/)[0].slice(7)}
 type NovelBlock = {type:'paragraph'; text:string} | {type:'image'; resource:{url:string}};
 ${types.slice(types.indexOf('export interface Request'), types.indexOf('export type MetadataScalar'))
@@ -26,6 +40,8 @@ const examples = await Promise.all(['novel-html','novel-ebook','novel','manga','
 const esc = s => s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const sources = new Set();
 const site = 'https://hi-orbis.github.io/orbis-connector-starter/';
+const skillInstallCmd = `curl -fsSL ${site}orbis-plugin-dev-skill.zip -o orbis-plugin-dev-skill.zip && unzip -o orbis-plugin-dev-skill.zip -d ~/.claude/skills/`;
+
 function href(path) {
   path = path.replace(/^\.\.?\//, '');
   if (path.startsWith(site + '?lang=')) return new URL(path).hash || '#tutorial';
@@ -35,6 +51,7 @@ function href(path) {
   if (path === 'sdk/fanfan.d.ts') return '#types';
   if (path === 'AGENTS.md') return '#ai';
   if (path === 'index.json' || path === 'dist/') return './index.json';
+  if (/^skills\/orbis-plugin-dev\/(?:SKILL\.md|references\/api-cheatsheet\.md)$/.test(path)) return './' + path;
   if (/^plugins\/[\w-]+\/$/.test(path)) path += 'index.js';
   if (!/^(LICENSE|SECURITY\.md|CONTRIBUTING\.md|sdk\/host-helpers\.mjs|(?:plugins|templates)\/[\w-]+\/(?:index\.js|README\.md))$/.test(path))
     throw Error('Unknown documentation link: ' + path);
@@ -47,7 +64,7 @@ function inline(s) {
     if (part.startsWith('`')) return '<code>' + esc(part.slice(1,-1)) + '</code>';
     if (part.startsWith('**')) return '<strong>' + inline(part.slice(2,-2)) + '</strong>';
     const [label,path] = part.slice(1,-1).split('](');
-    return `<a href="${esc(href(path))}">${esc(label)}</a>`;
+    return `<a href="${esc(href(path))}">${inline(label)}</a>`;
   }).join('');
 }
 function renderer(ui) {
@@ -127,14 +144,28 @@ async function render(lang) {
   const indexFile = 'llms' + suffix(lang) + '.txt', fullFile = 'llms-full' + suffix(lang) + '.txt';
   const {toc, markdown, heading, block} = renderer(ui);
   const [resources, summary, ...intro] = overview.split('<!-- /github-only -->')[1].trim().split(/\r?\n\r?\n/);
+  const skillSection = heading(2, ui.skill, 'skill') +
+    `<div class="skill-card">` +
+      `<p>${esc(ui.skillIntro)}</p>` +
+      `<div class="skill-actions">` +
+        `<button type="button" class="skill-btn primary" data-copy-id="skill-md">${esc(ui.skillCopy)}</button>` +
+        `<a class="skill-btn" href="./orbis-plugin-dev-skill.zip" download>${esc(ui.skillZip)}</a>` +
+        `<a class="skill-btn" href="./skills/orbis-plugin-dev/SKILL.md" download="SKILL.md">${esc(ui.skillMdDownload)}</a>` +
+        `<a class="skill-btn" href="./skills/orbis-plugin-dev/references/api-cheatsheet.md">${esc(ui.skillCheatsheet)}</a>` +
+      `</div>` +
+      `<p class="skill-note">${esc(ui.skillInstallLabel)}</p>` +
+      block(skillInstallCmd, 'sh') +
+    `</div>` +
+    block(skillMd.trimEnd(), 'SKILL.md', 'skill-md');
   const body = heading(1,'Orbis Open Connector SDK','overview') + `<p>${inline(summary)}</p>` +
     `<div class="resources">${resources.split(' · ').map(inline).join('')}</div>` +
     markdown(intro.join('\n\n'),'overview') + markdown(tutorial,'tutorial') +
+    skillSection +
     heading(2,ui.ai + ' (llms.txt)','ai') +
     `<p>${ui.instructions} <a href="./${indexFile}">${ui.index}</a> · <a href="./${fullFile}">${ui.full}</a></p>` +
     block(prompt,ui.prompt,'prompt') + heading(2,ui.types + ' (0.1 d.ts)','types') + block(types,'TypeScript');
   const links = toc.map(({id,title,level}) => {
-    const group = ui.groups[['overview','tutorial','ai'].indexOf(id)];
+    const group = ui.groups[['overview','tutorial','skill'].indexOf(id)];
     const label = id === 'overview' ? ui.overview : title.replaceAll('`','');
     return (group ? '<small>'+group+'</small>' : '') +
       `<a class="l${level}" href="#${id}">${esc(label)}</a>`;
@@ -149,7 +180,7 @@ async function render(lang) {
   <button id="copy">${ui.action}</button>
 </header>
 <div class="layout"><nav id="toc" aria-label="${ui.menu}">${links}</nav><main>${body}</main></div>
-<div role="status" data-ready="${ui.ready}" data-copied="${ui.copied}" data-manual="${ui.manual}" hidden></div>`;
+<div role="status" data-ready="${ui.ready}" data-copied="${ui.copied}" data-skill-copied="${ui.skillCopied}" data-manual="${ui.manual}" hidden></div>`;
 
   const guide = './?lang=' + lang;
   const index = `# Orbis Open Connector Starter
@@ -160,6 +191,7 @@ ${alternatives('llms')}
 
 ## ${ui.links}
 - [${ui.brand}](${guide})${cn ? ' · [Orbis](./)' : ''}
+- [${ui.skill}](./skills/orbis-plugin-dev/SKILL.md) · [orbis-plugin-dev-skill.zip](./orbis-plugin-dev-skill.zip) · [api-cheatsheet.md](./skills/orbis-plugin-dev/references/api-cheatsheet.md)
 - [${ui.full}](./${fullFile})
 - [${ui.ebook} · novel-ebook · read → kind: 'ebook'](./templates-novel-ebook-index.js.txt)
 - [${ui.catalog}](./index.json)
@@ -189,7 +221,7 @@ ${compat}
   return [lang,{title:'Orbis · ' + ui.title, page}];
 }
 
-await mkdir(out, {recursive:true});
+await mkdir(resolve(out, 'skills/orbis-plugin-dev/references'), {recursive:true});
 const write = (file, data) => writeFile(resolve(out,file),data);
 const {'zh-CN': first, ...translations} = Object.fromEntries(await Promise.all(languages.map(render)));
 // Inert, escaped HTML keeps file:// builds self-contained, with just one active set of anchor IDs.
@@ -204,10 +236,15 @@ const html = `<!doctype html>
 <body><div id="notebook">${first.page}</div>
 <script type="application/json" id="translations">${payload}</script>
 <script>${client}</script></body></html>`;
-await Promise.all([write('index.html',html),
+await Promise.all([
+  write('index.html', html),
+  write('skills/orbis-plugin-dev/SKILL.md', skillMd),
+  write('skills/orbis-plugin-dev/references/api-cheatsheet.md', skillCheatsheet),
+  write('orbis-plugin-dev-skill.zip', skillZip),
   ...['favicon.svg','apple-touch-icon.png','icon-192.png'].map(file =>
     copyFile(new URL('../assets/' + file, import.meta.url), resolve(out,file))),
-  ...Array.from(sources, async path => write(href(path),await read(path)))]);
+  ...Array.from(sources, async path => write(href(path),await read(path))),
+]);
 
 // A standalone offline build needs its linked catalog. A published site's index always wins.
 if (!existsSync(resolve(out,'index.json'))) {

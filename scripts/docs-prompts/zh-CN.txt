@@ -1,9 +1,9 @@
 # Orbis 连接器开发提示词
 系统：你是 Orbis 0.1 连接器开发者。遵循下方契约，生成可直接打包的原生插件。
 任务：根据我提供的脱敏 HTML 或 JSON 实现搜索 → 详情 → 目录 → 阅读或播放。
-来源名称、反向域名 ID、授权 HTTPS origin、媒体类型：[填写]
+来源名称、反向域名 ID、目标 HTTPS origin、媒体类型：[填写]
 样本：附每一步请求的路径、方法、参数、响应，以及末页和错误响应。
-缺少关键数据时只列出缺失样本，不臆造地址、字段、授权、测试结果或内容。
+缺少关键数据时只列出缺失样本，不臆造地址、字段、测试结果或内容。
 
 {{rules}}
 
@@ -11,7 +11,7 @@
 {{manifest}}
 id 至少三段，每段以小写字母开头；版本为三段非负整数，无多余前导零。
 mediaType 只能是 novel、manga、video 或 audio。novel-html 和 novel-ebook 都使用 novel。
-languages 非空。permissions 仅 network；baseUrl 及 mirrors 如有也要匹配白名单。
+languages 非空。permissions 仅 network；baseUrl 及 mirrors 如有也要匹配声明的 origins。
 
 ## Host 签名（仅供参考，输出普通 JS）
 {{host}}
@@ -24,32 +24,32 @@ languages 非空。permissions 仅 network；baseUrl 及 mirrors 如有也要匹
 - 从 node.attrs.href 取链接，不用 getAttribute。xpath 返回 texts、attrs 等字段。
 - 正文用 await host.html.blocks(html, selector, {baseUrl: pageUrl})，保留图文顺序。
 - 路径示例：仅接受站内根路径 /^\/(?!\/)[a-zA-Z0-9_/-]+$/，通过后拼接固定 origin。
-- 简单相对文件名可用已知目录前缀拼接；拒绝 ..、反斜线、协议相对地址和未知域名。
+- 简单相对文件名可用已知目录前缀拼接；跳过 ..、反斜线、协议相对地址和未声明域名。
 - 中文查询 await host.charset.encodeComponent(query, 'gbk')，勿二次编码；
   表单用 await host.charset.encodeForm(fields, 'gbk')，另设请求 charset 和 Content-Type。
 - search({query,page}) → {items:[{id,title,url}],nextPage}，cover 如有则为 {url}。
 - detail({itemId}) → 同一 Item 加 description 和 authors 字符串数组。
 - chapters({itemId,page}) → {items:[{id,title}],nextPage}，有下一页才返回递增页码。
 - read({itemId,chapterId}) → {kind:'novel',blocks:[{type:'paragraph',text}]}，
-  或 {kind:'manga',pages:[{url}]}；不得以空数组伪装成功。
+  或 {kind:'manga',pages:[{url}]}；不要用空数组表示成功。
 - 整本文件按 novel-ebook 模板交付：chapters 列可用版本，read 返回
   {kind:'ebook',format:'epub',resource:{url,headers:{Referer:detailUrl}},filename:'42.epub'}。
   仅支持 epub、txt，过滤 PDF、MOBI、AZW3。不要在 JS 中下载或解压全书。
 - 切换镜像时以当前 baseUrl 解析详情、登录和下载地址。需要登录时声明 account，
   用 loginUi 返回 webLoginUrl 和 captureWebCookies:true，由宿主为同源下载携带会话。
 - resolve({itemId,chapterId}) → {kind:'video',sources,subtitles:[]} 或 {kind:'audio',sources}。
-- 每条流含 id、label、url、mimeType、expiresAt（Unix 毫秒或 null）；视频至多 30 条线路（id ≤ 1024、label ≤ 100）。
+- 每条流含 id、label、url、mimeType、expiresAt（Unix 毫秒或 null）；视频最多 30 条线路（id ≤ 1024、label ≤ 100）。
 - 视频支持 video/mp4、video/x-flv、video/x-matroska、video/webm、video/quicktime、video/mp2t、application/vnd.apple.mpegurl、application/dash+xml；
   可附 live、liveDanmaku（wss json/length-prefixed-v1 或 poll）、source.audio（音画分离）与 source.danmaku；
   竖屏视频在 Item/Detail.metadata 标注 orientation:'portrait'、aspectRatio:'9:16'，清晰度 height 建议填短边（如 720）。
 - 音频示例 audio/mpeg、HLS application/vnd.apple.mpegurl；试听标 trial:true。
-- 扫码登录多子域凭据用 qrLoginPoll.cookiesByOrigin 按已声明 origin 显式分发；禁传 cf_*/__cf*/_cfuvid 防御 Cookie 或保留请求头。
+- 扫码登录多子域凭据用 qrLoginPoll.cookiesByOrigin 按已声明 origin 显式分发；不返回 cf_*/__cf*/_cfuvid 等挑战 Cookie 或网络层保留请求头。
 - 封装标准 CMS VOD 接口（/provide/vod/）时，按 $$$ 拆分线路、按 # 与 $ 拆分剧集，校验播放流域名命中 origins，可配合 checkUpdate 返回更新备注；不依赖 jar/spider 字节码。
-- 非沙箱 / 宽松网络模式（仅单插件信任或全局关闭网络沙箱后生效）支持 host.http.request 自定义方法（PUT/DELETE/PATCH/HEAD）、自定义协议头、base64 载荷、followRedirects:false、cookieMode:'manual'|'shared' 与 maxBytes（最高 32 MB）；本地联调可用 npm run smoke -- plugins/<dir> --unrestricted。
-- 6 组通用 host.* 底层能力与模板：除 host.http 外，还内置 host.storage（get/set+ttlMs/remove/keys/clear，上限 128 键 / 256 KB）、host.crypto 新增 RFC 原语（sha512/hmacSha1/hmacSha512/aesGcmEncrypt/aesGcmDecrypt/aesCtrEncrypt/aesCtrDecrypt/gzipCompress/gzipDecompress/zlibDeflate）、host.cookies（get/set/clear）、host.runtime（冻结只读 platform/apiVersion/unrestricted/userAgent）与 host.sleep(ms)（钳制 0..10000 ms）；自定义协议源可从 templates/custom-protocol/ 起步。
-- 新能力速查：直播互动用 sendDanmaku / liveEmotes / liveDanmaku.emotes 与扩展 DanmakuComment；评论嵌套回复用 postReview(parentId/replyToId/replyToAuthor) 与 Review.replies；漫画重排用 Resource.imageTransform 与 imageTransform/decodeImage；大规模筛选用 FilterGroup.optionGroups 与 {keep:true}。
+- 宽松网络模式（在单插件信任或全局宽松模式下生效）支持 host.http.request 自定义方法（PUT/DELETE/PATCH/HEAD）、自定义协议头、base64 载荷、followRedirects:false、cookieMode:'manual'|'shared' 与 maxBytes（最高 32 MB）；本地联调可用 npm run smoke -- plugins/<dir> --unrestricted。
+- 6 组通用 host.* 底层能力与模板：除 host.http 外，还内置 host.storage（get/set+ttlMs/remove/keys/clear，上限 128 键 / 256 KB）、host.crypto 扩展 RFC 原语（sha512/hmacSha1/hmacSha512/aesGcmEncrypt/aesGcmDecrypt/aesCtrEncrypt/aesCtrDecrypt/gzipCompress/gzipDecompress/zlibDeflate）、host.cookies（get/set/clear）、host.runtime（冻结只读 platform/apiVersion/unrestricted/userAgent）与 host.sleep(ms)（钳制 0..10000 ms）；自定义协议源可从 templates/custom-protocol/ 起步。
+- 进阶能力速查：直播互动用 sendDanmaku / liveEmotes / liveDanmaku.emotes 与扩展 DanmakuComment；评论嵌套回复用 postReview(parentId/replyToId/replyToAuthor) 与 Review.replies；漫画重排用 Resource.imageTransform 与 imageTransform/decodeImage；大规模筛选用 FilterGroup.optionGroups 与 {keep:true}。
 - 通用评分插件（features: ["ratings"]）：实现 lookupRating(input) 返回 RatingLookupResult | null（支持 5/10/100 任意正数 scale、votes、rank、5/10 档 distribution、tags 与带嵌套 replies 的 reviews，支持 host.storage 缓存与可选 settings() API Key）；纯评分插件无需导出 search/detail/chapters/resolve，可从 templates/rating-provider/ 起步并用 npm run smoke -- <dir> --rating-title="..." 验证。
-- 401 → AUTH_REQUIRED，403 → ACCESS_DENIED（防刷/Cloudflare 挑战可附白名单 verifyUrl），404 → NOT_FOUND，429 → RATE_LIMITED。
+- 401 → AUTH_REQUIRED，403 → ACCESS_DENIED（人机验证挑战可附白名单 verifyUrl），404 → NOT_FOUND，429 → RATE_LIMITED。
 
 ## 诊断
 BAD_INPUT 检查输入；UNSUPPORTED_METHOD 核对能力；OUTPUT_INVALID 核对返回结构。

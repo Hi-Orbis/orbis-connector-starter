@@ -21,13 +21,32 @@ const suffix = lang => lang === 'zh-CN' ? '' : '-' + lang;
 
 function checkPublicText(text) {
   const privateTerms = /\/(?:Users|home)\/|tech[-_]?ox|miku[-_]?fox|mew[-_]?x|翻(?:翻|小墨)|z[- ]lib|[笔筆]趣[阁閣]/i;
-  const services = /net\s?flix|spot\s?ify|disney\s*\+|you\s?tube|(?:bili){2}|i\s?qiyi|[爱愛]奇[艺藝]|[优優]酷|[腾騰][讯訊][视視][频頻]|[网網]易[云雲]|QQ\s?音[乐樂]/i;
-  for (const re of [privateTerms,services]) assert.equal(text.match(re)?.[0],undefined);
+  const services = /net\s?flix|spot\s?ify|disney\s*\+|you\s?tube|(?:bili){2}|i\s?qiyi|[爱愛]奇[艺藝]|[优優]酷|[腾騰][讯訊][视視][频頻]|[网網]易[云雲]|QQ\s?音[乐樂]|douban|豆瓣|tmdb|imdb|myanimelist|anilist|qidian|起点|jjwxc|晋江/i;
+  const storeReviewTerms = /app\s*store|google\s*play|苹果商店|蘋果商店|谷歌商店|应用商店|應用商店|アプリストア|앱\s*스토어|구글\s*플레이|guideline\s*2\.5\.2|双零|雙零|合规红线|合規紅線|审核说明|審核說明|審査用メモ|심사\s*안내|review\s+notes|ストア審査|스토어\s*심사/i;
+  for (const re of [privateTerms, services, storeReviewTerms]) {
+    assert.equal(text.match(re)?.[0], undefined, `Unexpected term matched: ${text.match(re)?.[0]}`);
+  }
   for (const [,color] of text.matchAll(/#([\da-f]{3,4}|[\da-f]{6}(?:[\da-f]{2})?)\b/ig)) {
     const rgb = color.length <= 4 ? color.replace(/./g,'$&$&') : color;
     const [r,g,b] = rgb.match(/../g).map(hex => parseInt(hex,16));
     assert.ok(!(g > r && b - r <= 1.6 * (g - r)), 'Unexpected palette color #' + color);
   }
+}
+
+function parseFrontmatter(markdown) {
+  const match = markdown.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n/);
+  assert.ok(match, 'Missing YAML frontmatter in SKILL.md');
+  const fields = {};
+  for (const line of match[1].split(/\r?\n/)) {
+    if (!line.trim()) continue;
+    const sep = line.indexOf(':');
+    assert.ok(sep > 0, `Invalid YAML frontmatter line: ${line}`);
+    const key = line.slice(0, sep).trim();
+    const val = line.slice(sep + 1).trim();
+    assert.ok(val.length > 0, `Empty YAML frontmatter value for ${key}`);
+    fields[key] = val;
+  }
+  return fields;
 }
 
 async function checkLinks(base, links, ids) {
@@ -45,7 +64,33 @@ async function checkLinks(base, links, ids) {
 const markdownLinks = text => [...text.replace(/```[^]*?```|`[^`\n]+`/g,'').matchAll(/\[[^\]\n]+\]\(([^)]+)\)/g)].map(m => m[1]);
 const decode = text => text.replaceAll('&quot;','"').replaceAll('&lt;','<').replaceAll('&gt;','>').replaceAll('&amp;','&');
 
-test('handbook and AI context coexist with a published subscription', async t => {
+test('orbis-plugin-dev Agent Skill files and frontmatter are valid and neutral', async () => {
+  const [skillMd, cheatsheet] = await Promise.all([
+    source('skills/orbis-plugin-dev/SKILL.md'),
+    source('skills/orbis-plugin-dev/references/api-cheatsheet.md'),
+  ]);
+  const fm = parseFrontmatter(skillMd);
+  assert.equal(fm.name, 'orbis-plugin-dev');
+  assert.ok(fm.description.length >= 20, 'SKILL.md description should be descriptive');
+  for (const text of [skillMd, cheatsheet, await source('AGENTS.md')]) {
+    checkPublicText(text);
+  }
+  for (const token of [
+    'npm run create', 'rating-provider', 'custom-protocol', 'novel-ebook',
+    'host.http.request', 'host.storage', 'host.crypto', 'host.cookies',
+    'host.html', 'host.charset', 'host.runtime', 'host.sleep', 'host.random', 'host.error',
+    'optionGroups', 'imageTransform', 'decodeImage', 'liveDanmaku', 'sendDanmaku', 'liveEmotes',
+    'postReview', 'lookupRating', 'loginUi', 'qrLoginPoll', 'verifyUrl',
+    'createTestHost', '--unrestricted', '--rating-title', 'npm run pack',
+  ]) {
+    assert.ok(skillMd.includes(token), `SKILL.md missing ${token}`);
+  }
+  for (const token of ['example.com', 'ratings.example.com', 'api.example.com']) {
+    assert.ok(cheatsheet.includes(token), `api-cheatsheet.md missing ${token}`);
+  }
+});
+
+test('handbook, Agent Skill bundle and AI context coexist with a published subscription', async t => {
   const out = await mkdtemp(join(root,'.test-docs-'));
   t.after(() => rm(out,{recursive:true,force:true}));
   const read = file => readFile(join(out,file),'utf8');
@@ -55,6 +100,22 @@ test('handbook and AI context coexist with a published subscription', async t =>
   execFileSync('npm',['run','docs:build','--','--site-dir',out],{cwd:root});
   assert.equal(await read('index.json'),'{"items":[]}');
   assert.equal(await read('dist/demo.zip'),'untouched');
+
+  // Verify synced Skill files and unpackable skill ZIP archive.
+  const [skillSrc, cheatsheetSrc] = await Promise.all([
+    source('skills/orbis-plugin-dev/SKILL.md'),
+    source('skills/orbis-plugin-dev/references/api-cheatsheet.md'),
+  ]);
+  assert.equal(await read('skills/orbis-plugin-dev/SKILL.md'), skillSrc);
+  assert.equal(await read('skills/orbis-plugin-dev/references/api-cheatsheet.md'), cheatsheetSrc);
+  const zipPath = join(out, 'orbis-plugin-dev-skill.zip');
+  execFileSync('unzip', ['-t', zipPath], {stdio: 'pipe'});
+  const unpackDir = join(out, '.unpack-check');
+  await mkdir(unpackDir);
+  execFileSync('unzip', ['-q', zipPath, '-d', unpackDir], {stdio: 'pipe'});
+  assert.equal(await readFile(join(unpackDir, 'orbis-plugin-dev/SKILL.md'), 'utf8'), skillSrc);
+  assert.equal(await readFile(join(unpackDir, 'orbis-plugin-dev/references/api-cheatsheet.md'), 'utf8'), cheatsheetSrc);
+
   const html = await read('index.html');
   checkPublicText(html);
   assert.match(html,/<html lang="zh-CN">/);
@@ -80,17 +141,18 @@ test('handbook and AI context coexist with a published subscription', async t =>
     ['manifest.json','index.js'].map(file => source(`templates/${name}/${file}`))));
   const toc = page => [...page.match(/<nav[^>]*>(.*?)<\/nav>/s)[1].matchAll(/href="#([^"]+)"/g)].map(m => m[1]);
   const canonical = toc(pages['zh-CN'].page);
-  for (const id of ['start','features','data','lines','login','lyrics','test','publish','compat','cms-vod','unrestricted','ratings','ai','types'])
+  for (const id of ['start','features','data','lines','login','lyrics','test','publish','compat','cms-vod','unrestricted','ratings','skill','ai','types'])
     assert.ok(canonical.includes(id),id);
 
   for (const [lang,[name,heading,action,system,empty]] of Object.entries(languages)) {
     await t.test(lang,async () => {
       const {page} = pages[lang], file = readme(lang);
-      const [index,full,overview,tutorial] = await Promise.all([
+      const [index,full,overview,tutorial,promptTpl] = await Promise.all([
         read(`llms${suffix(lang)}.txt`), read(`llms-full${suffix(lang)}.txt`),
-        source(file),source(lang === 'zh-CN' ? 'docs/TUTORIAL.md' : `docs/TUTORIAL.${lang}.md`)
+        source(file),source(lang === 'zh-CN' ? 'docs/TUTORIAL.md' : `docs/TUTORIAL.${lang}.md`),
+        source(`scripts/docs-prompts/${lang}.txt`),
       ]);
-      for (const text of [page,index,full,overview,tutorial]) checkPublicText(text);
+      for (const text of [page,index,full,overview,tutorial,promptTpl]) checkPublicText(text);
       const ids = [...page.matchAll(/ id="([^"]+)"/g)].map(m => m[1]);
       assert.equal(new Set(ids).size,ids.length);
       assert.deepEqual(toc(page),canonical);
@@ -105,6 +167,11 @@ test('handbook and AI context coexist with a published subscription', async t =>
       assert.ok(page.includes(`class="full" href="./llms-full${suffix(lang)}.txt"`));
       assert.ok(page.includes(`<a class="l1" href="#tutorial">${heading}</a>`));
       assert.ok(page.includes(`<h1 id="tutorial"><a href="#tutorial">${heading}</a>`));
+      assert.ok(page.includes(`id="skill"`));
+      assert.ok(page.includes(`data-copy-id="skill-md"`));
+      assert.ok(page.includes(`href="./orbis-plugin-dev-skill.zip"`));
+      assert.ok(page.includes(`href="./skills/orbis-plugin-dev/SKILL.md"`));
+      assert.ok(page.includes(`href="./skills/orbis-plugin-dev/references/api-cheatsheet.md"`));
       assert.ok(overview.includes(`**${name}**`));
       assert.ok(overview.includes(`(${handbook}?lang=${lang})`));
       for (const id of Object.keys(languages)) {
@@ -115,7 +182,7 @@ test('handbook and AI context coexist with a published subscription', async t =>
         assert.ok(full.includes(`(./llms-full${suffix(id)}.txt)`));
       }
       assert.match(index,/^# Orbis.*\n\n> /);
-      for (const path of ['./?lang='+lang,'./llms-full'+suffix(lang)+'.txt','./index.json','./templates-novel-ebook-index.js.txt'])
+      for (const path of ['./?lang='+lang,'./llms-full'+suffix(lang)+'.txt','./index.json','./templates-novel-ebook-index.js.txt','./skills/orbis-plugin-dev/SKILL.md','./orbis-plugin-dev-skill.zip'])
         assert.ok(index.includes('('+path+')'),path);
       if (lang === 'zh-CN') assert.ok(index.includes('(./)'));
       const prompt = decode(page.match(/<code id="prompt">([^<]+)<\/code>/)[1]);

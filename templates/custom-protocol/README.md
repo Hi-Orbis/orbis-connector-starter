@@ -22,7 +22,7 @@
 6. **`host.sleep`（可取消的有界退避）**
    - 遇到短时间 `429` / `503` 响应时，使用 `host.sleep(ms)`（宿主钳制 `0..10000` ms）进行一次礼貌退避重试；长冷却则规范抛出 `RATE_LIMITED`。
 7. **可见 WebView 人工校验**
-   - 遇到 `403` 且服务端返回安全校验路径时，规范抛出带 `verifyUrl` 的 `host.error('ACCESS_DENIED', ..., { verifyUrl })`，交由 Orbis 可见应用内 WebView 由用户本人完成验证（绝不自动绕过）。
+   - 遇到 `403` 且服务端返回安全校验路径时，抛出带 `verifyUrl` 的 `host.error('ACCESS_DENIED', ..., { verifyUrl })`，由 Orbis 应用内可见 WebView 交由用户完成验证。
 
 ## 快速开始
 

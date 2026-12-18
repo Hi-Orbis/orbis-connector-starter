@@ -28,7 +28,7 @@ npm run create -- --template novel --id org.example.books \
   --name "我的书库" --origin https://books.example.com --out plugins/my-books
 ```
 
-这里选 `novel`，可直接配合第 7 节的离线测试。示例域名不提供接口，联网前换成自己的 HTTPS 域名、作者和许可证。保留反向域名格式的 ID、`apiVersion: "0.1"` 和 `entry: "index.js"`。站点 API、封面、字幕和媒体 CDN 都需要声明相应的 origin：`https://img.example.com` 或确有必要时用 `https://*.img.example.com`。通配匹配子域，不覆盖裸域或非默认端口。宿主默认强制有效公网 HTTPS 域名（严禁内网/私网/回环 IP、裸 IP、过期/错配证书及 HTTPS 降级重定向）；**旧站明文 HTTP 兼容**：仅当用户在扩展设置中明确开启「允许明文 HTTP 连接（旧站点兼容）」后，宿主才允许访问已授权公网域名的明文 HTTP（支持指定端口及无账号凭据的公开 GET/POST 请求，仍绝不发送账号 Cookie 或 Token）。
+这里选 `novel`，可直接配合第 7 节的离线测试。示例域名不提供接口，联网前换成自己的 HTTPS 域名、作者和许可证。保留反向域名格式的 ID、`apiVersion: "0.1"` 和 `entry: "index.js"`。站点 API、封面、字幕和媒体 CDN 都需要声明相应的 origin：`https://img.example.com` 或确有必要时用 `https://*.img.example.com`。通配匹配子域，不覆盖裸域或非默认端口。默认模式下，宿主仅放行有效公网 HTTPS 域名（不接受私网/回环地址、裸 IP、失效证书及 HTTPS 降级跳转）；**旧站明文 HTTP 兼容**：用户在扩展设置开启「允许明文 HTTP 连接（旧站点兼容）」后，宿主允许访问已声明公网域名的明文 HTTP（支持指定端口与无账号凭据的公开 GET/POST 请求，不附带账号 Cookie 或 Token）。如需对接本地或局域网服务，见[第 11 章](#unrestricted)。
 
 | 时间 | 做什么 |
 | --- | --- |
@@ -80,14 +80,14 @@ TXT 使用 `format: 'txt'` 和对应文件地址。`filename` 可省略；填写
 
 **验收。** `smoke` 默认抽查文件开头，`--skip-media` 只检查返回契约，不请求文件。CLI 不继承手机登录状态。登录书库还要在 App 中选中同一版本，确认能实际打开。
 
-### 为什么沙箱权限不仅为上架，更是保护用户资产？
+### 默认隔离模式如何工作
 
-Orbis 在 iOS（JavaScriptCore）与 Android（QuickJS）上执行同一套最小权限模型。这些限制不是为了增加开发门槛，而是为了在安装第三方连接器时直接守住你的账号、家庭网络与个人资料：
+Orbis 在 iOS（JavaScriptCore）与 Android（QuickJS）上运行同一套默认隔离机制，让常规公开站点连接器开箱即用，同时把网络与会话边界明确到清单配置中：
 
-- **域名白名单（`network.origins`）防窃取其他站点凭据**：脚本发起的每一次请求、图片、字幕、播放流与验证跳转都必须在白名单内，且经宿主核对域名与 DNS。恶意脚本既不能把数据静默外传到未声明的服务器，也不能借你的网络环境套取其他网站的 Cookie 或登录态。
-- **阻断私网与局域网探测**：默认强制公网 HTTPS，并拦截 `localhost`、`*.local`、`*.lan`、回环地址、私有网段与裸 IP，防止第三方脚本扫描你的家庭路由器管理页、NAS、智能家居网关或公司内网服务。
-- **独立加密 Vault 隔离**：每个插件的账号凭据与会话单独存放在系统级加密存储空间中，按声明的 origin 隔离。A 插件永远无法读取 B 插件的令牌，防御 Cookie（`cf_*` / `__cf*` / `_cfuvid`）也不会被持久化保存。
-- **禁止读写本地私密书库文件**：沙箱没有 `fs`、环境变量或本地文件路径访问能力。你导入的本地 EPUB/TXT 原件、阅读笔记、高亮批注、播放进度与相册文件，连接器完全不可见，也无法篡改或外传。
+- **声明式域名范围（`network.origins`）**：请求、图片、字幕、媒体流与验证跳转均需匹配清单声明的 origin 并通过域名解析校验。
+- **默认公网 HTTPS 与按需宽松模式**：默认模式要求公网 HTTPS，不直接访问 `localhost`、`*.local`、`*.lan`、私网地址或裸 IP；如需对接本地服务、个人 NAS 或自定义 HTTP 协议栈，可按[第 11 章](#unrestricted)开启单插件信任模式或宽松网络模式。
+- **插件级独立凭据存储（Vault）**：每个插件的账号凭据与会话按声明的 origin 隔离存储；人机验证产生的临时 Cookie（`cf_*` / `__cf*` / `_cfuvid`）仅存于当次内存会话，不持久化保存。
+- **纯数据运行时边界**：脚本运行在标准 ECMAScript 引擎中，不暴露 `fs` 或本地文件路径；连接器专注返回结构化目录与资源地址，阅读与播放由 Orbis 原生界面完成。
 
 <a id="features"></a>
 
@@ -272,7 +272,7 @@ return {
 
 <a id="login"></a>
 
-## 5. 账号登录与验证桥接（不绕过授权）
+## 5. 账号登录与网页验证
 
 ### WebView Cookie：让用户在官网完成登录
 
@@ -315,7 +315,7 @@ async profile() {
 },
 ```
 
-WebView 在已批准的 HTTPS 范围内捕获指定 Cookie；所有登录页和探测页应在清单中。需要桌面页 UA 时可附 `webDesktopUserAgent`（配合 `webLoginDesktopUrl`）。多个 Cookie 默认都需出现，只有站点协议明确允许任选一个时才加 `requireAnyCookie: true`。Cookie 捕获完成后仍要通过 `profile()` 检查，不能把 WebView 关闭或看到 Cookie 等同于登录成功；`login()` 返回的布尔状态兼容 `loggedIn`、`success` 或 `ok`，退出时可实现 `logout()`。若需展示头像、等级或到期时间等富资料卡，另声明 `accountProfile` 并返回只读 `SourceAccountProfile`。不要借连接器收集其他域、过网关验证所用的 Cookie 或用户主账号密码。
+WebView 在已批准的 HTTPS 范围内捕获指定 Cookie；所有登录页和探测页应在清单中。需要桌面页 UA 时可附 `webDesktopUserAgent`（配合 `webLoginDesktopUrl`）。多个 Cookie 默认都需出现，只有站点协议明确允许任选一个时才加 `requireAnyCookie: true`。Cookie 捕获完成后仍要通过 `profile()` 检查，不能把 WebView 关闭或看到 Cookie 等同于登录成功；`login()` 返回的布尔状态兼容 `loggedIn`、`success` 或 `ok`，退出时可实现 `logout()`。若需展示头像、等级或到期时间等富资料卡，另声明 `accountProfile` 并返回只读 `SourceAccountProfile`。会话捕获仅限当前声明的业务域名，不保存防刷挑战 Cookie。
 
 ### 原生扫码：发起、等待、确认
 
@@ -351,7 +351,7 @@ function qrMethods(host) {
 }
 ```
 
-宿主展示二维码并轮询，无需在脚本里开定时器。`expiresIn` 单位为秒，上限 900，非正值表示已过期。`scanned` 只表示已扫码；等待用户确认，过期则重新发起。跨调用状态可用 `context` 传递，不依赖全局变量。**多子域 Cookie 分发最佳实践**：若上游的登录中心、主站 API 与直播/媒体接口分属不同子域（如 `https://api.example.com` 与 `https://live.example.com`），可在 `qrLoginPoll` 确认结果中返回 `cookiesByOrigin`，按已声明的各个 origin 显式写入对应会话 Cookie（字符串或键值对象），避免主域凭据无法在子域生效；严禁在 `cookie`、`cookies`、`cookiesByOrigin` 中写入 `cf_*`、`__cf*`、`_cfuvid` 等浏览器防御 Cookie，也严禁在 `headers` 中写入 `Host`、`Connection`、`Content-Length`、`Transfer-Encoding`、`Range`、`Accept-Encoding` 或 `Proxy-*` 等保留头。
+宿主展示二维码并轮询，无需在脚本里开定时器。`expiresIn` 单位为秒，上限 900，非正值表示已过期。`scanned` 只表示已扫码；等待用户确认，过期则重新发起。跨调用状态可用 `context` 传递，不依赖全局变量。**多子域 Cookie 分发最佳实践**：若上游的登录中心、主站 API 与直播/媒体接口分属不同子域（如 `https://api.example.com` 与 `https://live.example.com`），可在 `qrLoginPoll` 确认结果中返回 `cookiesByOrigin`，按已声明的各个 origin 显式写入对应会话 Cookie（字符串或键值对象），避免主域凭据无法在子域生效。注：`cookie`、`cookies`、`cookiesByOrigin` 不接受 `cf_*`、`__cf*`、`_cfuvid` 等防刷挑战 Cookie，`headers` 不接受 `Host`、`Connection`、`Content-Length`、`Transfer-Encoding`、`Range`、`Accept-Encoding` 或 `Proxy-*` 等由网络层托管的保留头。
 
 ### 表单、图形验证码与受限验证页
 
@@ -367,7 +367,7 @@ async loginUi() {
 },
 ```
 
-服务端明确要求人工验证或触发防刷 / Cloudflare 安全挑战时，抛出 `ACCESS_DENIED`（或 `CAPTCHA_REQUIRED`）并附上已声明白名单内的同源 `verifyUrl`：宿主会弹出内置的**隔离 WebView 安全验证抽屉**，交由**用户本人手动完成验证**。验证通过后，本次内存会话内同域公开页面请求可复用该隔离 WebView 会话续读；防御 Cookie 仅存于本次内存会话，不持久化落盘，绝不自动破解或绕过验证。不采信任意跳转参数；普通权限不足且无合法验证页时省略 `verifyUrl`，不要循环重试。
+服务端要求人工验证或触发防刷 / Cloudflare 安全挑战时，抛出 `ACCESS_DENIED`（或 `CAPTCHA_REQUIRED`）并附上已声明白名单内的同源 `verifyUrl`：宿主会弹出内置的**隔离 WebView 安全验证抽屉**，交由用户手动完成验证。验证通过后，本次内存会话内同域公开页面请求可复用该隔离 WebView 会话续读；防刷 Cookie 仅存于本次内存会话，不持久化落盘。普通权限不足且无验证页时省略 `verifyUrl`，避免循环重试。
 
 ```js
 throw host.error('CAPTCHA_REQUIRED', '请在官网完成验证',
@@ -510,9 +510,9 @@ npm run pack -- plugins/my-books my-books.zip
 | `ACCESS_DENIED` | 核实账号权限；遇防刷/Cloudflare 挑战时可附白名单 `verifyUrl`，触发隔离 WebView 抽屉由用户手动验证并在内存会话续读；无合法验证页时省略 |
 | `CAPTCHA_REQUIRED` | 让用户在隔离 WebView 验证抽屉完成来源挑战，再由用户重试 |
 | `RATE_LIMITED` | 遵守上游等待时间，秒换算成 `retryAfterMs`，不要并发重试 |
-| `NETWORK_ERROR` / `TIMEOUT` | 检查网络、公网 HTTPS 证书（禁止过期/错配证书与 HTTPS 降级重定向）与上游可达性；旧站明文 HTTP 须用户在扩展设置开启兼容开关 |
+| `NETWORK_ERROR` / `TIMEOUT` | 检查网络、公网 HTTPS 证书（不接受过期/错配证书与 HTTPS 降级跳转）与上游可达性；旧站明文 HTTP 需在扩展设置开启兼容开关 |
 | `SOURCE_ERROR` / `UNSUPPORTED_MEDIA` | 上游接口异常或流格式不受支持，核对响应体与 8 种视频 / 12 种音频 MIME 契约 |
-| `PAYMENT_REQUIRED` / `VIP_REQUIRED` | 来源内容需要付费或会员权限，如实提示用户，不绕过授权 |
+| `PAYMENT_REQUIRED` / `VIP_REQUIRED` | 来源内容需要付费或会员权限，直接返回对应错误提示 |
 | `UNSUPPORTED_METHOD` | 核对能力名、导出的方法和宿主版本 |
 
 在实际手机上检查导入、域名授权、搜到内容、打开正文或开始播放。URL 在夹具里能解析，不等于真机可访问上游、解码音频、完成登录或安装。
@@ -592,7 +592,7 @@ export default Coast;
 
 ## 10. 标准 CMS VOD 接口（XML/JSON）与纯数据媒体清单
 
-除了原生 `.zip` 插件与单文件 `.js` 扩展，Orbis 宿主已原生支持直接导入获授权的**标准 CMS VOD 接口**（`type: 0` XML / `type: 1` JSON，通常位于 `/provide/vod/`，支持 `ac=list`、`ac=detail`、`t`、`pg`、`wd`、`ids`）以及**纯数据单仓/多仓媒体清单**（顶层含 `sites` / `lives` / `urls` / `storeHouse` 字段的 JSON）。宿主不预置任何清单或源地址，所有外部地址均须由用户自行导入并逐项确认域名权限。
+除了原生 `.zip` 插件与单文件 `.js` 扩展，Orbis 宿主已原生支持直接导入**标准 CMS VOD 接口**（`type: 0` XML / `type: 1` JSON，通常位于 `/provide/vod/`，支持 `ac=list`、`ac=detail`、`t`、`pg`、`wd`、`ids`）以及**纯数据单仓/多仓媒体清单**（顶层含 `sites` / `lives` / `urls` / `storeHouse` 字段的 JSON）。导入外部地址时由用户逐项确认域名权限。
 
 下方展示纯数据单仓与多仓清单的最小结构（示例域名无线上服务）：
 
@@ -741,19 +741,19 @@ export default function createPlugin(host) {
 }
 ```
 
-### 安全边界：仅支持纯数据标准接口与受控 JS 沙箱
+### 支持范围：纯数据接口与跨端 JS 运行时
 
-出于 Android 与 iOS 跨端一致性及用户资产安全考虑，Orbis 明确划定以下执行边界：
+为保持 Android 与 iOS 行为一致，Orbis 的媒体清单支持范围如下：
 
-- **仅运行纯数据接口与受控 JS 插件**：标准 CMS VOD（`type: 0` XML / `type: 1` JSON）、纯数据清单与 Orbis JS 插件都在统一的域名白名单与内存限制下运行，双端行为一致。
-- **不执行外部 `jar` / `spider` 原生字节码**：宿主会忽略或拒绝需要动态加载外部 JVM/DEX 字节码的条目。外部原生字节码无法在 iOS 上运行，也会绕过沙箱网络与文件隔离，危及用户设备安全。
-- **不内置商业视频站解析接口**：Orbis 不包含任何针对商业视频平台的内置解析器或去鉴权逻辑，也不推荐或预置第三方片源地址。
+- **纯数据接口与 JS 插件统一执行**：标准 CMS VOD（`type: 0` XML / `type: 1` JSON）、纯数据清单与 Orbis JS 插件共用同一套网络权限与内存模型，双端行为一致。
+- **不支持外部 `jar` / `spider` 原生字节码**：外部 JVM/DEX 字节码无法在 iOS 上跨端运行，宿主会跳过此类条目；需要自定义解析逻辑时，可用标准 Orbis JS 插件实现。
+- **插件化扩展**：所有解析逻辑均以标准插件或纯数据接口按需接入，保持核心播放器精简与双端一致。
 
 <a id="unrestricted"></a>
 
 ## 11. 非沙箱宽松模式与自建请求规范指南
 
-Orbis 同时维护两套清晰的网络执行契约：**默认沙箱模式**（所有未信任扩展默认生效，保护用户跨站凭据与局域网安全）与**非沙箱 / 宽松网络模式**（仅在用户主动授权单插件信任或在「来源管理」全局关闭网络沙箱后生效）。这套机制让面向公开发行的扩展保持严格合规，同时允许自托管服务和自研连接器完整实现自定义 HTTP 协议栈并进行本地联调。
+Orbis 提供两套网络运行模式：**默认隔离模式**（新安装扩展默认生效，按 `manifest.permissions.network.origins` 限定公网 HTTPS 访问）与**宽松网络模式**（在扩展详情开启单插件信任，或在「来源管理」开启全局宽松模式后生效）。公开分发的常规网站连接器建议优先适配默认模式；对接自托管服务、局域网设备或自定义 HTTP 协议栈时，可按需开启宽松模式并使用完整 HTTP 能力。
 
 ### 三种运行模式对比：默认沙箱、单插件信任与全局关闭网络沙箱
 
@@ -764,9 +764,9 @@ Orbis 同时维护两套清晰的网络执行契约：**默认沙箱模式**（�
 | HTTP 方法与请求头 | 仅 `GET` / `POST`；非公共请求头需声明 `account` 且拦截保留头 | 支持 `GET` / `POST` / `PUT` / `DELETE` / `PATCH` / `HEAD` 与自定义协议头 | 同左，并放开完整响应头与 `setCookies` 读取 |
 | 重定向与 Cookie | 自动跟随 HTTPS 重定向；强制 `cookieMode: 'isolated'` 独立加密罐 | 支持 `followRedirects: false` 接管 3xx，支持 `cookieMode: 'isolated' \| 'manual'` | 额外支持 `cookieMode: 'shared'` 在同会话内共享 Cookie |
 | 二进制与响应上限 | UTF-8 / 指定字符集文本；标准响应大小上限 | 支持 `bodyEncoding: 'base64'`、`responseEncoding: 'base64'` 及 `maxBytes`（最高 32 MB） | 同左，最高 32 MB 流式上限 |
-| 适用场景 | 公开发布、订阅分发、商店审核构建 | 个人 NAS、局域网服务、自建 REST / 二进制协议插件 | 本地开发联调、多插件共享内网网关会话 |
+| 适用场景 | 公开发布、订阅分发、常规公开网站连接器 | 个人 NAS、局域网服务、自建 REST / 二进制协议插件 | 本地开发联调、多插件共享内网网关会话 |
 
-无论处于哪种模式，JS 引擎仍无本地文件系统（`fs`）访问权限，也不会自动破解验证码或绕过站点付费/鉴权。
+无论处于哪种模式，JS 运行时都不暴露本地文件系统（`fs`）接口；站点需要人机验证时，统一通过带 `verifyUrl` 的错误交由应用内可见 WebView 处理。
 
 ### 封装插件自建请求客户端（Custom Request Client）
 
@@ -944,7 +944,7 @@ export const snippets = {
 
 ## 12. 通用多平台评分与口碑插件（`features: ["ratings"]`）
 
-Orbis 不内置任何商业评分站点，而是提供一套统一的评分与口碑插件契约（`features: ["ratings"]` + `lookupRating(input)`）。开发者可以用同一套接口对接任意获授权的外部评分平台（影视、番剧、书籍、漫画、音乐），用户在 App 中可以同时安装多个独立评分插件：打开作品详情时，宿主会并发调用各评分插件并自动聚合展示各来源的评分卡片、星级分布、榜单排名与短评讨论。
+Orbis 提供一套统一的评分与口碑插件契约（`features: ["ratings"]` + `lookupRating(input)`）。开发者可以用同一套接口对接任意评分与评论服务（影视、番剧、书籍、漫画、音乐），用户在 App 中可以同时安装多个独立评分插件：打开作品详情时，宿主会并发调用各评分插件并自动聚合展示各来源的评分卡片、星级分布、榜单排名与短评讨论。
 
 ### `lookupRating(input)` 契约与多刻度评分适配
 
@@ -1014,4 +1014,4 @@ export default function createPlugin(host) {
 }
 ```
 
-本仓库仅提供技术互操作规范和公版示例，不托管、镜像或推荐任何未经授权的第三方内容仓库。
+本仓库提供 Orbis 0.1 连接器协议规范、8 种官方模板、离线测试工具、Agent Skill 与公版参考示例。

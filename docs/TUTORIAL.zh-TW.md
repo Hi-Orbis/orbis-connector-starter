@@ -28,7 +28,7 @@ npm run create -- --template novel --id org.example.books \
   --name "我的書庫" --origin https://books.example.com --out plugins/my-books
 ```
 
-這裡選 `novel`，可直接配合第 7 節的離線測試。範例網域不提供介面，聯網前換成自己的 HTTPS 網域、作者和許可證。保留反向網域格式的 ID、`apiVersion: "0.1"` 和 `entry: "index.js"`。站點 API、封面、字幕和媒體 CDN 都需要宣告相應的 origin：`https://img.example.com` 或確有必要時用 `https://*.img.example.com`。萬用字元匹配子域，不涵蓋根網域或非預設連接埠。宿主預設強制有效公網 HTTPS 網域（嚴禁內網/私網/回環 IP、裸 IP、過期/錯配憑證及 HTTPS 降級重新導向）；**舊站明文 HTTP 相容**：僅當使用者在擴充設定中明確開啟「允許明文 HTTP 連線（舊站相容）」後，宿主才允許存取已授權公網網域的明文 HTTP（支援指定連接埠及無帳號憑證的公開 GET/POST 請求，仍絕不傳送帳號 Cookie 或 Token）。
+這裡選 `novel`，可直接配合第 7 節的離線測試。範例網域不提供介面，聯網前換成自己的 HTTPS 網域、作者和許可證。保留反向網域格式的 ID、`apiVersion: "0.1"` 和 `entry: "index.js"`。站點 API、封面、字幕和媒體 CDN 都需要宣告相應的 origin：`https://img.example.com` 或確有必要時用 `https://*.img.example.com`。萬用字元匹配子域，不涵蓋根網域或非預設連接埠。預設模式下，宿主僅放行有效公網 HTTPS 網域（不接受私網/回環位址、裸 IP、失效憑證及 HTTPS 降級重新導向）；**舊站明文 HTTP 相容**：使用者在擴充設定開啟「允許明文 HTTP 連線（舊站相容）」後，宿主允許存取已宣告公網網域的明文 HTTP（支援指定連接埠與無帳號憑證的公開 GET/POST 請求，不附帶帳號 Cookie 或 Token）。如需對接本機或區域網路服務，見[第 11 章](#unrestricted)。
 
 | 時間 | 做什麼 |
 | --- | --- |
@@ -80,14 +80,14 @@ TXT 使用 `format: 'txt'` 和對應檔案網址。`filename` 可省略；填寫
 
 **驗收。** `smoke` 預設抽查檔案開頭，`--skip-media` 只檢查回傳契約，不請求檔案。CLI 不繼承手機登入狀態。登入書庫還要在 App 中選中同一版本，確認能實際開啟。
 
-### 為什麼沙箱權限不僅為上架，更是保護使用者資產？
+### 預設隔離模式如何運作
 
-Orbis 在 iOS（JavaScriptCore）與 Android（QuickJS）上執行同一套最小權限模型。這些限制不是為了提高開發門檻，而是為了在安裝第三方連接器時直接守護你的帳號、家庭網路與個人資料：
+Orbis 在 iOS（JavaScriptCore）與 Android（QuickJS）上執行同一套預設隔離機制，讓常規公開站點連接器開箱即用，同時將網路與工作階段邊界明確到清單設定中：
 
-- **網域白名單（`network.origins`）防竊取其他站點憑證**：指令碼發起的每一次請求、圖片、字幕、播放串流與驗證跳轉都必須在白名單內，且經宿主核對網域與 DNS。惡意指令碼既無法將資料靜默外傳到未宣告的伺服器，也無法借你的網路環境套取其他網站的 Cookie 或登入狀態。
-- **阻斷私網與區域網路探測**：預設強制公網 HTTPS，並攔截 `localhost`、`*.local`、`*.lan`、回環位址、私有網段與裸 IP，防止第三方指令碼掃描你的家庭路由器管理頁、NAS、智慧家庭閘道器或公司內網服務。
-- **獨立加密 Vault 隔離**：每個外掛的帳號憑證與工作階段單獨存放在系統級加密儲存空間中，按宣告的 origin 隔離。A 外掛永遠無法讀取 B 外掛的權杖，防禦 Cookie（`cf_*` / `__cf*` / `_cfuvid`）也不會被持久化保存。
-- **禁止讀寫本機私密書庫檔案**：沙箱沒有 `fs`、環境變數或本機檔案路徑存取能力。你匯入的本機 EPUB/TXT 原件、閱讀筆記、標記註記、播放進度與相簿檔案，連接器完全不可見，也無法竄改或外傳。
+- **宣告式網域範圍（`network.origins`）**：請求、圖片、字幕、媒體串流與驗證跳轉均需匹配清單宣告的 origin 並通過網域解析校驗。
+- **預設公網 HTTPS 與按需寬鬆模式**：預設模式要求公網 HTTPS，不直接存取 `localhost`、`*.local`、`*.lan`、私網位址或裸 IP；如需對接本機服務、個人 NAS 或自訂 HTTP 協定堆疊，可按[第 11 章](#unrestricted)開啟單外掛信任模式或寬鬆網路模式。
+- **外掛級獨立憑證儲存（Vault）**：每個外掛的帳號憑證與工作階段按宣告的 origin 隔離儲存；人機驗證產生的暫時 Cookie（`cf_*` / `__cf*` / `_cfuvid`）僅存於當次記憶體工作階段，不持久化保存。
+- **純資料執行環境邊界**：指令碼運行在標準 ECMAScript 引擎中，不暴露 `fs` 或本機檔案路徑；連接器專注回傳結構化目錄與資源網址，閱讀與播放由 Orbis 原生介面完成。
 
 <a id="features"></a>
 
@@ -272,7 +272,7 @@ return {
 
 <a id="login"></a>
 
-## 5. 帳號登入與驗證橋接（不繞過授權）
+## 5. 帳號登入與網頁驗證
 
 ### WebView Cookie：讓使用者在官網完成登入
 
@@ -315,7 +315,7 @@ async profile() {
 },
 ```
 
-WebView 在已批准的 HTTPS 範圍內捕獲指定 Cookie；所有登入頁和探測頁應在清單中。需要桌面頁 UA 時可附 `webDesktopUserAgent`（配合 `webLoginDesktopUrl`）。多個 Cookie 預設都需出現，只有站點協定明確允許任選一個時才加 `requireAnyCookie: true`。Cookie 捕獲完成後仍要通過 `profile()` 檢查，不能把 WebView 關閉或看到 Cookie 等同於登入成功；`login()` 回傳的布爾狀態相容 `loggedIn`、`success` 或 `ok`，登出時可實作 `logout()`。若需顯示頭像、等級或到期時間等富資料卡，另宣告 `accountProfile` 並回傳唯讀 `SourceAccountProfile`。不要借連接器收集其他域、過閘道驗證所用的 Cookie 或使用者主帳號密碼。
+WebView 在已批准的 HTTPS 範圍內捕獲指定 Cookie；所有登入頁和探測頁應在清單中。需要桌面頁 UA 時可附 `webDesktopUserAgent`（配合 `webLoginDesktopUrl`）。多個 Cookie 預設都需出現，只有站點協定明確允許任選一個時才加 `requireAnyCookie: true`。Cookie 捕獲完成後仍要通過 `profile()` 檢查，不能把 WebView 關閉或看到 Cookie 等同於登入成功；`login()` 回傳的布爾狀態相容 `loggedIn`、`success` 或 `ok`，登出時可實作 `logout()`。若需顯示頭像、等級或到期時間等富資料卡，另宣告 `accountProfile` 並回傳唯讀 `SourceAccountProfile`。工作階段捕獲僅限目前宣告的業務網域，不保存防刷挑戰 Cookie。
 
 ### 原生 QR 碼登入：發起、等待、確認
 
@@ -351,7 +351,7 @@ function qrMethods(host) {
 }
 ```
 
-宿主展示二維碼並輪詢，無需在腳本裡開計時器。`expiresIn` 單位為秒，上限 900，非正值表示已過期。`scanned` 只表示已掃描 QR 碼；等待使用者確認，過期則重新發起。跨呼叫狀態可用 `context` 傳遞，不依賴全域變數。**多子域 Cookie 分發最佳實踐**：若上游的登入中心、主站 API 與直播/媒體介面分屬不同子域（如 `https://api.example.com` 與 `https://live.example.com`），可在 `qrLoginPoll` 確認結果中回傳 `cookiesByOrigin`，按已宣告的各個 origin 明確寫入對應工作階段 Cookie（字串或鍵值物件），避免主域憑證無法在子域生效；嚴禁在 `cookie`、`cookies`、`cookiesByOrigin` 中寫入 `cf_*`、`__cf*`、`_cfuvid` 等瀏覽器防禦 Cookie，也嚴禁在 `headers` 中寫入 `Host`、`Connection`、`Content-Length`、`Transfer-Encoding`、`Range`、`Accept-Encoding` 或 `Proxy-*` 等保留標頭。
+宿主展示二維碼並輪詢，無需在腳本裡開計時器。`expiresIn` 單位為秒，上限 900，非正值表示已過期。`scanned` 只表示已掃描 QR 碼；等待使用者確認，過期則重新發起。跨呼叫狀態可用 `context` 傳遞，不依賴全域變數。**多子域 Cookie 分發最佳實踐**：若上游的登入中心、主站 API 與直播/媒體介面分屬不同子域（如 `https://api.example.com` 與 `https://live.example.com`），可在 `qrLoginPoll` 確認結果中回傳 `cookiesByOrigin`，按已宣告的各個 origin 明確寫入對應工作階段 Cookie（字串或鍵值物件），避免主域憑證無法在子域生效。註：`cookie`、`cookies`、`cookiesByOrigin` 不接受 `cf_*`、`__cf*`、`_cfuvid` 等防刷挑戰 Cookie，`headers` 不接受 `Host`、`Connection`、`Content-Length`、`Transfer-Encoding`、`Range`、`Accept-Encoding` 或 `Proxy-*` 等由網路層託管的保留標頭。
 
 ### 表單、圖片驗證碼與受限驗證頁
 
@@ -367,7 +367,7 @@ async loginUi() {
 },
 ```
 
-伺服器端明確要求人工驗證或觸發防刷 / Cloudflare 安全挑戰時，拋出 `ACCESS_DENIED`（或 `CAPTCHA_REQUIRED`）並附上已宣告白名單內的同源 `verifyUrl`：宿主會彈出內建的**隔離 WebView 安全驗證抽屜**，交由**使用者本人手動完成驗證**。驗證通過後，本次記憶體工作階段內同域公開頁面請求可複用該隔離 WebView 工作階段續讀；防禦 Cookie 僅存於本次記憶體工作階段，不持久化落盤，絕不自動破解或繞過驗證。不採信任意跳轉參數；普通權限不足且無合法驗證頁時省略 `verifyUrl`，不要迴圈重試。
+伺服器端要求人工驗證或觸發防刷 / Cloudflare 安全挑戰時，拋出 `ACCESS_DENIED`（或 `CAPTCHA_REQUIRED`）並附上已宣告白名單內的同源 `verifyUrl`：宿主會彈出內建的**隔離 WebView 安全驗證抽屜**，交由使用者手動完成驗證。驗證通過後，本次記憶體工作階段內同域公開頁面請求可複用該隔離 WebView 工作階段續讀；防刷 Cookie 僅存於本次記憶體工作階段，不持久化落盤。普通權限不足且無驗證頁時省略 `verifyUrl`，避免迴圈重試。
 
 ```js
 throw host.error('CAPTCHA_REQUIRED', '請在官網完成驗證',
@@ -510,9 +510,9 @@ npm run pack -- plugins/my-books my-books.zip
 | `ACCESS_DENIED` | 核實帳號權限；遇防刷/Cloudflare 挑戰時可附白名單 `verifyUrl`，觸發隔離 WebView 抽屜由使用者手動驗證並在記憶體工作階段續讀；無合法驗證頁時省略 |
 | `CAPTCHA_REQUIRED` | 讓使用者在隔離 WebView 驗證抽屜完成來源挑戰，再由使用者重試 |
 | `RATE_LIMITED` | 遵守上游等待時間，秒換算成 `retryAfterMs`，不要併發重試 |
-| `NETWORK_ERROR` / `TIMEOUT` | 檢查網路、公網 HTTPS 憑證（禁止過期/錯配憑證與 HTTPS 降級重新導向）與上游可達性；舊站明文 HTTP 須使用者在擴充設定開啟相容開關 |
+| `NETWORK_ERROR` / `TIMEOUT` | 檢查網路、公網 HTTPS 憑證（不接受過期/錯配憑證與 HTTPS 降級重新導向）與上游可達性；舊站明文 HTTP 需在擴充設定開啟相容開關 |
 | `SOURCE_ERROR` / `UNSUPPORTED_MEDIA` | 上游介面異常或串流格式不受支援，核對回應內容與 8 種影片 / 12 種音訊 MIME 契約 |
-| `PAYMENT_REQUIRED` / `VIP_REQUIRED` | 來源內容需要付費或會員權限，如實提示使用者，不繞過授權 |
+| `PAYMENT_REQUIRED` / `VIP_REQUIRED` | 來源內容需要付費或會員權限，直接回傳對應錯誤提示 |
 | `UNSUPPORTED_METHOD` | 核對功能名、匯出的方法和宿主版本 |
 
 在實際手機上檢查匯入、網域授權、搜到內容、開啟正文或開始播放。URL 在測試資料裡能解析，不等於真機可存取上游、解碼音訊、完成登入或安裝。
@@ -590,7 +590,7 @@ export default Coast;
 
 ## 10. 標準 CMS VOD 介面（XML/JSON）與純資料媒體清單
 
-除了原生 `.zip` 外掛與單一檔案 `.js` 擴充，Orbis 宿主已原生支援直接匯入獲授權的**標準 CMS VOD 介面**（`type: 0` XML / `type: 1` JSON，通常位於 `/provide/vod/`，支援 `ac=list`、`ac=detail`、`t`、`pg`、`wd`、`ids`）以及**純資料單倉/多倉媒體清單**（頂層含 `sites` / `lives` / `urls` / `storeHouse` 欄位的 JSON）。宿主不預設任何清單或來源網址，所有外部網址均須由使用者自行匯入並逐項確認網域權限。
+除了原生 `.zip` 外掛與單一檔案 `.js` 擴充，Orbis 宿主已原生支援直接匯入**標準 CMS VOD 介面**（`type: 0` XML / `type: 1` JSON，通常位於 `/provide/vod/`，支援 `ac=list`、`ac=detail`、`t`、`pg`、`wd`、`ids`）以及**純資料單倉/多倉媒體清單**（頂層含 `sites` / `lives` / `urls` / `storeHouse` 欄位的 JSON）。匯入外部網址時由使用者逐項確認網域權限。
 
 下方展示純資料單倉與多倉清單的最小結構（範例網域無線上服務）：
 
@@ -739,19 +739,19 @@ export default function createPlugin(host) {
 }
 ```
 
-### 安全邊界：僅支援純資料標準介面與受控 JS 沙箱
+### 支援範圍：純資料介面與跨端 JS 執行環境
 
-出於 Android 與 iOS 跨端一致性及使用者資產安全考量，Orbis 明確劃定以下執行邊界：
+為保持 Android 與 iOS 行為一致，Orbis 的媒體清單支援範圍如下：
 
-- **僅執行純資料介面與受控 JS 外掛**：標準 CMS VOD（`type: 0` XML / `type: 1` JSON）、純資料清單與 Orbis JS 外掛都在統一的網域白名單與記憶體限制下運行，雙端行為一致。
-- **不執行外部 `jar` / `spider` 原生位元組碼**：宿主會忽略或拒絕需要動態載入外部 JVM/DEX 位元組碼的條目。外部原生位元組碼無法在 iOS 上執行，也會繞過沙箱網路與檔案隔離，危及使用者裝置安全。
-- **不內建商業影音站解析介面**：Orbis 不包含任何針對商業影音平台的內建解析器或去鑑權邏輯，也不推薦或預設第三方片源網址。
+- **純資料介面與 JS 外掛統一執行**：標準 CMS VOD（`type: 0` XML / `type: 1` JSON）、純資料清單與 Orbis JS 外掛共用同一套網路權限與記憶體模型，雙端行為一致。
+- **不支援外部 `jar` / `spider` 原生位元組碼**：外部 JVM/DEX 位元組碼無法在 iOS 上跨端執行，宿主會略過此類條目；需要自訂解析邏輯時，可用標準 Orbis JS 外掛實作。
+- **外掛化擴充**：所有解析邏輯均以標準外掛或純資料介面按需接入，保持核心播放器精簡與雙端一致。
 
 <a id="unrestricted"></a>
 
 ## 11. 非沙箱寬鬆模式與自建請求規範指南
 
-Orbis 同時維護兩套清楚的網路執行契約：**預設沙箱模式**（所有未信任擴充套件預設生效，保護使用者跨站憑證與區域網路安全）與**非沙箱 / 寬鬆網路模式**（僅在使用者主動授權單外掛信任或在「來源管理」全域關閉網路沙箱後生效）。這套機制讓公開發行的擴充維持嚴格合規，同時允許自架服務與自研連接器完整實作自訂 HTTP 協定堆疊並進行本機聯調。
+Orbis 提供兩套網路執行模式：**預設隔離模式**（新安裝擴充預設生效，按 `manifest.permissions.network.origins` 限定公網 HTTPS 存取）與**寬鬆網路模式**（在擴充詳情開啟單外掛信任，或在「來源管理」開啟全域寬鬆模式後生效）。公開發行的常規網站連接器建議優先適配預設模式；對接自架服務、區域網路裝置或自訂 HTTP 協定堆疊時，可按需開啟寬鬆模式並使用完整 HTTP 能力。
 
 ### 三種執行模式比較：預設沙箱、單外掛信任與全域關閉網路沙箱
 
@@ -762,9 +762,9 @@ Orbis 同時維護兩套清楚的網路執行契約：**預設沙箱模式**（�
 | HTTP 方法與請求頭 | 僅 `GET` / `POST`；非公共請求頭需宣告 `account` 且攔截保留頭 | 支援 `GET` / `POST` / `PUT` / `DELETE` / `PATCH` / `HEAD` 與自訂協定頭 | 同左，並開放完整回應頭與 `setCookies` 讀取 |
 | 重新導向與 Cookie | 自動跟隨 HTTPS 重新導向；強制 `cookieMode: 'isolated'` 獨立加密罐 | 支援 `followRedirects: false` 接管 3xx，支援 `cookieMode: 'isolated' \| 'manual'` | 額外支援 `cookieMode: 'shared'` 在同工作階段內共用 Cookie |
 | 二進位與回應上限 | UTF-8 / 指定字元集文字；標準回應大小上限 | 支援 `bodyEncoding: 'base64'`、`responseEncoding: 'base64'` 及 `maxBytes`（最高 32 MB） | 同左，最高 32 MB 串流上限 |
-| 適用場景 | 公開發行、訂閱散布、商店審核建置 | 個人 NAS、區網服務、自建 REST / 二進位協定外掛 | 本機開發聯調、多外掛共用內網閘道工作階段 |
+| 適用場景 | 公開發行、訂閱散布、常規公開網站連接器 | 個人 NAS、區網服務、自建 REST / 二進位協定外掛 | 本機開發聯調、多外掛共用內網閘道工作階段 |
 
-無論處於哪種模式，JS 引擎仍無本機檔案系統（`fs`）存取權限，也不會自動破解驗證碼或繞過站點付費/鑑權。
+無論處於哪種模式，JS 執行環境都不暴露本機檔案系統（`fs`）介面；站點需要人機驗證時，統一透過帶 `verifyUrl` 的錯誤交由應用內可見 WebView 處理。
 
 ### 封裝外掛自建請求用戶端（Custom Request Client）
 
@@ -942,7 +942,7 @@ export const snippets = {
 
 ## 12. 通用多平台評分與口碑外掛（`features: ["ratings"]`）
 
-Orbis 不內建任何商業評分站點，而是提供一套統一的評分與口碑外掛契約（`features: ["ratings"]` + `lookupRating(input)`）。開發者可以用同一套介面對接任意獲授權的外部評分平台（影視、番劇、書籍、漫畫、音樂），使用者在 App 中可以同時安裝多個獨立評分外掛：開啟作品詳細資料時，宿主會並行呼叫各評分外掛並自動彙整顯示各來源的評分卡片、星級分布、榜單排名與短評討論。
+Orbis 提供一套統一的評分與口碑外掛契約（`features: ["ratings"]` + `lookupRating(input)`）。開發者可以用同一套介面對接任意評分與評論服務（影視、番劇、書籍、漫畫、音樂），使用者在 App 中可以同時安裝多個獨立評分外掛：開啟作品詳細資料時，宿主會並行呼叫各評分外掛並自動彙整顯示各來源的評分卡片、星級分布、榜單排名與短評討論。
 
 ### `lookupRating(input)` 契約與多刻度評分適配
 
@@ -1012,4 +1012,4 @@ export default function createPlugin(host) {
 }
 ```
 
-本儲存庫僅提供技術互操作規範和公版範例，不託管、鏡像站或推薦任何未經授權的第三方內容儲存庫。
+本儲存庫提供 Orbis 0.1 連接器協定規範、8 種官方範本、離線測試工具、Agent Skill 與公版參考範例。

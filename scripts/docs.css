@@ -62,7 +62,16 @@ code {font: .9em/1.7 ui-monospace,Consolas,monospace;padding:.15em .3em;border-r
 .bar button {padding:1px 9px}
 pre {margin:0;padding:18px;overflow:auto;tab-size:2}
 pre code {font-size:14px;padding:0;user-select:text;-webkit-user-select:text}
-#prompt {display:block;white-space:pre-wrap}
+#prompt,#skill-md {display:block;white-space:pre-wrap}
+.skill-card {border:1px solid var(--line);background:var(--soft);padding:20px;margin:18px 0 22px}
+.skill-card p {margin:0 0 14px}
+.skill-card .skill-note {font-size:14px;color:var(--muted);margin:14px 0 8px}
+.skill-card .snippet {margin:0;background:var(--paper)}
+.skill-actions {display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.skill-btn {display:inline-flex;align-items:center;justify-content:center;padding:7px 14px;border:1px solid var(--line);border-radius:30px;background:var(--paper);color:var(--ink);font-size:14px;font-weight:550;line-height:1.4;text-decoration:none !important}
+.skill-btn:hover {border-color:var(--accent);text-decoration:none !important}
+.skill-btn.primary {background:var(--ink);color:var(--paper);border-color:transparent;font-weight:600}
+.skill-btn.primary:hover {opacity:.9}
 [role=status] {position:fixed;bottom:32px;left:50%;transform:translateX(-50%);padding:9px 18px;border-radius:9px;background:var(--ink);color:var(--paper);z-index:5;width:max-content;max-width:92vw;text-align:center}
 @media(max-width:1080px) {
   .brand span {display:none}

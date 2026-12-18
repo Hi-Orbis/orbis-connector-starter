@@ -12,7 +12,7 @@
 </p>
 <!-- /github-only -->
 
-[Developer Notebook](https://hi-orbis.github.io/orbis-connector-starter/?lang=en) · [Orbis](https://orbis.4-ox.com/?lang=en) · [AI context](https://hi-orbis.github.io/orbis-connector-starter/llms-full-en.txt) · [Public domain examples](https://hi-orbis.github.io/orbis-connector-starter/index.json) · [Security](../SECURITY.md)
+[Developer Notebook](https://hi-orbis.github.io/orbis-connector-starter/?lang=en) · [Agent Skill](https://hi-orbis.github.io/orbis-connector-starter/?lang=en#skill) · [Orbis](https://orbis.4-ox.com/?lang=en) · [AI context](https://hi-orbis.github.io/orbis-connector-starter/llms-full-en.txt) · [Public domain examples](https://hi-orbis.github.io/orbis-connector-starter/index.json) · [Security](../SECURITY.md)
 
 Connect Orbis to a library, media catalog, ratings service or self-hosted service you have permission to use. This standalone SDK includes eight templates (including `custom-protocol` and `rating-provider`), an offline test host covering all six `host.*` capability groups, and tools for publishing your own subscription catalog. Connectors supply data. Orbis handles reading, playback and progress.
 
@@ -26,7 +26,7 @@ Use this public domain demo catalog, or substitute your own deployment URL:
 https://hi-orbis.github.io/orbis-connector-starter/index.json
 ```
 
-Subscribing adds the catalog only. Check the domains for each connector when you install it. Already have a local `.zip`? Choose Me → Source Management → Install Plugin, select the file and confirm its permissions. Catalog subscriptions are free. Each source still sets its own account and access requirements. Orbis also natively imports authorized standard CMS VOD endpoints (`type: 0` XML / `type: 1` JSON, `/provide/vod/`) and pure-data single/multi-repo media manifests (`sites` / `lives` / `urls` / `storeHouse`). For cross-platform consistency and user asset safety, the host runs only pure-data endpoints and sandboxed JS plugins—never external `jar`/`spider` native bytecode. Strict origin allowlists (`network.origins`), isolated encrypted Vault storage and zero local-file access exist not just for store review, but to stop scripts from stealing cookies or credentials from other sites, scanning home routers or NAS devices, or reading your private local library.
+Subscribing adds the catalog only; you confirm each connector's domains when installing it. Already have a local `.zip`? Choose Me → Source Management → Install Plugin, select the file and confirm its permissions. Catalog subscriptions are free, and each source sets its own account and access requirements. Orbis also natively imports standard CMS VOD endpoints (`type: 0` XML / `type: 1` JSON, `/provide/vod/`) and pure-data single/multi-repo media manifests (`sites` / `lives` / `urls` / `storeHouse`), running a consistent JS runtime across Android and iOS (scoping network requests to `network.origins` with isolated per-plugin encrypted sessions and no local filesystem access by default, with an opt-in relaxed network mode for self-hosted services and custom HTTP protocols).
 
 ## Three connectors included in this kit
 
@@ -97,6 +97,17 @@ The generator limits network permissions to the target site and checks the manif
 
 The in-app assistant produces only declarative JSON selection rules that you can preview against samples. Generate executable JavaScript on the desktop, then review, test and package it there.
 
+## Develop faster with the Agent Skill
+
+This repository ships a ready-to-use Agent Skill [`orbis-plugin-dev`](../skills/orbis-plugin-dev/SKILL.md) and compact API reference [`api-cheatsheet.md`](../skills/orbis-plugin-dev/references/api-cheatsheet.md) covering all 8 templates, `Plugin` / `Feature` / `host.*` APIs, advanced workflows (grouped filters, manga tile transforms, live danmaku & emotes, nested replies, multi-platform ratings, sign-in & verification), offline unit tests and local smoke testing.
+
+You can copy `SKILL.md` in one click from the [Agent Skill section of the Developer Notebook](https://hi-orbis.github.io/orbis-connector-starter/?lang=en#skill), or download [orbis-plugin-dev-skill.zip](https://hi-orbis.github.io/orbis-connector-starter/orbis-plugin-dev-skill.zip) and unzip it into your coding assistant's skills directory:
+
+```sh
+curl -fsSL https://hi-orbis.github.io/orbis-connector-starter/orbis-plugin-dev-skill.zip -o orbis-plugin-dev-skill.zip
+unzip -o orbis-plugin-dev-skill.zip -d ~/.claude/skills/   # also works for ~/.codex/skills/, .cursor/skills/, .agents/skills/
+```
+
 ## Publish your own catalog
 
 `npm run market:build` builds [index.json](../index.json) and the ZIPs in [dist/](../dist/) from `plugins/`. `npm run market:validate` checks the index, ZIP structure, manifests, sizes and SHA-256 values. Recent Orbis versions resolve relative download paths against the HTTPS catalog directory. Pass `--base-url` at build time for clients that require absolute URLs.
@@ -106,24 +117,3 @@ The in-app assistant produces only declarative JSON selection rules that you can
 - **Subscribe:** Use your deployed `https://…/index.json` and follow the installation steps above.
 
 [Deployment and custom domains](https://hi-orbis.github.io/orbis-connector-starter/?lang=en#publish) · [Contributing](../CONTRIBUTING.md) · [Security and copyright](../SECURITY.md)
-
-## App Store / Google Play review notes
-
-These steps use the official demo catalog. For self-hosting, substitute your public HTTPS URL. Test the steps on the build under review.
-
-```text
-Orbis is a reader and media player. It does not subscribe to repositories
-automatically. The optional demo catalog provides connectors only. It
-includes no books, recordings or credentials.
-
-1. Open Me → Source Management → Source Directory → Repositories (top right).
-2. Enter https://hi-orbis.github.io/orbis-connector-starter/index.json and tap Subscribe.
-3. Install “Project Gutenberg 公版经典” and review its HTTPS permissions.
-   Search for Pride and Prejudice, open the Jane Austen result and read a chapter.
-4. Install “Internet Archive 公版音频” and review its HTTPS permissions.
-   Search for Pride and Prejudice, open a LibriVox result and play a chapter.
-
-Steps 1–4 require no sign-in or purchase. The catalogs identify these editions
-or recordings as public domain. The optional OpenSubsonic / Navidrome connector
-requires a user-selected music server account. It is not needed for review.
-```

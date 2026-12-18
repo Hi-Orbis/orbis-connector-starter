@@ -61,7 +61,11 @@ async function copy(node) {
   const toast = $('[role=status]');
   try {
     await navigator.clipboard.writeText(node.textContent);
-    toast.textContent = node.id === 'prompt' ? toast.dataset.ready : toast.dataset.copied;
+    toast.textContent = node.id === 'prompt'
+      ? toast.dataset.ready
+      : node.id === 'skill-md'
+        ? (toast.dataset.skillCopied || toast.dataset.copied)
+        : toast.dataset.copied;
   } catch {
     if (!node.isConnected) return;
     node.closest('.snippet').scrollIntoView();
@@ -136,6 +140,11 @@ function mount(lang) {
   $('#copy').onclick = () => copy($('#prompt'));
   for (const button of document.querySelectorAll('[data-copy]'))
     button.onclick = () => copy(button.closest('.snippet').querySelector('code'));
+  for (const button of document.querySelectorAll('[data-copy-id]'))
+    button.onclick = () => {
+      const target = document.getElementById(button.dataset.copyId);
+      if (target) copy(target);
+    };
   highlight();
 }
 

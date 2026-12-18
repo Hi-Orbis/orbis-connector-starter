@@ -12,7 +12,7 @@
 </p>
 <!-- /github-only -->
 
-[개발자 노트](https://hi-orbis.github.io/orbis-connector-starter/?lang=ko) · [Orbis 공식 사이트](https://orbis.4-ox.com/?lang=ko) · [AI 참고 자료](https://hi-orbis.github.io/orbis-connector-starter/llms-full-ko.txt) · [퍼블릭 도메인 예제](https://hi-orbis.github.io/orbis-connector-starter/index.json) · [보안](../SECURITY.md)
+[개발자 노트](https://hi-orbis.github.io/orbis-connector-starter/?lang=ko) · [Agent Skill](https://hi-orbis.github.io/orbis-connector-starter/?lang=ko#skill) · [Orbis 공식 사이트](https://orbis.4-ox.com/?lang=ko) · [AI 참고 자료](https://hi-orbis.github.io/orbis-connector-starter/llms-full-ko.txt) · [퍼블릭 도메인 예제](https://hi-orbis.github.io/orbis-connector-starter/index.json) · [보안](../SECURITY.md)
 
 이용 권한이 있는 전자 도서관, 미디어 카탈로그, 평점 플랫폼 또는 직접 운영하는 서버를 Orbis에 연결하세요. 이 독립형 SDK에는 템플릿 8종(`custom-protocol` 및 `rating-provider` 포함), 6개 `host.*` 기본 API 그룹을 갖춘 오프라인 테스트 호스트, 구독 목록 배포 도구가 들어 있습니다. 커넥터는 데이터를 제공하고 Orbis는 읽기, 재생, 진행 상황을 관리합니다.
 
@@ -26,7 +26,7 @@
 https://hi-orbis.github.io/orbis-connector-starter/index.json
 ```
 
-구독하면 목록만 추가됩니다. 도메인은 설치할 때 각각 확인합니다. 로컬 `.zip`이 있으면 ‘내 정보 → 소스 관리 → 플러그인 설치’에서 파일을 선택하고 권한을 확인하세요. 목록 구독은 무료이며 각 소스의 계정 및 이용 조건은 그대로 적용됩니다. 또한 Orbis는 허가된 표준 CMS VOD API(`type: 0` XML / `type: 1` JSON, `/provide/vod/`)와 순수 데이터 단일·다중 저장소 미디어 매니페스트(`sites` / `lives` / `urls` / `storeHouse`)의 직접 가져오기를 기본 지원합니다. 크로스 플랫폼 일관성과 사용자 자산 보호를 위해 호스트는 순수 데이터 API와 격리된 JS 샌드박스만 실행하며 외부 `jar`/`spider` 네이티브 바이트코드는 실행하지 않습니다. 엄격한 출처 허용 목록(`network.origins`), 플러그인별 암호화 Vault 격리, 로컬 파일 접근 차단은 스토어 심사뿐 아니라 타 사이트 쿠키·자격 증명 탈취, 가정용 라우터·NAS 탐색, 개인 로컬 서재 열람을 막기 위한 안전장치입니다.
+구독하면 목록만 추가되며 설치할 때 커넥터의 도메인을 각각 확인합니다. 로컬 `.zip`이 있으면 ‘내 정보 → 소스 관리 → 플러그인 설치’에서 파일을 선택하고 권한을 확인하세요. 목록 구독은 무료이며 각 소스의 계정 및 이용 조건은 그대로 적용됩니다. 또한 Orbis는 표준 CMS VOD API(`type: 0` XML / `type: 1` JSON, `/provide/vod/`)와 순수 데이터 단일·다중 저장소 미디어 매니페스트(`sites` / `lives` / `urls` / `storeHouse`)의 직접 가져오기를 지원하며, Android와 iOS에서 동일한 JS 런타임을 실행합니다(기본 모드에서는 `network.origins`로 통신 범위를 관리하고 플러그인별 암호화 세션을 분리하며 로컬 파일 시스템에 접근하지 않습니다. 커스텀 프로토콜이나 LAN 서비스에는 필요 시 완화 네트워크 모드를 켤 수 있습니다).
 
 ## SDK에 포함된 커넥터 3종
 
@@ -97,6 +97,17 @@ npm run ai:create -- --id org.example.books --name "내 서재" --type novel \
 
 앱 내 도우미는 예제로 미리 볼 수 있는 선언적 JSON 선택 규칙만 생성합니다. 실행 가능한 JavaScript는 데스크톱에서 생성하고 검토, 테스트, 패키징하세요.
 
+## Agent Skill로 빠르게 개발하기
+
+이 저장소에는 표준 Agent Skill [`orbis-plugin-dev`](../skills/orbis-plugin-dev/SKILL.md)와 간결한 API 요약표 [`api-cheatsheet.md`](../skills/orbis-plugin-dev/references/api-cheatsheet.md)가 포함되어 있습니다. 8종 템플릿 생성, 전체 `Plugin` / `Feature` / `host.*` API, 고급 기능(대규모 필터, 만화 타일 복원, 라이브 탄막·이모티콘, 중첩 답글, 멀티 플랫폼 평점, 로그인·검증 흐름), 오프라인 단위 테스트와 스모크 테스트 절차를 다룹니다.
+
+[개발자 노트의 Agent Skill 섹션](https://hi-orbis.github.io/orbis-connector-starter/?lang=ko#skill)에서 `SKILL.md`를 한 번에 복사하거나 [orbis-plugin-dev-skill.zip](https://hi-orbis.github.io/orbis-connector-starter/orbis-plugin-dev-skill.zip)을 내려받아 코딩 도우미의 skills 폴더에 압축을 푸세요.
+
+```sh
+curl -fsSL https://hi-orbis.github.io/orbis-connector-starter/orbis-plugin-dev-skill.zip -o orbis-plugin-dev-skill.zip
+unzip -o orbis-plugin-dev-skill.zip -d ~/.claude/skills/   # ~/.codex/skills/, .cursor/skills/, .agents/skills/ 지원
+```
+
 ## 구독 목록 게시하기
 
 `npm run market:build`는 `plugins/`에서 [index.json](../index.json)과 [dist/](../dist/)의 ZIP 파일을 생성합니다. `npm run market:validate`는 색인, ZIP 구조, 매니페스트, 크기, SHA-256을 검증합니다. 최신 Orbis는 상대 경로를 구독 목록이 있는 HTTPS 디렉터리 기준으로 해석합니다. 절대 주소만 지원하는 버전에는 빌드 시 `--base-url`을 지정합니다.
@@ -106,23 +117,3 @@ npm run ai:create -- --id org.example.books --name "내 서재" --type novel \
 - **구독:** 배포한 `https://…/index.json` 주소를 복사하고 위의 설치 절차를 따릅니다.
 
 [배포와 사용자 지정 도메인](https://hi-orbis.github.io/orbis-connector-starter/?lang=ko#publish) · [기여 방법](../CONTRIBUTING.md) · [보안과 저작권](../SECURITY.md)
-
-## App Store / Google Play 심사 안내
-
-공식 예제 목록을 기준으로 작성했습니다. 직접 호스팅한다면 실제 공개 HTTPS 주소로 바꾸고 심사 대상 빌드에서 확인하세요.
-
-```text
-Orbis는 리더 겸 미디어 플레이어입니다. 저장소를 자동 구독하지 않습니다.
-선택 사항인 테스트 목록은 커넥터만 제공하며 책, 녹음, 계정 정보를 포함하지 않습니다.
-
-1. 내 정보 → 소스 관리 → 소스 목록 → 오른쪽 위 ‘저장소’를 엽니다.
-2. https://hi-orbis.github.io/orbis-connector-starter/index.json 주소를 입력하고 구독합니다.
-3. ‘Project Gutenberg 公版经典’의 HTTPS 권한을 확인하고 설치합니다.
-   Pride and Prejudice를 검색하여 Jane Austen 작품을 열고 한 장을 읽습니다.
-4. ‘Internet Archive 公版音频’의 HTTPS 권한을 확인하고 설치합니다.
-   Pride and Prejudice를 검색하여 LibriVox 녹음 한 장을 재생합니다.
-
-1~4단계에는 로그인이나 구매가 필요 없습니다. 각 카탈로그에서 퍼블릭 도메인으로 표시한
-판본 또는 녹음입니다. OpenSubsonic / Navidrome은 선택 사항으로 사용자가 지정한 음악
-서버의 계정이 필요하지만 심사에는 사용하지 않습니다.
-```

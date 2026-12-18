@@ -5,9 +5,14 @@ export const locales = {
     menu:'目录', find:'搜索章节', search:'搜索章节或关键词', empty:'没有匹配的章节', theme:'切换明暗主题',
     action:'复制 AI 开发提示词', copy:'复制', copied:'已复制', ready:'已复制！可直接粘贴给 AI', manual:'已选中，请手动复制',
     overview:'概览 · README', groups:['入门','开发教程','参考资料'], ai:'AI 辅助开发', types:'类型契约',
+    skill:'Agent Skill · 辅助开发插件',
+    skillIntro:'开箱即用的标准 Agent Skill（orbis-plugin-dev），适用于 Claude Code、Codex、Cursor 及支持 .agents/skills 的 AI 编程助手。内置 8 种模板初始化、全量 host.* API 速查、进阶能力与本地冒烟调试工作流。',
+    skillCopy:'一键复制 SKILL.md', skillCopied:'SKILL.md 已复制！',
+    skillZip:'下载 orbis-plugin-dev-skill.zip', skillMdDownload:'下载 SKILL.md', skillCheatsheet:'查看 API 速查表',
+    skillInstallLabel:'一行安装（解压到 ~/.claude/skills/、~/.codex/skills/、.cursor/skills/ 或 .agents/skills/ 即可生效）：',
     instructions:'复制提示词，填入来源信息并附上脱敏样本。', prompt:'系统与任务提示词',
     index:'文档索引', full:'完整上下文与八种模板', catalog:'订阅索引', chapters:'章节', links:'入口',
-    summary:'用公开 HTTPS 来源和 Orbis 0.1 沙箱开发书籍、漫画、视频与音频连接器。',
+    summary:'用公开 HTTPS 来源和 Orbis 0.1 运行时开发书籍、漫画、视频、音频与评分连接器。',
     ebook:'整本 EPUB/TXT', library:'我的书库', examples:'以下为离线参考模板，示例域名没有线上服务。仅采用与你的媒体类型匹配的一组。'
   },
   'zh-TW': {
@@ -15,9 +20,14 @@ export const locales = {
     menu:'目錄', find:'搜尋章節', search:'搜尋章節或關鍵字', empty:'找不到符合的章節', theme:'切換深色或淺色模式',
     action:'複製 AI 開發提示詞', copy:'複製', copied:'已複製', ready:'已複製，可直接貼給 AI', manual:'已選取，請手動複製',
     overview:'概覽 · README', groups:['入門','開發教學','參考資料'], ai:'AI 輔助開發', types:'型別契約',
+    skill:'Agent Skill · 輔助開發外掛',
+    skillIntro:'開箱即用的標準 Agent Skill（orbis-plugin-dev），適用於 Claude Code、Codex、Cursor 及支援 .agents/skills 的 AI 程式設計助手。內建 8 種範本初始化、完整 host.* API 速查、進階能力與本機冒煙除錯流程。',
+    skillCopy:'一鍵複製 SKILL.md', skillCopied:'SKILL.md 已複製！',
+    skillZip:'下載 orbis-plugin-dev-skill.zip', skillMdDownload:'下載 SKILL.md', skillCheatsheet:'檢視 API 速查表',
+    skillInstallLabel:'一行安裝（解壓至 ~/.claude/skills/、~/.codex/skills/、.cursor/skills/ 或 .agents/skills/ 即可生效）：',
     instructions:'複製提示詞，填入來源資訊並附上去識別化的樣本。', prompt:'系統與任務提示詞',
     index:'文件索引', full:'完整參考資料與八種範本', catalog:'訂閱索引', chapters:'章節', links:'快速連結',
-    summary:'使用公開的 HTTPS 來源與 Orbis 0.1 沙箱開發書籍、漫畫、影片和音訊連接器。',
+    summary:'使用公開的 HTTPS 來源與 Orbis 0.1 執行環境開發書籍、漫畫、影片、音訊與評分連接器。',
     ebook:'整本 EPUB/TXT', library:'我的書庫', examples:'以下為離線參考範本，範例網域沒有線上服務。請選用符合媒體類型的一組。'
   },
   en: {
@@ -25,9 +35,14 @@ export const locales = {
     menu:'Index', find:'Search', search:'Search chapters or keywords', empty:'No matching chapters', theme:'Switch color theme',
     action:'Copy AI prompt', copy:'Copy', copied:'Copied', ready:'Prompt copied. Paste it into your AI chat.', manual:'Text selected. Copy it manually.',
     overview:'Overview · README', groups:['Getting started','Tutorial','Reference'], ai:'Develop with AI', types:'Type definitions',
+    skill:'Agent Skill · Plugin Dev',
+    skillIntro:'Ready-to-use Agent Skill (orbis-plugin-dev) for Claude Code, Codex, Cursor, and any tool supporting .agents/skills. Covers all 8 templates, host.* APIs, advanced capabilities, offline unit tests, and local smoke testing.',
+    skillCopy:'Copy SKILL.md', skillCopied:'SKILL.md copied.',
+    skillZip:'Download orbis-plugin-dev-skill.zip', skillMdDownload:'Download SKILL.md', skillCheatsheet:'View API cheatsheet',
+    skillInstallLabel:'One-line install (unzip into ~/.claude/skills/, ~/.codex/skills/, .cursor/skills/, or .agents/skills/):',
     instructions:'Copy the prompt, enter the source details and attach sanitized samples.', prompt:'System and task prompt',
     index:'Documentation index', full:'Full context and eight templates', catalog:'Subscription index', chapters:'Chapters', links:'Quick links',
-    summary:'Build book, comic, video and audio connectors for public HTTPS origins in the Orbis 0.1 sandbox.',
+    summary:'Build book, comic, video, audio and rating connectors for the Orbis 0.1 runtime.',
     ebook:'Whole-book EPUB/TXT', library:'My library', examples:'These offline templates use example domains with no live service. Use only the pair that matches your media type.'
   },
   ja: {
@@ -35,9 +50,14 @@ export const locales = {
     menu:'目次', find:'章を検索', search:'章やキーワードを検索', empty:'該当する章はありません', theme:'表示テーマを切り替える',
     action:'AI プロンプトをコピー', copy:'コピー', copied:'コピーしました', ready:'コピーしました。AI に貼り付けてください', manual:'選択したテキストを手動でコピーしてください',
     overview:'概要 · README', groups:['はじめに','チュートリアル','リファレンス'], ai:'AI を使った開発', types:'型定義',
+    skill:'Agent Skill · プラグイン開発',
+    skillIntro:'Claude Code、Codex、Cursor や .agents/skills 対応ツールですぐ使える標準 Agent Skill（orbis-plugin-dev）です。8 種類のテンプレート作成、全 host.* API、応用機能、オフラインテストとスモーク検証の手順を収録しています。',
+    skillCopy:'SKILL.md をコピー', skillCopied:'SKILL.md をコピーしました',
+    skillZip:'orbis-plugin-dev-skill.zip をダウンロード', skillMdDownload:'SKILL.md をダウンロード', skillCheatsheet:'API 早見表を見る',
+    skillInstallLabel:'ワンライナー導入（~/.claude/skills/、~/.codex/skills/、.cursor/skills/、または .agents/skills/ に展開）：',
     instructions:'プロンプトをコピーし、接続先の情報と機密情報を除いたサンプルを追加します。', prompt:'システムとタスクのプロンプト',
     index:'ドキュメント索引', full:'詳細資料と 8 種類のテンプレート', catalog:'購読インデックス', chapters:'章一覧', links:'クイックリンク',
-    summary:'Orbis 0.1 のサンドボックスで、公開 HTTPS サイトの書籍・漫画・映像・音声を扱うコネクターを開発します。',
+    summary:'Orbis 0.1 ランタイム向けに書籍・漫画・映像・音声・評価コネクターを開発します。',
     ebook:'1 冊分の EPUB/TXT', library:'私の書庫', examples:'以下はオフライン用の例です。サンプルドメインに実際のサービスはありません。対象のメディアに合う 1 組だけを使ってください。'
   },
   ko: {
@@ -45,9 +65,14 @@ export const locales = {
     menu:'목차', find:'검색', search:'장 또는 키워드 검색', empty:'일치하는 장이 없습니다', theme:'화면 테마 전환',
     action:'AI 프롬프트 복사', copy:'복사', copied:'복사했습니다', ready:'프롬프트를 복사했습니다. AI에 붙여넣으세요.', manual:'선택한 텍스트를 직접 복사하세요.',
     overview:'개요 · README', groups:['시작하기','개발 가이드','참고 자료'], ai:'AI로 개발하기', types:'타입 정의',
+    skill:'Agent Skill · 플러그인 개발',
+    skillIntro:'Claude Code, Codex, Cursor 및 .agents/skills 호환 도구에서 바로 쓰는 표준 Agent Skill(orbis-plugin-dev)입니다. 8종 템플릿 생성, 전체 host.* API, 고급 기능, 오프라인 단위 테스트와 스모크 검증 흐름을 담았습니다.',
+    skillCopy:'SKILL.md 복사', skillCopied:'SKILL.md를 복사했습니다.',
+    skillZip:'orbis-plugin-dev-skill.zip 다운로드', skillMdDownload:'SKILL.md 다운로드', skillCheatsheet:'API 요약표 보기',
+    skillInstallLabel:'한 줄 설치(~/.claude/skills/, ~/.codex/skills/, .cursor/skills/ 또는 .agents/skills/에 압축 해제):',
     instructions:'프롬프트를 복사하고 소스 정보를 입력한 뒤 민감 정보를 제거한 예제를 첨부하세요.', prompt:'시스템 및 작업 프롬프트',
     index:'문서 색인', full:'전체 참고 자료와 템플릿 8종', catalog:'구독 색인', chapters:'장 목록', links:'바로 가기',
-    summary:'Orbis 0.1 샌드박스에서 공개 HTTPS 소스를 이용하는 도서, 만화, 동영상, 오디오 커넥터를 만듭니다.',
+    summary:'Orbis 0.1 런타임용 도서, 만화, 동영상, 오디오 및 평점 커넥터를 개발합니다.',
     ebook:'한 권 단위 EPUB/TXT', library:'내 서재', examples:'아래는 오프라인 참고용 템플릿입니다. 예제 도메인에는 실제 서비스가 없습니다. 미디어 유형에 맞는 한 쌍만 사용하세요.'
   }
 };

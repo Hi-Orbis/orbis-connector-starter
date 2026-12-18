@@ -12,7 +12,7 @@
 </p>
 <!-- /github-only -->
 
-[開発者ノート](https://hi-orbis.github.io/orbis-connector-starter/?lang=ja) · [Orbis 公式サイト](https://orbis.4-ox.com/?lang=ja) · [AI 用資料](https://hi-orbis.github.io/orbis-connector-starter/llms-full-ja.txt) · [パブリックドメインのサンプル](https://hi-orbis.github.io/orbis-connector-starter/index.json) · [セキュリティ](../SECURITY.md)
+[開発者ノート](https://hi-orbis.github.io/orbis-connector-starter/?lang=ja) · [Agent Skill](https://hi-orbis.github.io/orbis-connector-starter/?lang=ja#skill) · [Orbis 公式サイト](https://orbis.4-ox.com/?lang=ja) · [AI 用資料](https://hi-orbis.github.io/orbis-connector-starter/llms-full-ja.txt) · [パブリックドメインのサンプル](https://hi-orbis.github.io/orbis-connector-starter/index.json) · [セキュリティ](../SECURITY.md)
 
 利用許可のある電子図書館、映像・音楽カタログ、評価プラットフォーム、自前のサーバーを Orbis に接続できます。この SDK には 8 種類のテンプレート（`custom-protocol` と `rating-provider` を含む）、6 グループの `host.*` 基盤 API を備えたオフラインテスト用ホスト、配信用カタログのビルドツールが含まれます。コネクターはデータを提供し、閲覧・再生や進捗の管理は Orbis が担います。
 
@@ -26,7 +26,7 @@
 https://hi-orbis.github.io/orbis-connector-starter/index.json
 ```
 
-購読するとカタログだけが追加されます。接続先はインストール時に個別に確認します。手元に `.zip` があれば「マイページ → ソース管理 → プラグインをインストール」でファイルを選び、権限を確認してください。カタログの購読は無料ですが、接続先のアカウント要件や利用条件は引き続き適用されます。また Orbis は、利用許可のある標準 CMS VOD API（`type: 0` XML / `type: 1` JSON、`/provide/vod/`）や純データの単一・複数リポジトリメディアマニフェスト（`sites` / `lives` / `urls` / `storeHouse`）の直接インポートにも対応しています。クロスプラットフォームの一貫性とユーザー資産保護のため、ホストは純データ API と制限付き JS サンドボックスのみを扱い、外部 `jar`/`spider` ネイティブバイトコードは実行しません。厳格なオリジン許可リスト（`network.origins`）、独立した暗号化 Vault 隔離、ローカルファイルへのアクセス禁止は、ストア審査のためだけでなく、他サイトの Cookie・認証情報の窃取や家庭内ルーター・NAS の探索、私的ローカル書庫の読み取りを防ぐための仕組みです。
+購読するとカタログだけが追加され、インストール時に接続先ドメインを個別に確認します。手元に `.zip` があれば「マイページ → ソース管理 → プラグインをインストール」でファイルを選び、権限を確認してください。カタログの購読は無料ですが、接続先のアカウント要件や利用条件は引き続き適用されます。また Orbis は、標準 CMS VOD API（`type: 0` XML / `type: 1` JSON、`/provide/vod/`）や純データの単一・複数リポジトリメディアマニフェスト（`sites` / `lives` / `urls` / `storeHouse`）の直接インポートに対応し、Android と iOS で共通の JS ランタイムを実行します（既定では `network.origins` による通信範囲管理、プラグイン単位の暗号化セッション隔離、ローカルファイル非アクセスで動作し、独自プロトコルや LAN サービス向けには緩和ネットワークモードを任意で有効化できます）。
 
 ## SDK に付属する 3 つのコネクター
 
@@ -97,6 +97,17 @@ npm run ai:create -- --id org.example.books --name "私の書庫" --type novel \
 
 アプリ内のアシスタントが生成するのは、サンプルでプレビューできる宣言的な JSON 選択ルールだけです。実行可能な JavaScript はデスクトップで生成し、レビュー、テスト、パッケージ化を行います。
 
+## Agent Skill で素早く開発する
+
+このリポジトリには標準 Agent Skill [`orbis-plugin-dev`](../skills/orbis-plugin-dev/SKILL.md) と早見表 [`api-cheatsheet.md`](../skills/orbis-plugin-dev/references/api-cheatsheet.md) を同梱しています。8 種類のテンプレート作成、全 `Plugin` / `Feature` / `host.*` API、応用機能（大規模フィルター、漫画タイル復元、ライブ弾幕・スタンプ、ネスト返信、マルチプラットフォーム評価、ログインと確認フロー）、オフラインテストとスモークテストの手順をまとめています。
+
+[開発者ノートの Agent Skill セクション](https://hi-orbis.github.io/orbis-connector-starter/?lang=ja#skill)から `SKILL.md` をワンクリックでコピーするか、[orbis-plugin-dev-skill.zip](https://hi-orbis.github.io/orbis-connector-starter/orbis-plugin-dev-skill.zip) をダウンロードしてお使いのツールの skills ディレクトリへ展開できます。
+
+```sh
+curl -fsSL https://hi-orbis.github.io/orbis-connector-starter/orbis-plugin-dev-skill.zip -o orbis-plugin-dev-skill.zip
+unzip -o orbis-plugin-dev-skill.zip -d ~/.claude/skills/   # ~/.codex/skills/、.cursor/skills/、.agents/skills/ にも対応
+```
+
 ## 自分のカタログを公開する
 
 `npm run market:build` で `plugins/` から [index.json](../index.json) と [dist/](../dist/) 内の ZIP を生成します。`npm run market:validate` はインデックス、ZIP 構造、マニフェスト、サイズ、SHA-256 を検証します。新しい Orbis は相対 URL をカタログと同じ HTTPS ディレクトリから解決します。絶対 URL が必要な旧版にも配布する場合はビルド時に `--base-url` を指定します。
@@ -106,23 +117,3 @@ npm run ai:create -- --id org.example.books --name "私の書庫" --type novel \
 - **購読：** 公開後の `https://…/index.json` をコピーし、冒頭の手順で購読します。
 
 [デプロイと独自ドメイン](https://hi-orbis.github.io/orbis-connector-starter/?lang=ja#publish) · [コントリビューション](../CONTRIBUTING.md) · [セキュリティと著作権](../SECURITY.md)
-
-## App Store / Google Play の審査用メモ
-
-公式のサンプルを使う手順です。自前で公開した場合は公開 HTTPS URL に差し替え、審査対象のビルドで確認してください。
-
-```text
-Orbis はリーダー兼メディアプレーヤーです。自動で購読するリポジトリはありません。
-任意のテスト用カタログはコネクターのみを提供し、書籍・録音・認証情報は含みません。
-
-1. マイページ → ソース管理 → ソース一覧 → 右上の「リポジトリ」を開きます。
-2. https://hi-orbis.github.io/orbis-connector-starter/index.json を入力し「購読」をタップします。
-3. 「Project Gutenberg 公版经典」の HTTPS 権限を確認してインストールします。
-   Pride and Prejudice を検索し、Jane Austen の作品を開いて 1 章読みます。
-4. 「Internet Archive 公版音频」の HTTPS 権限を確認してインストールします。
-   Pride and Prejudice を検索し、LibriVox の朗読を 1 章再生します。
-
-手順 1～4 にログインや購入は不要です。各版や録音にはカタログでパブリックドメインと
-表示されています。OpenSubsonic / Navidrome は任意で、選んだ音楽サーバーのアカウントが
-必要ですが、審査には使いません。
-```

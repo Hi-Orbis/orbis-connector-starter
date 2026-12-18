@@ -28,7 +28,7 @@ npm run create -- --template novel --id org.example.books \
   --name "My library" --origin https://books.example.com --out plugins/my-books
 ```
 
-The `novel` template works with the offline test in chapter 7. Before going online, replace the example domain (there is no live API), author and license. Keep a reverse-domain ID, `apiVersion: "0.1"` and `entry: "index.js"`. Declare origins for the API, covers, subtitles and media CDNs, such as `https://img.example.com`. Use `https://*.img.example.com` only if needed. It matches subdomains, not the apex or nonstandard ports. By default Orbis enforces valid public HTTPS domains (forbidding private/loopback/internal IPs, bare IP literals, expired/mismatched certificates and HTTPS downgrade redirects). **Legacy HTTP compatibility:** only when the user explicitly enables “Allow plaintext HTTP connections (legacy site compatibility)” in extension settings does the host permit plaintext HTTP to approved public domains (supporting custom ports and credential-free public GET/POST requests; account cookies and tokens are never sent over HTTP).
+The `novel` template works with the offline test in chapter 7. Before going online, replace the example domain (there is no live API), author and license. Keep a reverse-domain ID, `apiVersion: "0.1"` and `entry: "index.js"`. Declare origins for the API, covers, subtitles and media CDNs, such as `https://img.example.com`. Use `https://*.img.example.com` only if needed. It matches subdomains, not the apex or nonstandard ports. In default mode, Orbis allows valid public HTTPS origins (rejecting private/loopback/internal IPs, bare IP literals, invalid certificates and HTTPS downgrade redirects). **Legacy HTTP compatibility:** when the user enables “Allow plaintext HTTP connections (legacy site compatibility)” in extension settings, the host permits plaintext HTTP to declared public domains (supporting custom ports and credential-free public GET/POST requests without account cookies or tokens). For local or LAN services, see [chapter 11](#unrestricted).
 
 | Time | Task |
 | --- | --- |
@@ -80,14 +80,14 @@ For TXT use `format: 'txt'` and the text file URL. Optional `filename` is a bare
 
 **Verify.** By default `smoke` probes the start of the file. `--skip-media` checks only the contract. The CLI does not inherit mobile sessions. For private libraries, open the same edition in the app to verify access.
 
-### Why sandbox permissions protect user assets—not just store compliance
+### How the default isolated runtime works
 
-Orbis enforces the same least-privilege boundary across iOS (JavaScriptCore) and Android (QuickJS). These rules exist to protect your accounts, home network and private files whenever you install a third-party connector:
+Orbis runs the same default isolation model on iOS (JavaScriptCore) and Android (QuickJS), making standard public web connectors work predictably while declaring network and session scope in the manifest:
 
-- **Origin allowlists (`network.origins`) protect other sites' credentials**: every API request, image, subtitle, stream and verification redirect is checked against approved origins and DNS rules. A malicious script cannot silently exfiltrate data to unlisted hosts or harvest cookies and sessions from unrelated websites.
-- **No LAN or private-network probing**: public HTTPS is required by default, and `localhost`, `*.local`, `*.lan`, loopback addresses, private IP ranges and bare IP literals are blocked—preventing scripts from scanning your home router admin panel, NAS, smart-home bridge or corporate intranet.
-- **Isolated encrypted Vault per plugin**: each connector's credentials and cookies live in an OS-protected encrypted Vault scoped to its declared origins. Plugin A can never read Plugin B's tokens, and anti-bot defense cookies (`cf_*` / `__cf*` / `_cfuvid`) are never persisted.
-- **Zero access to private local library files**: the sandbox exposes no `fs`, environment variables or filesystem paths. Your local EPUB/TXT originals, reading notes, highlights, playback progress and photos remain completely invisible to connectors.
+- **Declarative origin scope (`network.origins`)**: API requests, images, subtitles, media streams and verification redirects match the origins declared in `manifest.json` and pass DNS resolution checks.
+- **Public HTTPS by default, relaxed mode on demand**: default mode requires public HTTPS and does not route to `localhost`, `*.local`, `*.lan`, private IPs or bare IP literals. To connect to local services, a personal NAS or a custom HTTP stack, enable per-plugin trust or relaxed mode as described in [chapter 11](#unrestricted).
+- **Per-plugin encrypted session storage (Vault)**: each plugin's credentials and cookies are isolated by declared origin; transient challenge cookies (`cf_*` / `__cf*` / `_cfuvid`) stay in-memory for the active session and are not persisted.
+- **Data-only runtime boundary**: connectors run in standard ECMAScript without `fs` or local file paths, focusing purely on structured catalogs and resource URLs while Orbis renders reading and playback natively.
 
 <a id="features"></a>
 
@@ -315,7 +315,7 @@ async profile() {
 },
 ```
 
-The WebView captures specified cookies within approved HTTPS origins. Declare every login and probe page. Specify `webDesktopUserAgent` alongside `webLoginDesktopUrl` if the desktop flow requires a custom user agent. All listed cookies are required unless the service explicitly accepts any one of them; only then set `requireAnyCookie: true`. Check `profile()` after capture. Closing the WebView or receiving a cookie alone does not prove sign-in; `login()` accepts boolean `loggedIn`, `success` or `ok`, and `logout()` handles remote sign-out. To show a rich profile card (avatar, tier, expiry), declare `accountProfile` and return a read-only `SourceAccountProfile`. Never collect unrelated cookies, gateway challenge cookies or a user's primary account password.
+The WebView captures specified cookies within approved HTTPS origins. Declare every login and probe page. Specify `webDesktopUserAgent` alongside `webLoginDesktopUrl` if the desktop flow requires a custom user agent. All listed cookies are required unless the service explicitly accepts any one of them; only then set `requireAnyCookie: true`. Check `profile()` after capture. Closing the WebView or receiving a cookie alone does not prove sign-in; `login()` accepts boolean `loggedIn`, `success` or `ok`, and `logout()` handles remote sign-out. To show a rich profile card (avatar, tier, expiry), declare `accountProfile` and return a read-only `SourceAccountProfile`. Session capture is scoped to the declared service origins and does not persist challenge cookies.
 
 ### Native QR sign-in: start, wait and confirm
 
@@ -351,7 +351,7 @@ function qrMethods(host) {
 }
 ```
 
-The host displays the QR code and polls. Do not start timers in JS. `expiresIn` is in seconds, capped at 900; nonpositive values mean expired. `scanned` means scanned, not approved. Wait for confirmation or start over on expiry. Pass state in `context` rather than globals. **Multi-subdomain cookie distribution best practice:** when sign-in, main API and live/media endpoints live on separate subdomains (such as `https://api.example.com` and `https://live.example.com`), return `cookiesByOrigin` on confirmation in `qrLoginPoll` to assign each declared origin its own session cookie string or key/value map. Never include browser defense cookies (`cf_*`, `__cf*`, `_cfuvid`) in `cookie`, `cookies` or `cookiesByOrigin`, and never include reserved headers (`Host`, `Connection`, `Content-Length`, `Transfer-Encoding`, `Range`, `Accept-Encoding`, `Proxy-*`) in `headers`.
+The host displays the QR code and polls. Do not start timers in JS. `expiresIn` is in seconds, capped at 900; nonpositive values mean expired. `scanned` means scanned, not approved. Wait for confirmation or start over on expiry. Pass state in `context` rather than globals. **Multi-subdomain cookie distribution best practice:** when sign-in, main API and live/media endpoints live on separate subdomains (such as `https://api.example.com` and `https://live.example.com`), return `cookiesByOrigin` on confirmation in `qrLoginPoll` to assign each declared origin its own session cookie string or key/value map. Note: `cookie`, `cookies` and `cookiesByOrigin` do not accept challenge cookies (`cf_*`, `__cf*`, `_cfuvid`), and `headers` does not accept transport-managed reserved headers (`Host`, `Connection`, `Content-Length`, `Transfer-Encoding`, `Range`, `Accept-Encoding`, `Proxy-*`).
 
 ### Forms, image challenges and restricted verification pages
 
@@ -367,7 +367,7 @@ async loginUi() {
 },
 ```
 
-When the server requires human verification or triggers an anti-bot / Cloudflare challenge, throw `ACCESS_DENIED` (or `CAPTCHA_REQUIRED`) with an approved same-origin `verifyUrl`: the host opens an **isolated WebView verification drawer** so the **user can complete the challenge manually**. Once verified, subsequent same-origin public page requests in that in-memory session can reuse that isolated WebView session to continue reading; defense cookies remain strictly in-memory for that session, are never persisted, and challenges are never bypassed automatically. Never trust arbitrary redirect parameters. Omit `verifyUrl` when access is simply denied without a legitimate verification page, and never retry in a loop.
+When the server requires human verification or triggers an anti-bot / Cloudflare challenge, throw `ACCESS_DENIED` (or `CAPTCHA_REQUIRED`) with an approved same-origin `verifyUrl`: the host opens an **isolated WebView verification drawer** so the user can complete the challenge manually. Once verified, subsequent same-origin public page requests in that in-memory session reuse that isolated WebView session to continue reading; challenge cookies stay in-memory for that session and are not persisted. Omit `verifyUrl` when access is simply denied without a verification page, and avoid retry loops.
 
 ```js
 throw host.error('CAPTCHA_REQUIRED', 'Complete verification on the official site',
@@ -510,9 +510,9 @@ Choose the right check:
 | `ACCESS_DENIED` | Check account permissions. For anti-bot/Cloudflare challenges, attach an approved `verifyUrl` to open the isolated WebView drawer for manual user verification and in-memory session continuation; omit without a legitimate page. |
 | `CAPTCHA_REQUIRED` | Let the user complete the challenge in the isolated WebView verification drawer and retry. |
 | `RATE_LIMITED` | Honor the wait, converting seconds to `retryAfterMs`. Avoid concurrent retries. |
-| `NETWORK_ERROR` / `TIMEOUT` | Check connectivity, public HTTPS certificates (expired/mismatched certs and HTTPS downgrade redirects are blocked) and reachability. Plaintext HTTP for legacy sites requires the user opt-in toggle in extension settings. |
+| `NETWORK_ERROR` / `TIMEOUT` | Check connectivity, public HTTPS certificates (invalid certs and HTTPS downgrade redirects are rejected) and reachability. Plaintext HTTP for legacy sites requires the user opt-in toggle in extension settings. |
 | `SOURCE_ERROR` / `UNSUPPORTED_MEDIA` | Upstream service error or unsupported stream format; check the response and the 8 video / 12 audio MIME types. |
-| `PAYMENT_REQUIRED` / `VIP_REQUIRED` | Paid or member-only content at the source; surface honestly without bypassing entitlement. |
+| `PAYMENT_REQUIRED` / `VIP_REQUIRED` | Paid or member-only content at the source; return the matching error directly. |
 | `UNSUPPORTED_METHOD` | Check feature names, exported methods and host version. |
 
 On a real phone, import, authorize domains, search and open the text or start playback. Fixture URLs cannot prove connectivity, audio decoding, login or installation.
@@ -590,7 +590,7 @@ The compatibility index is a top-level array. Fields match the header and `url` 
 
 ## 10. Standard CMS VOD APIs (XML/JSON) and pure-data media manifests
 
-Alongside native `.zip` plugins and single-file `.js` extensions, Orbis natively supports importing authorized **standard CMS VOD endpoints** (`type: 0` XML / `type: 1` JSON, typically under `/provide/vod/` with `ac=list`, `ac=detail`, `t`, `pg`, `wd`, `ids`) and **pure-data single-repo or multi-repo media manifests** (JSON documents containing `sites` / `lives` / `urls` / `storeHouse`). Orbis ships zero preset manifests or source URLs; users import their own authorized endpoints and approve each origin.
+Alongside native `.zip` plugins and single-file `.js` extensions, Orbis natively supports importing **standard CMS VOD endpoints** (`type: 0` XML / `type: 1` JSON, typically under `/provide/vod/` with `ac=list`, `ac=detail`, `t`, `pg`, `wd`, `ids`) and **pure-data single-repo or multi-repo media manifests** (JSON documents containing `sites` / `lives` / `urls` / `storeHouse`). Users confirm each origin when importing external endpoints.
 
 Below is a minimal pure-data manifest example (example domains have no live service):
 
@@ -739,19 +739,19 @@ export default function createPlugin(host) {
 }
 ```
 
-### Security boundary: pure-data endpoints and constrained JS sandbox only
+### Supported scope: pure-data endpoints and cross-platform JS runtime
 
-To guarantee cross-platform consistency between Android and iOS and keep user assets safe, Orbis draws a strict execution boundary:
+To keep Android and iOS behavior identical, Orbis supports the following execution scope for media manifests:
 
-- **Pure-data APIs and sandboxed JS plugins only**: standard CMS VOD endpoints (`type: 0` XML / `type: 1` JSON), pure-data manifests and Orbis JS plugins all run under the same origin allowlists and memory caps on both platforms.
-- **No external `jar` / `spider` native bytecode**: entries that rely on loading external JVM/DEX bytecode are ignored or rejected. External native bytecode cannot run on iOS and would bypass network and filesystem isolation.
-- **No bundled commercial video parsers**: Orbis does not ship built-in parsers or access-bypass scripts for commercial video platforms, nor does it recommend or preset third-party media feeds.
+- **Unified execution for pure-data APIs and JS plugins**: standard CMS VOD endpoints (`type: 0` XML / `type: 1` JSON), pure-data manifests and Orbis JS plugins share the same origin permissions and memory caps on both platforms.
+- **No external `jar` / `spider` native bytecode**: external JVM/DEX bytecode does not run cross-platform on iOS, so those entries are skipped; write custom parsing logic as a standard Orbis JS plugin instead.
+- **Modular extension model**: all source parsers are added on demand via standard plugins or pure-data feeds, keeping the core player focused and consistent across devices.
 
 <a id="unrestricted"></a>
 
 ## 11. Unrestricted mode and custom request client guide
 
-Orbis supports two explicit network contracts: **default sandbox mode** (active for all untrusted extensions by default to protect cross-site credentials and local networks) and **unrestricted / relaxed network mode** (active only after the user explicitly enables per-plugin trust or globally disables the network sandbox in Source Management). This keeps distributed extensions compliant while letting self-hosted services and custom connectors implement full HTTP protocol stacks and test locally.
+Orbis supports two network execution modes: **default isolated mode** (active for newly installed extensions, scoping requests to public HTTPS origins declared in `manifest.permissions.network.origins`) and **unrestricted / relaxed network mode** (active when the user enables per-plugin trust in extension details or enables global relaxed mode in Source Management). Public web connectors should target default mode whenever possible; self-hosted services, LAN tools and custom HTTP protocol stacks can use relaxed mode for full HTTP control.
 
 ### Comparing the three modes: default sandbox, per-plugin trust, and global relaxed mode
 
@@ -762,9 +762,9 @@ Orbis supports two explicit network contracts: **default sandbox mode** (active 
 | HTTP methods & headers | `GET` / `POST` only; custom headers require `account` and reserved headers are blocked | `GET` / `POST` / `PUT` / `DELETE` / `PATCH` / `HEAD` and custom protocol headers | Same as left, with full response headers and `setCookies` exposed |
 | Redirects & cookies | Automatic HTTPS redirects; strict `cookieMode: 'isolated'` encrypted jar | `followRedirects: false` to handle 3xx manually; `cookieMode: 'isolated' \| 'manual'` | Additionally supports `cookieMode: 'shared'` across the session |
 | Binary payloads & cap | UTF-8 / declared charset text; standard response limit | `bodyEncoding: 'base64'`, `responseEncoding: 'base64'`, and `maxBytes` up to 32 MB | Same as left, up to 32 MB streaming cap |
-| Best for | Public catalogs, shared subscriptions, store review builds | Personal NAS, LAN services, custom REST or binary protocol plugins | Local development and multi-plugin LAN gateway sessions |
+| Best for | Public catalogs, shared subscriptions, standard public web connectors | Personal NAS, LAN services, custom REST or binary protocol plugins | Local development and multi-plugin LAN gateway sessions |
 
-In every mode, the JS runtime still has zero local filesystem (`fs`) access and never solves CAPTCHAs or bypasses site paywalls/auth.
+In every mode, the JS runtime exposes no local filesystem (`fs`) APIs; site verification challenges are handed off to the in-app visible WebView via `verifyUrl`.
 
 ### Building a Custom Request Client inside a plugin
 
@@ -942,7 +942,7 @@ export const snippets = {
 
 ## 12. Universal multi-platform ratings and reviews plugins (`features: ["ratings"]`)
 
-Orbis bundles no commercial rating sites. Instead, it defines a single universal contract (`features: ["ratings"]` + `lookupRating(input)`) so developers can connect any authorized third-party rating platform covering films, series, anime, books, comics and music. Users can install multiple independent rating plugins side by side: when opening a work in Orbis, the host queries all enabled rating plugins concurrently and aggregates their score cards, star distributions, ranks and community reviews.
+Orbis defines a single universal ratings and reviews contract (`features: ["ratings"]` + `lookupRating(input)`) so developers can connect any rating platform covering films, series, anime, books, comics and music. Users can install multiple independent rating plugins side by side: when opening a work in Orbis, the host queries all enabled rating plugins concurrently and aggregates their score cards, star distributions, ranks and community reviews.
 
 ### The `lookupRating(input)` contract and multi-scale scores
 
@@ -1012,4 +1012,4 @@ export default function createPlugin(host) {
 }
 ```
 
-This repository provides interoperability specifications and public domain examples. It does not host, mirror or recommend unauthorized third-party content repositories.
+This repository provides the Orbis 0.1 connector specification, eight starter templates, offline test harness, Agent Skill and public-domain reference examples.

@@ -1,0 +1,411 @@
+# Orbis 0.1 Plugin API Cheatsheet & Skeletons
+
+Compact reference for `orbis-plugin-dev`. All code uses placeholder `example.com` domains and synthetic data.
+
+---
+
+## 1. `manifest.json` Schema
+
+```json
+{
+  "id": "org.example.demo",
+  "name": "Example Source",
+  "version": "1.0.0",
+  "apiVersion": "0.1",
+  "mediaType": "novel",
+  "entry": "index.js",
+  "languages": ["zh-CN", "en"],
+  "author": "Example",
+  "license": "MIT",
+  "description": "Short description",
+  "baseUrl": "https://api.example.com/v1",
+  "mirrors": [{ "label": "Backup", "url": "https://mirror.example.org" }],
+  "features": ["browse", "filters"],
+  "permissions": {
+    "network": {
+      "origins": ["https://api.example.com", "https://mirror.example.org", "https://cdn.example.com"]
+    }
+  }
+}
+```
+
+- `mediaType`: `'novel' | 'manga' | 'video' | 'audio'`
+- `features`: `'browse' | 'filters' | 'account' | 'accountProfile' | 'library' | 'bookshelf' | 'removeFromLibrary' | 'recommend' | 'tags' | 'authorSearch' | 'tagSearch' | 'related' | 'reviews' | 'chapterReviews' | 'reviewSort' | 'postReview' | 'spoiler' | 'likeReview' | 'checkIn' | 'lyrics' | 'comments' | 'danmaku' | 'sendDanmaku' | 'liveEmotes' | 'ratings'`
+
+---
+
+## 2. `host.*` Signatures & Error Codes
+
+```ts
+// HTTP (host.request and host.http.request are aliases)
+await host.http.request({
+  url: 'https://api.example.com/items',
+  method: 'GET',                 // Default: GET|POST; unrestricted adds PUT|DELETE|PATCH|HEAD
+  headers: { Accept: 'application/json' },
+  body: undefined,               // string
+  bodyEncoding: 'utf8',          // 'utf8' | 'base64' (unrestricted)
+  responseEncoding: 'utf8',      // 'utf8' | 'base64' (unrestricted)
+  charset: 'utf-8',              // 'utf-8' | 'gbk' | 'gb18030' | 'latin1'
+  followRedirects: true,         // false supported in unrestricted mode
+  cookieMode: 'isolated',        // 'isolated' | 'manual' | 'shared'
+  maxBytes: undefined,           // up to 33_554_432 (32 MiB) in unrestricted mode
+});
+// -> { status, url?, headers (lowercase keys), setCookies?, protocol?, body }
+
+// Isolated KV cache (128 keys / 256 KiB per plugin)
+await host.storage.get(key);                          // -> string | null
+await host.storage.set(key, value, { ttlMs: 60000 }); // -> void
+await host.storage.remove(key);
+await host.storage.keys();                            // -> string[]
+await host.storage.clear();
+
+// Cookies (domain-scoped)
+await host.cookies.get('https://api.example.com');
+await host.cookies.set('https://api.example.com', 'sid=abc; Path=/');
+await host.cookies.clear('https://api.example.com');  // omit url to clear all
+
+// HTML & Charset
+await host.html.select(html, '.book a');              // -> HtmlNode[] ({ text, html, outerHtml, attrs })
+await host.html.first(html, 'h1.title');              // -> HtmlNode | null
+await host.html.xpath(html, '//a/@href');             // -> { text, texts, attr, attrs, htmls }
+await host.html.blocks(html, '#content', { baseUrl, referer, imageAttrs, removeSelectors });
+await host.charset.encodeComponent(query, 'gbk');
+await host.charset.encodeForm({ q: query }, 'gbk');
+
+// Crypto (all async)
+await host.crypto.md5(text);
+await host.crypto.sha1(text);
+await host.crypto.sha256(text, 'hex' | 'base64' | 'base64url');
+await host.crypto.sha512(text, encoding);
+await host.crypto.hmacSha1(key, text, encoding);
+await host.crypto.hmacSha256(key, text, encoding);
+await host.crypto.hmacSha512(key, text, encoding);
+await host.crypto.base64Encode(text);
+await host.crypto.base64Decode(base64);
+await host.crypto.aesEncrypt({ mode: 'cbc' | 'ecb', key, iv, data, keyEncoding, ivEncoding, dataEncoding, outputEncoding });
+await host.crypto.aesDecrypt({ mode: 'cbc' | 'ecb', key, iv, data, keyEncoding, ivEncoding, dataEncoding, outputEncoding });
+await host.crypto.aesGcmEncrypt({ key, iv, data, aad, keyEncoding, ivEncoding, aadEncoding, dataEncoding, outputEncoding });
+await host.crypto.aesGcmDecrypt({ key, iv, data, tag, aad, keyEncoding, ivEncoding, tagEncoding, aadEncoding, dataEncoding, outputEncoding });
+await host.crypto.aesCtrEncrypt({ key, iv, data, keyEncoding, ivEncoding, dataEncoding, outputEncoding });
+await host.crypto.aesCtrDecrypt({ key, iv, data, keyEncoding, ivEncoding, dataEncoding, outputEncoding });
+await host.crypto.rsaModPow({ messageHex, exponentHex, modulusHex, padHexLength });
+await host.crypto.gzipCompress(data, inputEncoding);
+await host.crypto.gzipDecompress(base64Data, outputEncoding);
+await host.crypto.zlibDeflate(data, inputEncoding);
+await host.crypto.zlibInflate(base64Data, outputEncoding);
+await host.crypto.krcDecode(base64Data);
+
+// Runtime, Sleep, Random, Error
+host.runtime;                      // { platform, apiVersion: '0.1', unrestricted, userAgent }
+await host.sleep(250);             // clamped 0..10000 ms
+host.random(16);                   // ArrayBuffer (0..65536 bytes)
+throw host.error('RATE_LIMITED', 'Too many requests', { retryAfterMs: 3000 });
+throw host.error('ACCESS_DENIED', 'Verify required', { verifyUrl: 'https://api.example.com/verify' });
+```
+
+### HTTP Status -> `ErrorCode` Mapping
+
+| Condition | `ErrorCode` | Extra |
+| --- | --- | --- |
+| Invalid input args | `BAD_INPUT` | — |
+| HTTP 401 / expired session | `AUTH_REQUIRED` | — |
+| HTTP 403 / access challenge | `ACCESS_DENIED` | `{ verifyUrl }` if allowlisted challenge page exists |
+| Captcha / human verification | `CAPTCHA_REQUIRED` | `{ verifyUrl }` |
+| HTTP 404 / missing entity | `NOT_FOUND` | — |
+| HTTP 429 | `RATE_LIMITED` | `{ retryAfterMs }` |
+| Other non-2xx HTTP | `HTTP_ERROR` | — |
+| Invalid JSON / missing selector | `PARSE_ERROR` | — |
+| Paid / member-only item | `PAYMENT_REQUIRED` / `VIP_REQUIRED` | — |
+| Unsupported stream format | `UNSUPPORTED_MEDIA` | — |
+| Upstream service error | `SOURCE_ERROR` | — |
+
+---
+
+## 3. Supported Media MIME Types & Formats
+
+- **Video `mimeType` (8)**: `video/mp4`, `video/x-flv`, `video/x-matroska`, `video/webm`, `video/quicktime`, `video/mp2t`, `application/vnd.apple.mpegurl`, `application/dash+xml`.
+- **Subtitle `mimeType` (11)**: `text/vtt`, `application/x-subrip`, `text/srt`, `text/x-ssa`, `text/x-ass`, `text/plain`, `application/ttml+xml`, `application/xml`, `text/xml`, `application/zip`, `application/x-zip-compressed`.
+- **Audio `mimeType` (12)**: `audio/mpeg`, `audio/mp3`, `audio/mp4`, `audio/aac`, `audio/flac`, `audio/x-flac`, `audio/wav`, `audio/x-wav`, `audio/ogg`, `audio/webm`, `application/vnd.apple.mpegurl`, `application/x-mpegurl`.
+- **Lyrics `format` (7)**: `'lrc' | 'yrc' | 'krc' | 'qrc' | 'vtt' | 'srt' | 'ttml'`.
+
+---
+
+## 4. Minimal Skeletons (`example.com`)
+
+### 4.1 Novel (Serialized JSON / Whole-Book Ebook)
+
+```js
+export default function createPlugin(host) {
+  const origin = 'https://books.example.com';
+  async function getJson(path) {
+    const r = await host.request({ url: origin + path, headers: { Accept: 'application/json' } });
+    if (r.status === 404) throw host.error('NOT_FOUND', 'Not found');
+    if (r.status === 429) throw host.error('RATE_LIMITED', 'Rate limited', { retryAfterMs: 3000 });
+    if (r.status !== 200) throw host.error('HTTP_ERROR', 'HTTP ' + r.status);
+    try { return JSON.parse(r.body); } catch { throw host.error('PARSE_ERROR', 'Invalid JSON'); }
+  }
+  return {
+    async search({ query, page = 1 }) {
+      const data = await getJson(`/api/search?q=${encodeURIComponent(query)}&page=${page}`);
+      return {
+        items: data.items.map(b => ({ id: String(b.id), title: b.title, url: `${origin}/book/${b.id}` })),
+        nextPage: data.hasMore ? page + 1 : null,
+      };
+    },
+    async detail({ itemId }) {
+      const b = await getJson(`/api/books/${encodeURIComponent(itemId)}`);
+      return { id: itemId, title: b.title, url: `${origin}/book/${itemId}`, description: b.desc ?? '', authors: b.authors ?? [] };
+    },
+    async chapters({ itemId, page = 1 }) {
+      const data = await getJson(`/api/books/${encodeURIComponent(itemId)}/chapters?page=${page}`);
+      return {
+        items: data.items.map(c => ({ id: String(c.id), title: c.title })),
+        nextPage: data.hasMore ? page + 1 : null,
+      };
+    },
+    async read({ itemId, chapterId }) {
+      const data = await getJson(`/api/books/${encodeURIComponent(itemId)}/chapters/${encodeURIComponent(chapterId)}`);
+      // For novel-ebook, return: { kind: 'ebook', format: 'epub', resource: { url }, filename: '42.epub' }
+      return { kind: 'novel', blocks: data.paragraphs.map(text => ({ type: 'paragraph', text })) };
+    },
+  };
+}
+```
+
+### 4.2 Manga with Tile Unscrambling (`imageTransform` / `decodeImage`)
+
+```js
+export default function createPlugin(host) {
+  const origin = 'https://comics.example.com';
+  const cdn = 'https://img.example.com';
+  return {
+    async search({ query, page = 1 }) {
+      return { items: [{ id: 'm1', title: `Harbor (${query || 'all'})`, url: `${origin}/m/m1` }], nextPage: null };
+    },
+    async detail({ itemId }) {
+      return { id: itemId, title: 'Harbor', url: `${origin}/m/${itemId}`, description: 'Sample comic.', authors: ['Author A'] };
+    },
+    async chapters({ itemId }) {
+      return { items: [{ id: 'ch1', title: 'Chapter 1' }], nextPage: null };
+    },
+    async read({ itemId, chapterId }) {
+      return {
+        kind: 'manga',
+        pages: [{
+          url: `${cdn}/${encodeURIComponent(itemId)}/${encodeURIComponent(chapterId)}/01.jpg`,
+          headers: { Referer: `${origin}/` },
+          imageTransform: { type: 'verticalReverse', count: 10, remainder: 'last' },
+        }],
+      };
+    },
+    async imageTransform({ url, width, height }) {
+      if (!height || height < 1000) return null;
+      return { type: 'verticalReverse', count: height > 2000 ? 12 : 8, remainder: 'last', seed: url };
+    },
+  };
+}
+```
+
+### 4.3 Video / Live with Danmaku, Emotes & Vertical Metadata
+
+```js
+export default function createPlugin(host) {
+  const origin = 'https://live.example.com';
+  return {
+    async search({ query }) {
+      return {
+        items: [{
+          id: 'room-1', title: `Live Studio (${query || 'live'})`, url: `${origin}/room/room-1`,
+          metadata: { orientation: 'portrait', aspectRatio: '9:16' },
+        }],
+        nextPage: null,
+      };
+    },
+    async detail({ itemId }) {
+      return {
+        id: itemId, title: 'Live Studio', url: `${origin}/room/${itemId}`,
+        description: 'Sample live room.', authors: ['Host A'],
+        metadata: { orientation: 'portrait', aspectRatio: '9:16' },
+      };
+    },
+    async chapters() {
+      return { items: [{ id: 'live-main', title: 'Main Feed', live: true }], nextPage: null };
+    },
+    async resolve({ itemId }) {
+      return {
+        kind: 'video',
+        live: true,
+        liveDanmaku: {
+          mode: 'websocket',
+          url: 'wss://live.example.com/ws/' + encodeURIComponent(itemId),
+          framing: 'json',
+          heartbeat: { data: '{"op":"ping"}', encoding: 'utf8', intervalMs: 30000 },
+          usePluginParser: true,
+        },
+        sources: [{
+          id: 'hls-720', label: '720P', line: 'Main', quality: '720p', height: 720,
+          live: true, url: `${origin}/hls/${encodeURIComponent(itemId)}.m3u8`,
+          mimeType: 'application/vnd.apple.mpegurl', expiresAt: null,
+        }],
+        subtitles: [],
+      };
+    },
+    async parseLiveDanmaku({ frames }) {
+      return {
+        comments: frames.map(raw => {
+          const msg = JSON.parse(raw);
+          return { text: msg.text, sender: msg.user, badge: msg.badge, color: '#FFFFFF', emoteUrl: msg.emoteUrl };
+        }),
+      };
+    },
+    async liveEmotes() {
+      return {
+        groups: [{
+          id: 'basic', title: 'Basic',
+          emotes: [{ id: 'wave', text: '[wave]', url: `${origin}/emotes/wave.png`, width: 48, height: 48 }],
+        }],
+      };
+    },
+    async sendDanmaku({ itemId, text, color = '#FFFFFF', emoteId }) {
+      const res = await host.request({
+        url: `${origin}/api/rooms/${encodeURIComponent(itemId)}/danmaku`,
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text, color, emoteId }),
+      });
+      if (res.status === 401) throw host.error('AUTH_REQUIRED', 'Sign in to chat');
+      return { ok: res.status === 200 };
+    },
+  };
+}
+```
+
+### 4.4 Audio with Synced Lyrics
+
+```js
+export default function createPlugin(host) {
+  const origin = 'https://audio.example.com';
+  return {
+    async search({ query }) {
+      return { items: [{ id: 'alb-1', title: `Harbor Songs (${query || 'all'})`, url: `${origin}/album/alb-1`, kind: 'album' }], nextPage: null };
+    },
+    async detail({ itemId }) {
+      return { id: itemId, title: 'Harbor Songs', url: `${origin}/album/${itemId}`, description: 'Sample album.', authors: ['Artist A'] };
+    },
+    async chapters() {
+      return { items: [{ id: 'trk-1', title: 'Sea Breeze', artist: 'Artist A', durationMs: 215000 }], nextPage: null };
+    },
+    async resolve({ chapterId }) {
+      return {
+        kind: 'audio',
+        sources: [{
+          id: 'flac', label: 'Lossless', mimeType: 'audio/flac',
+          url: `${origin}/stream/${encodeURIComponent(chapterId)}.flac`, expiresAt: null,
+        }],
+      };
+    },
+    async lyrics() {
+      return {
+        format: 'lrc',
+        text: '[00:05.00]Sea breeze across the pier',
+        translation: '[00:05.00]海风吹过码头',
+      };
+    },
+  };
+}
+```
+
+### 4.5 Custom Protocol (All 6 `host.*` Groups, `--unrestricted`)
+
+```js
+export default function createPlugin(host) {
+  const base = 'https://api.example.com';
+  const toHex = buf => Array.from(new Uint8Array(buf), b => b.toString(16).padStart(2, '0')).join('');
+
+  async function ensureToken(root) {
+    const cached = await host.storage.get('proto:token');
+    if (cached) return cached;
+    const iv = toHex(host.random(12));
+    const sealed = await host.crypto.aesGcmEncrypt({
+      key: '0123456789abcdef0123456789abcdef', iv, ivEncoding: 'hex', aad: 'v2',
+      data: JSON.stringify({ platform: host.runtime.platform, unrestricted: host.runtime.unrestricted }),
+    });
+    const sig = await host.crypto.hmacSha512('example-secret', sealed, 'hex');
+    const res = await host.http.request({
+      url: root + '/v2/handshake', method: 'POST',
+      headers: { 'X-Signature': sig, 'User-Agent': host.runtime.userAgent },
+      body: sealed, followRedirects: false, cookieMode: 'manual',
+    });
+    if (res.status === 429) { await host.sleep(500); throw host.error('RATE_LIMITED', 'Retry', { retryAfterMs: 1000 }); }
+    if (res.status === 403) throw host.error('ACCESS_DENIED', 'Verify required', { verifyUrl: root + '/verify' });
+    if (res.setCookies?.[0]) await host.cookies.set(root, res.setCookies[0]);
+    const token = JSON.parse(res.body).token;
+    await host.storage.set('proto:token', token, { ttlMs: 300_000 });
+    return token;
+  }
+
+  return {
+    async search({ query, settings = {} }) {
+      const root = settings.baseUrl || base;
+      const token = await ensureToken(root);
+      const cookie = await host.cookies.get(root);
+      const res = await host.http.request({
+        url: root + '/v2/search', method: 'PUT',
+        headers: { 'X-Token': token, ...(cookie ? { Cookie: cookie } : {}) },
+        body: JSON.stringify({ q: query }), responseEncoding: 'base64', cookieMode: 'manual',
+      });
+      const data = JSON.parse(await host.crypto.gzipDecompress(res.body));
+      return { items: data.items, nextPage: null };
+    },
+    async detail({ itemId }) { return { id: itemId, title: itemId, url: `${base}/item/${itemId}`, description: '', authors: [] }; },
+    async chapters() { return { items: [{ id: 'c1', title: 'Chapter 1' }], nextPage: null }; },
+    async read() { return { kind: 'novel', blocks: [{ type: 'paragraph', text: 'Sample text.' }] }; },
+  };
+}
+```
+
+### 4.6 Universal Rating Provider (`features: ["ratings"]`)
+
+```js
+export default function createPlugin(host) {
+  const origin = 'https://ratings.example.com';
+  return {
+    async settings() {
+      return { items: [{ key: 'apiKey', title: 'API Key (optional)', type: 'secret', secret: true }] };
+    },
+    async lookupRating({ title, year, mediaType, externalIds, maxReviews = 5, settings = {} }) {
+      if (!title?.trim()) throw host.error('BAD_INPUT', 'title is required');
+      const cacheKey = 'r:' + (await host.crypto.sha256(`${title}|${year || ''}|${mediaType || ''}`, 'hex')).slice(0, 24);
+      const cached = await host.storage.get(cacheKey);
+      if (cached) return JSON.parse(cached);
+
+      const url = externalIds?.catalogId
+        ? `${origin}/v1/works/${encodeURIComponent(externalIds.catalogId)}`
+        : `${origin}/v1/search?q=${encodeURIComponent(title.trim())}${year ? '&year=' + encodeURIComponent(year) : ''}`;
+      const headers = { Accept: 'application/json', ...(settings.apiKey ? { 'X-API-Key': settings.apiKey } : {}) };
+      const res = await host.http.request({ url, headers });
+      if (res.status === 403) throw host.error('ACCESS_DENIED', 'Verify required', { verifyUrl: `${origin}/verify` });
+      if (res.status === 404) return null;
+      if (res.status !== 200) throw host.error('HTTP_ERROR', 'HTTP ' + res.status);
+
+      const hit = JSON.parse(res.body).work ?? JSON.parse(res.body).items?.[0];
+      if (!hit) return null;
+      const result = {
+        provider: 'Sample Ratings',
+        providerWorkId: String(hit.id),
+        url: `${origin}/works/${encodeURIComponent(hit.id)}`,
+        score: hit.score,
+        scale: hit.scale ?? 10,           // supports 5, 10, 100 or any positive scale
+        votes: hit.votes,
+        rank: hit.rank,
+        distribution: hit.distribution,   // 5-bucket or 10-bucket array
+        summary: hit.summary,
+        tags: hit.tags,
+        reviews: (hit.reviews ?? []).slice(0, maxReviews), // supports nested Review.replies
+      };
+      await host.storage.set(cacheKey, JSON.stringify(result), { ttlMs: 1_800_000 });
+      return result;
+    },
+  };
+}
+```
