@@ -5,11 +5,13 @@ import {validateManifest, validateMethods, validateResult} from '../sdk/validate
 import {createTestHost} from '../sdk/host-helpers.mjs';
 
 export const kinds = ['novel', 'manga', 'video', 'audio'];
-export const templates = ['novel', 'novel-html', 'novel-ebook', 'manga', 'video', 'audio', 'custom-protocol'];
+export const templates = ['novel', 'novel-html', 'novel-ebook', 'manga', 'video', 'audio', 'custom-protocol', 'rating-provider'];
 export const api = 'https://catalog.example.invalid';
 export const customApi = 'https://api.example.com';
+export const ratingApi = 'https://ratings.example.com';
 export const media = 'https://media.example.invalid';
 export const query = '星海 & 风';
+export const ratingQuery = {title: '星海来信', year: '2026', mediaType: 'video', author: '林舟', maxReviews: 5};
 export const itemId = 'work/一';
 export const chapterId = 'chapter/1';
 export const secondChapterId = 'chapter/2';
@@ -179,6 +181,135 @@ export function customProtocolHandler(origin = customApi, {simulateBackoff = tru
     throw new Error('Missing custom-protocol fixture: ' + req.method + ' ' + req.url);
   };
 }
+export function ratingProviderHandler(origin = ratingApi) {
+  const catalog = {
+    'work-2026': {
+      provider: '示例评分库',
+      path: '/works/work-2026',
+      score: 8.9,
+      scale: 10,
+      votes: 12480,
+      rank: 18,
+      distribution: [120, 280, 960, 4120, 7000],
+      summary: '叙事节奏克制，配乐与海岛镜头相得益彰。',
+      tags: ['科幻', '海岛', '慢节奏'],
+      reviews: [
+        {
+          id: 'rev-1',
+          author: '观影笔记',
+          title: '留白恰到好处',
+          content: '前两集铺垫沉稳，第三集灯塔重逢很有力量。',
+          date: '2026-08-12',
+          rating: 9,
+          likeCount: 64,
+          replyCount: 1,
+          replies: [
+            {
+              id: 'rev-1-1',
+              parentId: 'rev-1',
+              author: '潮汐听众',
+              replyToAuthor: '观影笔记',
+              content: '配乐响起那一刻确实起鸡皮疙瘩。',
+              date: '2026-08-13',
+              likeCount: 12,
+            },
+          ],
+        },
+        {
+          id: 'rev-2',
+          author: '远航读者',
+          content: '结局有少量反转但收束完整。',
+          date: '2026-08-15',
+          rating: 8.5,
+          spoiler: true,
+          likeCount: 19,
+        },
+      ],
+    },
+    'work-cat-2026': {
+      provider: '示例评分库',
+      path: '/works/work-cat-2026',
+      score: 4.5,
+      scale: 5,
+      votes: 3200,
+      distribution: [50, 100, 350, 1100, 1600],
+      summary: '五分制短评聚合演示条目。',
+      tags: ['精选', '短剧'],
+      reviews: [
+        {id: 'cat-r1', author: '短评甲', content: '节奏明快。', rating: 4.5},
+      ],
+    },
+    'book-101': {
+      provider: '示例评分库',
+      path: '/works/book-101',
+      score: 91,
+      scale: 100,
+      votes: 840,
+      rank: 42,
+      distribution: [10, 12, 18, 25, 45, 70, 110, 180, 210, 160],
+      summary: '百分制与十档星级分布演示书目。',
+      tags: ['散文', '海岛'],
+      reviews: [
+        {id: 'bk-r1', author: '书评甲', content: '文字清澈，适合夜读。', rating: 92},
+      ],
+    },
+  };
+
+  return function handle(req) {
+    const u = new URL(req.url);
+    if (u.origin !== new URL(origin).origin) {
+      throw new Error('Unexpected rating fixture origin: ' + req.url);
+    }
+    if (u.pathname === '/v1/works/by-id') {
+      const type = u.searchParams.get('type');
+      const id = u.searchParams.get('id');
+      if (type === 'catalogId' && id === 'cat-2026') {
+        return {status: 200, headers: {'Content-Type': 'application/json'}, body: JSON.stringify({id: 'work-cat-2026'})};
+      }
+      if (type === 'isbn' && id === '978-0-00-000001-0') {
+        return {status: 200, headers: {'Content-Type': 'application/json'}, body: JSON.stringify({id: 'book-101'})};
+      }
+      return {status: 404, headers: {}, body: ''};
+    }
+    if (u.pathname === '/v1/search') {
+      const q = (u.searchParams.get('q') || '').trim();
+      if (q === '不存在的作品') {
+        return {status: 200, headers: {'Content-Type': 'application/json'}, body: JSON.stringify({items: []})};
+      }
+      if (q.includes('星海来信')) {
+        return {
+          status: 200,
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({
+            items: [
+              {id: 'wrong-audio', title: '星海来信', year: '2019', mediaType: 'audio', author: '其他作者', votes: 99999},
+              {id: 'work-2026', title: '星海来信', originalTitle: 'Letters from the Star Sea', year: '2026', mediaType: 'video', author: '林舟', votes: 12480},
+            ],
+          }),
+        };
+      }
+      if (q.includes('海岛手记')) {
+        return {
+          status: 200,
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({
+            items: [{id: 'book-101', title: '海岛手记', year: '2025', mediaType: 'novel', author: '林舟', votes: 840}],
+          }),
+        };
+      }
+      return {status: 200, headers: {'Content-Type': 'application/json'}, body: JSON.stringify({items: []})};
+    }
+    const match = /^\/v1\/works\/([^/]+)\/rating$/.exec(u.pathname);
+    if (match) {
+      const id = decodeURIComponent(match[1]);
+      if (Object.hasOwn(catalog, id)) {
+        return {status: 200, headers: {'Content-Type': 'application/json'}, body: JSON.stringify(catalog[id])};
+      }
+      return {status: 404, headers: {}, body: ''};
+    }
+    throw new Error('Missing rating-provider fixture: ' + req.method + ' ' + req.url);
+  };
+}
 // Import executes developer-owned JS with Node privileges. Never load an untrusted plugin here.
 export async function loadFixture(kind, options = {}) {
   if (!templates.includes(kind)) throw new Error('Unknown template');
@@ -195,9 +326,14 @@ export async function loadFixture(kind, options = {}) {
   const {default: createPlugin} = await import(entry);
   const calls = [];
   const isCustom = kind === 'custom-protocol';
+  const isRating = kind === 'rating-provider';
   const unrestricted = options.unrestricted ?? isCustom;
-  const routes = options.routes ?? (kind === 'novel-html' ? htmlRoutes() : isCustom ? null : fixtureRoutes(kind));
-  const customHandler = isCustom ? (options.handler ?? customProtocolHandler(options.origin ?? customApi, options)) : null;
+  const routes = options.routes ?? (kind === 'novel-html' ? htmlRoutes() : (isCustom || isRating) ? null : fixtureRoutes(kind));
+  const customHandler = options.handler ?? (
+    isCustom ? customProtocolHandler(options.origin ?? customApi, options) :
+    isRating ? ratingProviderHandler(options.origin ?? ratingApi) :
+    null
+  );
   const host = createTestHost({
     manifest,
     unrestricted,

@@ -14,7 +14,7 @@ const languages = {
   ja: ['日本語','初めての Orbis コネクター','AI プロンプトをコピー','システム：あなたは','該当する章はありません'],
   ko: ['한국어','첫 Orbis 커넥터 만들기','AI 프롬프트 복사','시스템: 당신은','일치하는 장이 없습니다']
 };
-const templates = ['novel-html','novel-ebook','novel','manga','video','audio','custom-protocol'];
+const templates = ['novel-html','novel-ebook','novel','manga','video','audio','custom-protocol','rating-provider'];
 const handbook = 'https://hi-orbis.github.io/orbis-connector-starter/';
 const readme = lang => lang === 'zh-CN' ? 'README.md' : `docs/README.${lang}.md`;
 const suffix = lang => lang === 'zh-CN' ? '' : '-' + lang;
@@ -80,7 +80,7 @@ test('handbook and AI context coexist with a published subscription', async t =>
     ['manifest.json','index.js'].map(file => source(`templates/${name}/${file}`))));
   const toc = page => [...page.match(/<nav[^>]*>(.*?)<\/nav>/s)[1].matchAll(/href="#([^"]+)"/g)].map(m => m[1]);
   const canonical = toc(pages['zh-CN'].page);
-  for (const id of ['start','features','data','lines','login','lyrics','test','publish','compat','cms-vod','unrestricted','ai','types'])
+  for (const id of ['start','features','data','lines','login','lyrics','test','publish','compat','cms-vod','unrestricted','ratings','ai','types'])
     assert.ok(canonical.includes(id),id);
 
   for (const [lang,[name,heading,action,system,empty]] of Object.entries(languages)) {

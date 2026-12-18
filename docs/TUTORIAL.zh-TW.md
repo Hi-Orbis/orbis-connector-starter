@@ -2,7 +2,7 @@
 
 先選一部你有權存取的作品，試著搜尋、查看詳細資料，再開啟一章或播放一首歌。確認流程可用後，再加入排行榜、篩選、歌詞或登入功能。
 
-1. [六種範本與 10 分鐘快速上手](#start)
+1. [八種範本與 10 分鐘快速上手](#start)
 2. [選用功能對照表](#features)
 3. [網頁、JSON、SSR 與 GBK](#data)
 4. [多線路、鏡像站與發現頁](#lines)
@@ -13,10 +13,11 @@
 9. [既有單一檔案 JavaScript 擴充套件的相容性](#compat)
 10. [標準 CMS VOD 介面（XML/JSON）與純資料媒體清單](#cms-vod)
 11. [非沙箱寬鬆模式與自建請求規範指南](#unrestricted)
+12. [通用多平台評分與口碑外掛](#ratings)
 
 <a id="start"></a>
 
-## 1. 六種範本與 10 分鐘快速上手
+## 1. 八種範本與 10 分鐘快速上手
 
 想讓 AI 起草？在開發手冊點選「複製 AI 開發提示詞」，附上去識別化的清單、詳細資料、目錄和正文或播放回應。缺少欄位時先補樣本，再按第 7 章驗證。
 
@@ -44,6 +45,8 @@ npm run create -- --template novel --id org.example.books \
 | [manga](../templates/manga/index.js) | 將每話的圖片和必要的 Referer 按頁序映射；在清單加入 CDN | `read` 回傳 `{kind:'manga',pages:[{url:'https://img.example.com/page-1.jpg'}]}` |
 | [video](../templates/video/index.js) | 把一季、一集與線路分開；`resolve` 支援 MP4、FLV、MKV、WebM、QuickTime、MPEG-TS、HLS 或 DASH，可附直播/即時彈幕與直式影片中繼資料，字幕獨立列出（無字幕回傳 `[]`） | 一集或直播間可切到真實可用線路 |
 | [audio](../templates/audio/index.js) | 把專輯、歌單和曲目區分開；`resolve` 給真實授權音訊，`durationMs` 用毫秒 | 一首曲能完整播放，或明確標記試聽 `trial:true` |
+| [custom-protocol](../templates/custom-protocol/index.js) | 調整協定交握、簽章、加解密與路由；本機聯調加 `--unrestricted` | 用 6 組 `host.*` 底層能力跑通自訂協定全鏈路 |
+| [rating-provider](../templates/rating-provider/index.js) | 宣告 `features: ["ratings"]`，映射外部評分平台檢索、評分刻度、星級分布與短評 | `lookupRating` 回傳多刻度評分、分布與巢狀短評，未命中回傳 `null` |
 
 `search({query,page,filter})`、`detail({itemId})`、`chapters({itemId,page})` 是共同入口。清單和目錄用 `{items,nextPage}`，從第 1 頁開始，末頁寫 `null`。作品、章、集、曲的 ID 使用來源的穩定標識，不用標題、陣列下標或臨時播放 URL。目錄每頁最多 1,000 條，總計最多 10,000 個不同 ID。加了 `browse`、`filters`、`lyrics` 等清單功能時，應實作對應方法；詳細資料 ID 與輸入必須一致。完整欄位見 [型別契約](../sdk/fanfan.d.ts)。
 
@@ -116,6 +119,7 @@ Orbis 在 iOS（JavaScriptCore）與 Android（QuickJS）上執行同一套最�
 | `lyrics` | `lyrics({itemId,chapterId})` 回傳歌詞和格式 |
 | `comments` | `comments({itemId,chapterId,page})` 回傳曲評、影片或章節短評 `{items,nextPage,hasMore}`，支援分頁遞增 |
 | `danmaku` | `searchDanmaku({query,episode})` 回傳 `{animes}`，每項含 `animeId,animeTitle,episodes`；`getDanmaku({episodeId})` 回傳例如 `{comments:[{timeMs:1200,text:'海風'}]}`；隨選亦可由 `VideoContent.danmaku` / `source.danmaku` 提供，直播即時彈幕見第 4 節 |
+| `ratings` | `lookupRating(input)` 回傳 `RatingLookupResult \| null`（支援 5 / 10 / 100 任意正數刻度、`distribution` 星級分布、`rank`、`tags` 與帶巢狀 `replies` 的短評）；純評分外掛只需匯出 `lookupRating` 與可選 `settings`，詳見[第 12 章](#ratings) |
 
 書評頁回傳 `{items,nextPage}`。每條至少有 `id,author,content`，可附 `liked,likeCount,spoiler,sort`。寫操作等伺服器端確認後再回傳 `{ok:true}`。另有無需單獨在 `features` 宣告的可選擴充方法：`checkUpdate({itemId,url})` 回傳輕量更新摘要 `{update}`；`resolveShareUrl({url,shareUrl})` 解析獲授權的影片分享連結；`pollLiveDanmaku` / `parseLiveDanmaku` 配合直播即時彈幕；`logout()` 執行遠端登出。下面是聯動篩選範例，放在工廠回傳的物件裡；將選項鍵而非顯示名傳給上游，切換分類時忽略已失效的舊選項。
 
@@ -482,12 +486,12 @@ npm run pack -- plugins/my-books my-books.zip
 
 | 命令 | 做什麼 | 什麼時候跑 |
 | --- | --- | --- |
-| `npm run check` | 用離線測試資料驗證六個官方範本的清單與方法契約 | 改動 SDK 或範本後 |
+| `npm run check` | 用離線測試資料驗證八個官方範本的清單與方法契約 | 改動 SDK 或範本後 |
 | `npm test` | 執行儲存庫中的去識別化離線單元測試（不聯網、可重復） | 每次提交前 |
-| `npm run smoke -- <外掛程式目錄> [--query=詞] [--settings='{...}']` | **一鍵 4 階段實際連線測試**：1) 清單與語法 + VM 沙箱驗證；2) `latest` / `search`；3) `detail` + 封面圖 HTTP 探測 + `chapters`；4) `read` / `resolve` + 電子書檔案、首圖或影音流探測 | 寫完或修完真實站點連接器、封裝安裝前 |
+| `npm run smoke -- <外掛程式目錄> [--query=詞] [--settings='{...}']` | **一鍵實際連線測試**：1) 清單與語法 + VM 沙箱驗證；2) `latest` / `search`；3) `detail` + 封面圖 HTTP 探測 + `chapters`；4) `read` / `resolve` + 電子書檔案、首圖或影音流探測；宣告 `ratings` 時自動執行 `lookupRating` 階段（純評分外掛 2 階段，混合外掛 5 階段） | 寫完或修完真實站點連接器、封裝安裝前 |
 | `npm run pack -- <外掛程式目錄> [輸出.zip]` | 僅檢查清單和 JS 語法並封裝根目錄的 `manifest.json` 與 `index.js`（不執行腳本） | 確認測試通過、準備匯入手機時 |
 
-`smoke` 在無 `fetch`/`URL`/`Buffer`/`process` 的 Node VM 隔離上下文中執行連接器，並強制檢查 Orbis 真實的請求頭白名單（發送自訂請求頭須在 `manifest.features` 中宣告 `account`）與網域授權，幫助你在安裝到手機前就發現沙箱相容問題。常用選項還包括 `--item=<id>`、`--chapter=<id>`、`--timeout=15000`、`--skip-media` 與 `--json`；需要測試本機服務或自建 HTTP 協定堆疊時，可加 `--unrestricted`（或 `--no-sandbox`）搭配 `--header` 與 `--cookie`（詳見[第 11 章](#unrestricted)）。不要用離線或實際連線宿主執行來源不明的未審查腳本。
+`smoke` 在無 `fetch`/`URL`/`Buffer`/`process` 的 Node VM 隔離上下文中執行連接器，並強制檢查 Orbis 真實的請求頭白名單（發送自訂請求頭須在 `manifest.features` 中宣告 `account`）與網域授權，幫助你在安裝到手機前就發現沙箱相容問題。常用選項還包括 `--item=<id>`、`--chapter=<id>`、`--rating-title=<標題>`、`--rating-year=<年份>`、`--rating-media=<video|novel|manga|audio>`、`--timeout=15000`、`--skip-media` 與 `--json`；需要測試本機服務或自建 HTTP 協定堆疊時，可加 `--unrestricted`（或 `--no-sandbox`）搭配 `--header` 與 `--cookie`（詳見[第 11 章](#unrestricted)）。不要用離線或實際連線宿主執行來源不明的未審查腳本。
 
 | 場景 | Orbis 中如何安裝 |
 | --- | --- |
@@ -932,6 +936,80 @@ export const snippets = {
     },
   }),
 };
+```
+
+<a id="ratings"></a>
+
+## 12. 通用多平台評分與口碑外掛（`features: ["ratings"]`）
+
+Orbis 不內建任何商業評分站點，而是提供一套統一的評分與口碑外掛契約（`features: ["ratings"]` + `lookupRating(input)`）。開發者可以用同一套介面對接任意獲授權的外部評分平台（影視、番劇、書籍、漫畫、音樂），使用者在 App 中可以同時安裝多個獨立評分外掛：開啟作品詳細資料時，宿主會並行呼叫各評分外掛並自動彙整顯示各來源的評分卡片、星級分布、榜單排名與短評討論。
+
+### `lookupRating(input)` 契約與多刻度評分適配
+
+純評分外掛在 `manifest.json` 宣告 `"features": ["ratings"]` 後，只需匯出 `lookupRating(input)` 與可選 `settings()` 即可通過校驗，無需偽造 `search`/`detail`/`chapters`/`resolve`；既有內容連接器也可按需追加 `"ratings"` 成為混合外掛。評分支援任意正數刻度 `scale`（預設 `10`，原生相容 5 分、10 分與 100 分制），宿主按 `score / scale` 統一歸一化呈現；未配對到條目時應規範回傳 `null`。
+
+| 方向與欄位 | 型別與說明 |
+| --- | --- |
+| 輸入 `title` / `originalTitle` | 必填標題與可選原名，用於精確或別名比對 |
+| 輸入 `year` / `season` / `author` | 可選發行年份、季數與作者/導演/演職員，用於區分同名條目 |
+| 輸入 `mediaType` / `mediaKind` / `externalIds` | 媒體型別（`video` / `novel` / `manga` / `audio`）、細分類別與外部標準編號映射（如 `catalogId`、`isbn`、`isrc`） |
+| 輸入 `maxReviews` / `settings` | 期望回傳短評筆數上限，以及使用者在外掛設定中保存的可選 API Key、偏好語言等組態 |
+| 輸出 `score` / `scale` / `votes` / `rank` | 評分（`0 <= score <= scale`）、正數刻度（預設 `10`，如 `5` / `10` / `100`）、評價人數與榜單排名（正整數） |
+| 輸出 `distribution` / `summary` / `tags` | 可選 5 檔或 10 檔星級分布陣列（非負計數或比例）、口碑摘要與標籤清單 |
+| 輸出 `provider` / `providerWorkId` / `url` / `reviews` | 來源名稱、外部作品 ID、白名單內詳情連結，以及支援巢狀 `replies` 的短評清單 `Review[]` |
+
+### 使用 `rating-provider` 範本快速起步與 `smoke --rating-title` 實測
+
+開箱即用的 [rating-provider](../templates/rating-provider/index.js) 範本完整示範了可選 `settings()`（API Key / 語言 / 刻度偏好）、`externalIds` 優先精確比對、標題 + 年份 + 作者 + 媒體型別加權計分、`host.storage` TTL 快取去重、多刻度適配與 `verifyUrl` 規範人工驗證（詳見 [範本說明](../templates/rating-provider/README.md)）：
+
+```sh
+# 1. 建立通用評分外掛鷹架
+npm run create -- --template rating-provider \
+  --id org.example.myratings --name "我的評分庫" \
+  --origin https://ratings.example.com --out plugins/my-ratings
+
+# 2. 使用 --rating-title / --rating-year / --rating-media 實測評分介面
+npm run smoke -- plugins/my-ratings \
+  --rating-title="星海來信" --rating-year=2026 --rating-media=video
+
+# 3. 輸出 JSON 報告或在本機測試服務上附加 --unrestricted
+npm run smoke -- plugins/my-ratings \
+  --rating-title="星海來信" --rating-year=2026 --rating-media=video \
+  --unrestricted --settings='{"baseUrl":"http://127.0.0.1:8080"}' --json
+```
+
+```js
+// 最小評分外掛核心範例（全中立範例網域，相容 5 / 10 / 100 分制與 host.storage 快取）
+export default function createPlugin(host) {
+  const origin = 'https://ratings.example.com';
+  return {
+    async settings() {
+      return {items: [{key: 'apiKey', title: 'API 金鑰（可選）', type: 'secret', secret: true}]};
+    },
+    async lookupRating({title, year, mediaType, externalIds, maxReviews = 5, settings = {}}) {
+      if (!title?.trim()) throw host.error('BAD_INPUT', '缺少作品標題');
+      const key = 'rating:' + (await host.crypto.sha256(`${title}|${year || ''}|${mediaType || ''}`, 'hex')).slice(0, 24);
+      const cached = await host.storage.get(key);
+      if (cached) return JSON.parse(cached);
+      const query = `q=${encodeURIComponent(title.trim())}${year ? '&year=' + encodeURIComponent(year) : ''}` +
+        `${settings.apiKey ? '&api_key=' + encodeURIComponent(settings.apiKey) : ''}`;
+      const res = await host.request({url: `${origin}/v1/search?${query}`, headers: {Accept: 'application/json'}});
+      if (res.status === 403) throw host.error('ACCESS_DENIED', '請完成安全驗證', {verifyUrl: origin + '/verify'});
+      if (res.status === 404) return null;
+      if (res.status !== 200) throw host.error('HTTP_ERROR', 'HTTP ' + res.status);
+      const hit = JSON.parse(res.body).items?.[0];
+      if (!hit) return null;
+      const result = {
+        provider: '示例評分庫', providerWorkId: String(hit.id), url: `${origin}/works/${encodeURIComponent(hit.id)}`,
+        score: hit.score, scale: hit.scale ?? 10, votes: hit.votes, rank: hit.rank,
+        distribution: hit.distribution, tags: hit.tags,
+        reviews: (hit.reviews ?? []).slice(0, maxReviews), // 支援含 replies 的巢狀短評
+      };
+      await host.storage.set(key, JSON.stringify(result), {ttlMs: 1800_000});
+      return result;
+    },
+  };
+}
 ```
 
 本儲存庫僅提供技術互操作規範和公版範例，不託管、鏡像站或推薦任何未經授權的第三方內容儲存庫。

@@ -2,7 +2,7 @@
 
 Pick one item you have permission to use. Find it, open its details, then read a chapter or play a track. Add rankings, filters, lyrics and sign-in once that path works.
 
-1. [Six templates and a ten-minute quick start](#start)
+1. [Eight templates and a ten-minute quick start](#start)
 2. [Optional features: manifest.features](#features)
 3. [HTML selectors, embedded JSON, SSR and GBK](#data)
 4. [Streams, mirrors and domain switching in Discover](#lines)
@@ -13,10 +13,11 @@ Pick one item you have permission to use. Find it, open its details, then read a
 9. [Compatibility with single-file JavaScript extensions](#compat)
 10. [Standard CMS VOD APIs (XML/JSON) and pure-data media manifests](#cms-vod)
 11. [Unrestricted mode and custom request client guide](#unrestricted)
+12. [Universal multi-platform ratings and reviews plugins](#ratings)
 
 <a id="start"></a>
 
-## 1. Six templates and a ten-minute quick start
+## 1. Eight templates and a ten-minute quick start
 
 To start with AI, choose “Copy AI prompt” in the notebook and attach sanitized responses for the listing, details, contents and reading or playback. Supply missing samples before testing the result in chapter 7.
 
@@ -44,6 +45,8 @@ The `novel` template works with the offline test in chapter 7. Before going onli
 | [manga](../templates/manga/index.js) | Map images and any required Referer in page order. Declare the CDN. | `read` returns `{kind:'manga',pages:[{url:'https://img.example.com/page-1.jpg'}]}`. |
 | [video](../templates/video/index.js) | Separate seasons, episodes and streams. Return MP4, FLV, MKV, WebM, QuickTime, MPEG-TS, HLS or DASH from `resolve` (with optional live/danmaku and portrait metadata), and list subtitles separately or `[]`. | Switch streams for an episode or live room. |
 | [audio](../templates/audio/index.js) | Distinguish albums, playlists and tracks. Return authorized audio from `resolve` and use milliseconds for `durationMs`. | Play a full track or mark a preview `trial:true`. |
+| [custom-protocol](../templates/custom-protocol/index.js) | Adapt protocol handshake, signing, encryption and routes; pass `--unrestricted` during local debugging. | Exercise all six `host.*` capability groups over a custom protocol. |
+| [rating-provider](../templates/rating-provider/index.js) | Declare `features: ["ratings"]`, map search/ID matching, multi-scale scores, distributions and nested reviews. | `lookupRating` returns a multi-scale rating payload or `null` when unmatched. |
 
 All connectors use `search({query,page,filter})`, `detail({itemId})` and `chapters({itemId,page})`. Lists and contents return `{items,nextPage}`. Start at page 1; end with `nextPage: null`. Use stable source IDs for works, chapters, episodes and tracks, never titles, indexes or temporary URLs. Limit contents to 1,000 entries per page and 10,000 distinct IDs overall. Implement the methods behind declared features such as `browse`, `filters` and `lyrics`. The detail ID must match the input. See the [type definitions](../sdk/fanfan.d.ts).
 
@@ -116,6 +119,7 @@ Orbis exposes controls only for features you declare and implement. For example,
 | `lyrics` | `lyrics({itemId,chapterId})` returns lyrics and their format. |
 | `comments` | `comments({itemId,chapterId,page})` returns paginated track, video or chapter comments as `{items,nextPage,hasMore}`. |
 | `danmaku` | `searchDanmaku({query,episode})` returns `{animes}` with `animeId,animeTitle,episodes` per item. `getDanmaku({episodeId})` returns e.g. `{comments:[{timeMs:1200,text:'Sea breeze'}]}`. VOD tracks also work via `VideoContent.danmaku` / `source.danmaku`; see chapter 4 for live danmaku. |
+| `ratings` | `lookupRating(input)` returns `RatingLookupResult \| null` (any positive scale such as 5 / 10 / 100, `distribution`, `rank`, `tags`, and `reviews` with nested `replies`). Pure rating providers only need to export `lookupRating` and optional `settings`; see [chapter 12](#ratings). |
 
 Return review pages as `{items,nextPage}`. Include at least `id,author,content` and optionally `liked,likeCount,spoiler,sort`. Return `{ok:true}` only after the service confirms a write. Optional methods that do not require a separate `features` flag include `checkUpdate({itemId,url})` (lightweight `{update}` freshness check), `resolveShareUrl({url,shareUrl})` (authorized video share links), `pollLiveDanmaku` / `parseLiveDanmaku` (live danmaku), and `logout()` (remote sign-out). Add this linked filter to the object returned by your factory. Send option keys, not labels, upstream. Discard stale selections when the category changes.
 
@@ -482,12 +486,12 @@ Choose the right check:
 
 | Command | Coverage | When |
 | --- | --- | --- |
-| `npm run check` | Validates the six official templates' manifests and methods against offline fixtures. | After SDK or template changes |
+| `npm run check` | Validates the eight official templates' manifests and methods against offline fixtures. | After SDK or template changes |
 | `npm test` | Runs repeatable offline tests with sanitized data. | Before every commit |
-| `npm run smoke -- <dir> [--query=term] [--settings='{...}']` | Four live stages: manifest, syntax and VM checks; `latest` / `search`; `detail`, cover HTTP probe and `chapters`; `read` / `resolve` plus an ebook, first image or stream probe. | After implementation or repairs, before installation |
+| `npm run smoke -- <dir> [--query=term] [--settings='{...}']` | Live smoke check: manifest, syntax and VM checks; `latest` / `search`; `detail`, cover HTTP probe and `chapters`; `read` / `resolve` plus an ebook, first image or stream probe; automatically runs `lookupRating` when `ratings` is declared (2 stages for pure rating plugins, 5 stages for hybrid plugins). | After implementation or repairs, before installation |
 | `npm run pack -- <dir> [output.zip]` | Checks manifest and JS syntax, then packages root `manifest.json` and `index.js` without execution. | After tests, before importing |
 
-`smoke` runs in an isolated Node VM without `fetch`, `URL`, `Buffer` or `process`. It enforces Orbis domain and header rules; custom headers require `account` in `manifest.features`. Options include `--item=<id>`, `--chapter=<id>`, `--timeout=15000`, `--skip-media` and `--json`. To test local services or custom HTTP stacks, pass `--unrestricted` (or `--no-sandbox`) with `--header` and `--cookie` (see [chapter 11](#unrestricted)). Neither host is safe for unreviewed scripts.
+`smoke` runs in an isolated Node VM without `fetch`, `URL`, `Buffer` or `process`. It enforces Orbis domain and header rules; custom headers require `account` in `manifest.features`. Options include `--item=<id>`, `--chapter=<id>`, `--rating-title=<title>`, `--rating-year=<year>`, `--rating-media=<video|novel|manga|audio>`, `--timeout=15000`, `--skip-media` and `--json`. To test local services or custom HTTP stacks, pass `--unrestricted` (or `--no-sandbox`) with `--header` and `--cookie` (see [chapter 11](#unrestricted)). Neither host is safe for unreviewed scripts.
 
 | Scenario | Installation |
 | --- | --- |
@@ -932,6 +936,80 @@ export const snippets = {
     },
   }),
 };
+```
+
+<a id="ratings"></a>
+
+## 12. Universal multi-platform ratings and reviews plugins (`features: ["ratings"]`)
+
+Orbis bundles no commercial rating sites. Instead, it defines a single universal contract (`features: ["ratings"]` + `lookupRating(input)`) so developers can connect any authorized third-party rating platform covering films, series, anime, books, comics and music. Users can install multiple independent rating plugins side by side: when opening a work in Orbis, the host queries all enabled rating plugins concurrently and aggregates their score cards, star distributions, ranks and community reviews.
+
+### The `lookupRating(input)` contract and multi-scale scores
+
+A pure rating plugin declares `"features": ["ratings"]` in `manifest.json` and only needs to export `lookupRating(input)` (plus optional `settings()`), with no dummy `search`/`detail`/`chapters`/`resolve` methods required. Existing catalog connectors can also opt in to `"ratings"` as hybrid plugins. Scores support any positive `scale` (default `10`, naturally covering 5-point, 10-point and 100-point systems), and returning `null` signals no confident match.
+
+| Direction & fields | Types and meaning |
+| --- | --- |
+| Input `title` / `originalTitle` | Required title and optional original title for exact or alias matching |
+| Input `year` / `season` / `author` | Optional release year, season number and author/creator to disambiguate homonyms |
+| Input `mediaType` / `mediaKind` / `externalIds` | Media type (`video` / `novel` / `manga` / `audio`), sub-kind and standard external IDs (e.g. `catalogId`, `isbn`, `isrc`) |
+| Input `maxReviews` / `settings` | Requested review cap and user-configured plugin settings such as optional API key or preferred language |
+| Output `score` / `scale` / `votes` / `rank` | Score (`0 <= score <= scale`), positive scale (default `10`; e.g. `5`, `10`, `100`), vote count and positive rank |
+| Output `distribution` / `summary` / `tags` | Optional 5-bucket or 10-bucket star distribution (nonnegative counts or ratios), summary text and tags |
+| Output `provider` / `providerWorkId` / `url` / `reviews` | Provider label, external work ID, allowlisted work URL and `Review[]` supporting inline nested `replies` |
+
+### Scaffolding with `--template rating-provider` and testing with `smoke --rating-title`
+
+The ready-to-use [rating-provider](../templates/rating-provider/index.js) template demonstrates optional `settings()` (API key, language and scale preference), priority `externalIds` matching, weighted multi-signal candidate scoring, `host.storage` TTL caching, multi-scale adaptation and compliant `verifyUrl` user verification (see [template README](../templates/rating-provider/README.md)):
+
+```sh
+# 1. Scaffold a universal rating provider plugin
+npm run create -- --template rating-provider \
+  --id org.example.myratings --name "Sample Ratings" \
+  --origin https://ratings.example.com --out plugins/my-ratings
+
+# 2. Smoke-test lookupRating with --rating-title / --rating-year / --rating-media
+npm run smoke -- plugins/my-ratings \
+  --rating-title="Letters from the Star Sea" --rating-year=2026 --rating-media=video
+
+# 3. Emit a JSON report or target a local dev server with --unrestricted
+npm run smoke -- plugins/my-ratings \
+  --rating-title="Letters from the Star Sea" --rating-year=2026 --rating-media=video \
+  --unrestricted --settings='{"baseUrl":"http://127.0.0.1:8080"}' --json
+```
+
+```js
+// Minimal rating provider example (neutral domain, 5/10/100 scale support & host.storage cache)
+export default function createPlugin(host) {
+  const origin = 'https://ratings.example.com';
+  return {
+    async settings() {
+      return {items: [{key: 'apiKey', title: 'API key (optional)', type: 'secret', secret: true}]};
+    },
+    async lookupRating({title, year, mediaType, externalIds, maxReviews = 5, settings = {}}) {
+      if (!title?.trim()) throw host.error('BAD_INPUT', 'Work title required');
+      const key = 'rating:' + (await host.crypto.sha256(`${title}|${year || ''}|${mediaType || ''}`, 'hex')).slice(0, 24);
+      const cached = await host.storage.get(key);
+      if (cached) return JSON.parse(cached);
+      const query = `q=${encodeURIComponent(title.trim())}${year ? '&year=' + encodeURIComponent(year) : ''}` +
+        `${settings.apiKey ? '&api_key=' + encodeURIComponent(settings.apiKey) : ''}`;
+      const res = await host.request({url: `${origin}/v1/search?${query}`, headers: {Accept: 'application/json'}});
+      if (res.status === 403) throw host.error('ACCESS_DENIED', 'Complete verification', {verifyUrl: origin + '/verify'});
+      if (res.status === 404) return null;
+      if (res.status !== 200) throw host.error('HTTP_ERROR', 'HTTP ' + res.status);
+      const hit = JSON.parse(res.body).items?.[0];
+      if (!hit) return null;
+      const result = {
+        provider: 'Sample Ratings', providerWorkId: String(hit.id), url: `${origin}/works/${encodeURIComponent(hit.id)}`,
+        score: hit.score, scale: hit.scale ?? 10, votes: hit.votes, rank: hit.rank,
+        distribution: hit.distribution, tags: hit.tags,
+        reviews: (hit.reviews ?? []).slice(0, maxReviews), // supports nested replies
+      };
+      await host.storage.set(key, JSON.stringify(result), {ttlMs: 1800_000});
+      return result;
+    },
+  };
+}
 ```
 
 This repository provides interoperability specifications and public domain examples. It does not host, mirror or recommend unauthorized third-party content repositories.

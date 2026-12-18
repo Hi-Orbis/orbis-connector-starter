@@ -1,6 +1,6 @@
 // Contract checks for trusted development fixtures, not a plugin sandbox.
 const kinds = ['novel', 'manga', 'video', 'audio'];
-const featureMethods = {
+export const FEATURE_METHODS = {
   browse: ['latest'], filters: ['filters'], account: [], library: ['library'],
   tags: [], authorSearch: [], tagSearch: [],
   bookshelf: ['addToLibrary'], recommend: ['recommend'],
@@ -10,7 +10,9 @@ const featureMethods = {
   checkIn: ['checkIn'], lyrics: ['lyrics'], comments: ['comments'],
   danmaku: ['searchDanmaku', 'getDanmaku'],
   sendDanmaku: ['sendDanmaku'], liveEmotes: ['liveEmotes'],
+  ratings: ['lookupRating'],
 };
+const featureMethods = FEATURE_METHODS;
 const headerToken = /^[a-z0-9!#$%&'*+.^_`|~-]+$/i;
 const forbiddenResourceHeaders = new Set(['host', 'connection', 'content-length', 'transfer-encoding']);
 const imageTransformTypes = ['horizontalReverse', 'verticalReverse', 'grid', 'slices'];
@@ -179,10 +181,15 @@ export function validateManifest(manifest, {unrestricted = false} = {}) {
 /** For trusted fixtures: check the actual factory result against a validated manifest, without calling any actions. */
 export function validateMethods(plugin, manifest) {
   object(plugin, 'plugin required');
+  const features = manifest.features ?? [];
   const content = ['audio', 'video'].includes(manifest.mediaType) ? 'resolve' : 'read';
-  const required = ['search', 'detail', 'chapters', content, ...(manifest.features ?? []).flatMap(name => featureMethods[name])];
+  const featureRequired = features.flatMap(name => featureMethods[name]);
+  const required = features.includes('ratings')
+    ? featureRequired
+    : ['search', 'detail', 'chapters', content, ...featureRequired];
   for (const method of new Set(required)) requireValue(typeof plugin[method] === 'function', 'Missing method: ' + method);
   for (const name of [
+    'search', 'detail', 'chapters', 'read', 'resolve', 'settings', 'lookupRating',
     'removeFromLibrary', 'qrLoginStart', 'qrLoginPoll', 'resolveShareUrl',
     'pollLiveDanmaku', 'parseLiveDanmaku', 'sendDanmaku', 'liveEmotes',
     'imageTransform', 'decodeImage', 'checkUpdate', 'logout',
@@ -601,8 +608,52 @@ function byteRange(value, label) {
   text(value, label, 64);
   requireValue(/^\d+-\d+$/.test(value.trim()), label);
 }
+export function validateRatingResult(result, manifest, options = {}) {
+  const opts = {unrestricted: Boolean(options?.unrestricted)};
+  if (result === null) return null;
+  object(result, 'rating result must be an object or null');
+  if (result.provider !== undefined) text(result.provider, 'rating provider must be non-empty text', 200);
+  if (result.providerWorkId !== undefined) text(result.providerWorkId, 'rating providerWorkId must be non-empty text', 512);
+  if (result.url !== undefined) validateResource({url: result.url}, manifest, opts);
+  if (result.scale !== undefined) {
+    requireValue(Number.isFinite(result.scale) && result.scale > 0, 'invalid rating scale');
+  }
+  if (result.score !== undefined) {
+    requireValue(Number.isFinite(result.score) && result.score >= 0, 'invalid rating score');
+    const effectiveScale = result.scale ?? 10;
+    requireValue(result.score <= effectiveScale, 'rating score exceeds scale');
+  }
+  if (result.votes !== undefined) {
+    requireValue(Number.isSafeInteger(result.votes) && result.votes >= 0, 'invalid rating votes');
+  }
+  if (result.rank !== undefined) {
+    requireValue(Number.isSafeInteger(result.rank) && result.rank >= 1, 'invalid rating rank');
+  }
+  if (result.distribution !== undefined) {
+    requireValue(
+      Array.isArray(result.distribution) && result.distribution.length > 0 && result.distribution.length <= 20,
+      'invalid rating distribution'
+    );
+    for (const bucket of result.distribution) {
+      requireValue(Number.isFinite(bucket) && bucket >= 0, 'invalid rating distribution entry');
+    }
+  }
+  if (result.summary !== undefined) {
+    requireValue(typeof result.summary === 'string' && result.summary.length <= 16384, 'rating summary must be text');
+  }
+  if (result.tags !== undefined) {
+    strings(result.tags, 'invalid rating tags', 32, 64);
+  }
+  if (result.reviews !== undefined) {
+    requireValue(Array.isArray(result.reviews) && result.reviews.length <= 200, 'rating reviews must be an array of at most 200 entries');
+    result.reviews.forEach(entry => review(entry, manifest, opts));
+    uniqueIds(result.reviews);
+  }
+  return result;
+}
 export function validateResult(method, value, manifest, input = {}, options = {}) {
   const opts = {unrestricted: Boolean(options?.unrestricted ?? input?.unrestricted)};
+  if (method === 'lookupRating') return validateRatingResult(value, manifest, opts);
   if (value === null && (method === 'imageTransform' || method === 'decodeImage')) return null;
   object(value, 'result must be an object');
   if (['search', 'latest', 'library', 'related', 'chapters', 'reviews'].includes(method)) {

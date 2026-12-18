@@ -37,14 +37,23 @@ test('create scaffolds each template with only the requested origin, ID and name
     assert.deepEqual((await readdir(dir)).sort(), ['index.js', 'manifest.json']);
     const manifest = validateManifest(JSON.parse(await readFile(join(dir, 'manifest.json'), 'utf8')));
     assert.equal(manifest.id, id); assert.equal(manifest.name, name);
-    assert.equal(manifest.mediaType, (template.startsWith('novel-') || template === 'custom-protocol') ? 'novel' : template);
+    assert.equal(
+      manifest.mediaType,
+      (template.startsWith('novel-') || template === 'custom-protocol') ? 'novel' :
+      template === 'rating-provider' ? 'video' : template
+    );
     if (template === 'novel-ebook') {
       assert.equal(manifest.baseUrl, origin);
       assert.equal(manifest.mirrors, undefined);
     }
     assert.deepEqual(manifest.permissions.network.origins, [origin]);
     const source = await readFile(join(dir, 'index.js'), 'utf8');
-    assert.ok(source.includes(origin) && !source.includes('.example.invalid') && !source.includes('https://api.example.com'));
+    assert.ok(
+      source.includes(origin) &&
+      !source.includes('.example.invalid') &&
+      !source.includes('https://api.example.com') &&
+      !source.includes('https://ratings.example.com')
+    );
     assert.throws(() => run('create', cwd, ...args(template), '--out', template), /不覆盖/);
   }
   for (const bad of [args('other'), args('novel', 'not-an-id'), args('novel', id, 'http://example.com'), args('novel', id, 'https://*.example.com')]) {
@@ -217,6 +226,9 @@ test('smoke runs 4-stage verification in an isolated VM sandbox and enforces Orb
   assert.match(helpText, /--no-sandbox/);
   assert.match(helpText, /--header/);
   assert.match(helpText, /--cookie/);
+  assert.match(helpText, /--rating-title/);
+  assert.match(helpText, /--rating-year/);
+  assert.match(helpText, /--rating-media/);
 });
 
 test('smoke --unrestricted and --no-sandbox verify custom HTTP protocol against local node:http server while sandbox blocks it', async t => {
@@ -580,4 +592,160 @@ test('smoke --unrestricted runs templates/custom-protocol in VM exercising stora
   assert.equal(report.stages[2].cover.status, 200);
   assert.equal(report.stages[3].preview, '协议正文：ch-1');
   assert.equal(report.stages[3].firstImage.status, 200);
+});
+
+test('smoke --rating-title runs templates/rating-provider against local node:http server in VM (text + json + hybrid 5-stage)', async t => {
+  const cwd = await temp(t);
+  let searchHits = 0;
+
+  const server = http.createServer((req, res) => {
+    const u = new URL(req.url, 'http://127.0.0.1');
+    if (u.pathname === '/v1/search') {
+      searchHits++;
+      const q = u.searchParams.get('q') || '';
+      if (q === '不存在的作品') {
+        res.writeHead(200, {'Content-Type': 'application/json'});
+        res.end(JSON.stringify({items: []}));
+        return;
+      }
+      res.writeHead(200, {'Content-Type': 'application/json'});
+      res.end(JSON.stringify({
+        items: [{
+          id: 'wk-local-1',
+          title: '星海来信',
+          year: '2026',
+          mediaType: u.searchParams.get('category') === 'book' ? 'novel' : 'video',
+          votes: 12480,
+        }],
+      }));
+      return;
+    }
+    if (u.pathname === '/v1/works/wk-local-1/rating') {
+      res.writeHead(200, {'Content-Type': 'application/json'});
+      res.end(JSON.stringify({
+        provider: '本地示例评分库',
+        path: '/works/wk-local-1',
+        score: 8.9,
+        scale: 10,
+        votes: 12480,
+        rank: 18,
+        distribution: [120, 280, 960, 4120, 7000],
+        summary: '本地离线端到端评分测试数据。',
+        tags: ['科幻', '海岛'],
+        reviews: [
+          {
+            id: 'lr-1',
+            author: '评委甲',
+            content: '完成度很高。',
+            rating: 9,
+            replies: [{id: 'lr-1-1', parentId: 'lr-1', author: '评委乙', replyToAuthor: '评委甲', content: '赞同。'}],
+          },
+          {id: 'lr-2', author: '评委丙', content: '配乐很稳。', rating: 8.5},
+        ],
+      }));
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const localBase = `http://127.0.0.1:${server.address().port}`;
+  const templateDir = fileURLToPath(new URL('../templates/rating-provider', import.meta.url));
+
+  // 1. CLI --rating-title / --rating-year / --rating-media --json
+  const jsonOut = JSON.parse(await runAsync(
+    'smoke', cwd, templateDir,
+    '--rating-title', '星海来信',
+    '--rating-year', '2026',
+    '--rating-media', 'video',
+    '--unrestricted',
+    '--settings', JSON.stringify({baseUrl: localBase, apiKey: 'local-key'}),
+    '--json'
+  ));
+  assert.equal(jsonOut.passed, true, JSON.stringify(jsonOut.stages));
+  assert.equal(jsonOut.expectedStages, 2);
+  assert.equal(jsonOut.stages.length, 2);
+  assert.equal(jsonOut.stages[1].title, 'lookupRating');
+  assert.equal(jsonOut.stages[1].matched, true);
+  assert.equal(jsonOut.stages[1].score, 8.9);
+  assert.equal(jsonOut.stages[1].scale, 10);
+  assert.equal(jsonOut.stages[1].votes, 12480);
+  assert.equal(jsonOut.stages[1].rank, 18);
+  assert.equal(jsonOut.stages[1].reviewCount, 2);
+  assert.equal(jsonOut.stages[1].url, localBase + '/works/wk-local-1');
+
+  // 2. CLI text output displays score/scale, votes, review count and ALL PASSED (2/2)
+  const textOut = await runAsync(
+    'smoke', cwd, templateDir,
+    '--rating-title', '星海来信',
+    '--rating-year', '2026',
+    '--rating-media', 'novel',
+    '--unrestricted',
+    '--settings', JSON.stringify({baseUrl: localBase})
+  );
+  assert.match(textOut, /\[2\/2\] PASS lookupRating/);
+  assert.match(textOut, /8\.9\/10/);
+  assert.match(textOut, /12480 人评价/);
+  assert.match(textOut, /短评 2 条/);
+  assert.match(textOut, /ALL PASSED \(2\/2\)/);
+  assert.ok(searchHits >= 2);
+
+  // 3. Unmatched query returning null still passes contract validation
+  const missReport = await smokePlugin(templateDir, {
+    ratingTitle: '不存在的作品',
+    ratingMedia: 'video',
+    unrestricted: true,
+    settings: {baseUrl: localBase},
+  });
+  assert.equal(missReport.passed, true, JSON.stringify(missReport.stages));
+  assert.equal(missReport.stages[1].matched, false);
+  assert.equal(missReport.stages[1].score, null);
+  assert.equal(missReport.stages[1].reviewCount, 0);
+
+  // 4. Hybrid catalog + ratings plugin runs 5 stages (4 catalog + 1 lookupRating)
+  const hybridDir = join(cwd, 'hybrid-rating');
+  run('create', cwd, ...args('novel', 'org.example.hybridrating', 'https://hybrid.example.com'), '--out', 'hybrid-rating');
+  const hybridManifest = JSON.parse(await readFile(join(hybridDir, 'manifest.json'), 'utf8'));
+  hybridManifest.features = ['ratings'];
+  await writeFile(join(hybridDir, 'manifest.json'), JSON.stringify(hybridManifest, null, 2));
+  await writeFile(join(hybridDir, 'index.js'), `
+    export default function createPlugin() {
+      const origin = 'https://hybrid.example.com';
+      const item = {id: 'b1', title: '海岛手记', url: origin + '/b1'};
+      return {
+        async search() { return {items: [item], nextPage: null}; },
+        async detail() { return {...item, description: '简介', authors: ['林舟']}; },
+        async chapters() { return {items: [{id: 'c1', title: '第一章'}], nextPage: null}; },
+        async read() { return {kind: 'novel', blocks: [{type: 'paragraph', text: '正文'}]}; },
+        async lookupRating({title}) {
+          return {
+            provider: '混合评分源',
+            providerWorkId: 'h1',
+            url: origin + '/ratings/h1',
+            score: 4.6,
+            scale: 5,
+            votes: 520,
+            reviews: [{id: 'hr1', author: '读者', content: title + ' 值得一读'}],
+          };
+        },
+      };
+    }
+  `);
+  const hybridReport = await smokePlugin(hybridDir, {query: '海岛', skipMedia: true});
+  assert.equal(hybridReport.passed, true, JSON.stringify(hybridReport.stages));
+  assert.equal(hybridReport.expectedStages, 5);
+  assert.equal(hybridReport.stages.length, 5);
+  assert.equal(hybridReport.stages[4].title, 'lookupRating');
+  assert.equal(hybridReport.stages[4].score, 4.6);
+  assert.equal(hybridReport.stages[4].scale, 5);
+  assert.equal(hybridReport.stages[4].votes, 520);
+  assert.equal(hybridReport.stages[4].reviewCount, 1);
+
+  // 5. Invalid --rating-media fails early
+  await assert.rejects(
+    smokePlugin(templateDir, {ratingMedia: 'podcast', unrestricted: true}),
+    /--rating-media/
+  );
 });

@@ -13,7 +13,7 @@ Node.js ≥ 20，仅标准库。开发宿主不是安全沙箱，运行前审阅
    host.crypto.*（含 sha512/hmacSha1/hmacSha512/aesGcm*/aesCtr*/gzip*/zlibDeflate）、
    host.cookies.{get,set,clear}、host.runtime.{platform,apiVersion,unrestricted,userAgent}、host.sleep(ms)（钳制 0..10000 ms），
    以及 host.html.{select,first,xpath,blocks}、host.charset.{encodeComponent,encodeForm}、host.random、host.error。
-   自定义协议脚手架可直接从 templates/custom-protocol/ 起步。
+   自定义协议脚手架可直接从 templates/custom-protocol/ 起步；通用多平台评分与口碑插件可直接从 templates/rating-provider/ 起步。
 2. 每个请求、图片、字幕、媒体流、登录页、verifyUrl、Referer 和 Origin 都须命中
    manifest.permissions.network.origins。默认强制有效公网 HTTPS 域名：使用精确 origin
    （无路径、无尾斜线）或 https://*.sub.example.com（不含根域）；严禁 https://*、
@@ -35,6 +35,7 @@ Node.js ≥ 20，仅标准库。开发宿主不是安全沙箱，运行前审阅
    reviews/comments（postReview 支持 parentId/replyToId/replyToAuthor，Review 支持 parentId/replyToAuthor/replies）、
    danmaku、pollLiveDanmaku/parseLiveDanmaku/sendDanmaku/liveEmotes（DanmakuComment 支持 sender/badge/emoteUrl/emoteText/emoteWidth/emoteHeight，liveDanmaku 支持 emotes）、
    imageTransform/decodeImage（漫画 Resource.imageTransform 支持 horizontalReverse/verticalReverse/grid/slices + remainder:'even'|'last'|'first'）、
+   ratings → lookupRating(input)（通用多平台评分与口碑接口，支持 5/10/100 任意正数 scale、distribution 星级分布、rank、tags 与带嵌套 replies 的 reviews，未命中返回 null；纯评分插件只需导出 lookupRating 与可选 settings，本地实测用 smoke --rating-title）、
    resolveShareUrl、checkUpdate、logout。
    不伪造授权，不绕过付费或验证码。登录使用 account + loginUi 的官网 WebView 或扫码流程
    （多子域凭据通过 cookiesByOrigin 显式分发，禁传 cf_*/__cf*/_cfuvid 防御 Cookie）；

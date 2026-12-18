@@ -2,7 +2,7 @@
 
 利用許可のある作品を 1 つ選び、検索して詳細を開き、1 章読むか 1 曲再生してみましょう。ランキング、絞り込み、歌詞やログインの追加はその後です。
 
-1. [6 種類のテンプレートと 10 分で始める手順](#start)
+1. [8 種類のテンプレートと 10 分で始める手順](#start)
 2. [選択できる機能：manifest.features](#features)
 3. [HTML セレクター、JSON、SSR と GBK](#data)
 4. [再生経路、ミラーと「発見」でのドメイン切り替え](#lines)
@@ -13,10 +13,11 @@
 9. [単一ファイルの JavaScript 拡張との互換性](#compat)
 10. [標準 CMS VOD API（XML/JSON）と純データメディアマニフェスト](#cms-vod)
 11. [非サンドボックス緩和モードと独自リクエスト仕様ガイド](#unrestricted)
+12. [汎用マルチプラットフォーム評価・レビュープラグイン](#ratings)
 
 <a id="start"></a>
 
-## 1. 6 種類のテンプレートと 10 分で始める手順
+## 1. 8 種類のテンプレートと 10 分で始める手順
 
 AI に下書きを頼むなら、開発者ノートで「AI プロンプトをコピー」を押し、一覧、詳細、目次、本文または再生用の応答から機密情報を取り除いて添付します。足りない項目があれば先にサンプルを補い、第 7 章の手順で確認します。
 
@@ -44,6 +45,8 @@ npm run create -- --template novel --id org.example.books \
 | [manga](../templates/manga/index.js) | 各話の画像と必要な Referer をページ順に並べ、CDN を宣言 | `read` が `{kind:'manga',pages:[{url:'https://img.example.com/page-1.jpg'}]}` を返す |
 | [video](../templates/video/index.js) | シーズン、話、再生経路を分ける。`resolve` は MP4・FLV・MKV・WebM・QuickTime・MPEG-TS・HLS・DASH に対応し、ライブ/リアルタイム弾幕や縦動画メタデータも指定可。字幕は別配列で、なければ `[]` | 同じ話やライブ配信で再生経路を切り替えられる |
 | [audio](../templates/audio/index.js) | アルバム、プレイリスト、曲を分け、`resolve` に許可された音源を指定。`durationMs` はミリ秒 | 1 曲再生できる。試聴は `trial:true` と明記 |
+| [custom-protocol](../templates/custom-protocol/index.js) | ハンドシェイク・署名・暗号化・経路を調整し、ローカル検証では `--unrestricted` を付与 | 6 グループの `host.*` 基盤 API で独自プロトコルを貫通 |
+| [rating-provider](../templates/rating-provider/index.js) | `features: ["ratings"]` を宣言し、外部評価サイトの照合・スコア尺度・分布・レビューを対応付け | `lookupRating` が多尺度スコアとネスト返信付きレビュー、未一致時は `null` を返す |
 
 共通の入口は `search({query,page,filter})`、`detail({itemId})`、`chapters({itemId,page})` です。一覧と目次は `{items,nextPage}` を返し、1 ページ目から始め、最終ページは `nextPage: null` にします。作品、章、話、曲の ID は提供元の安定した値を使い、タイトル、配列の添字、一時 URL は避けます。目次は 1 ページ 1,000 件、全体で異なる ID が 10,000 件までです。`browse`、`filters`、`lyrics` などを宣言したら対応するメソッドを実装します。詳細の ID は入力と一致させます。[型定義](../sdk/fanfan.d.ts)も参照してください。
 
@@ -116,6 +119,7 @@ Orbis は iOS（JavaScriptCore）と Android（QuickJS）で共通の最小権�
 | `lyrics` | `lyrics({itemId,chapterId})` が歌詞と形式を返します。 |
 | `comments` | `comments({itemId,chapterId,page})` は曲、映像、章へのページ付きコメントを `{items,nextPage,hasMore}` で返します。 |
 | `danmaku` | `searchDanmaku({query,episode})` は各項目に `animeId,animeTitle,episodes` を持つ `{animes}` を返します。`getDanmaku({episodeId})` の例は `{comments:[{timeMs:1200,text:'海風'}]}` です。VOD 弾幕は `VideoContent.danmaku` / `source.danmaku` でも渡せ、ライブ弾幕は第 4 章を参照してください。 |
+| `ratings` | `lookupRating(input)` が `RatingLookupResult \| null`（5 / 10 / 100 など任意の正の尺度、`distribution` 評価分布、`rank`、`tags`、ネスト `replies` 付き `reviews`）を返します。評価専用プラグインは `lookupRating` と任意の `settings` のみ公開すれば十分です（[第 12 章](#ratings)参照）。 |
 
 書評ページは `{items,nextPage}` です。各項目に `id,author,content` が必須で、`liked,likeCount,spoiler,sort` は任意です。書き込みはサーバーの確認を待って `{ok:true}` を返します。`features` に個別宣言せず使える任意メソッドとして、`checkUpdate({itemId,url})`（軽量な `{update}` 更新確認）、`resolveShareUrl({url,shareUrl})`（許可された映像共有リンク解決）、`pollLiveDanmaku` / `parseLiveDanmaku`（ライブ弾幕）、`logout()`（リモートログアウト）もあります。次の連動フィルターをファクトリーの戻り値に追加します。送るのは表示名ではなくキーで、種類の変更後は無効な選択肢を除きます。
 
@@ -482,12 +486,12 @@ npm run pack -- plugins/my-books my-books.zip
 
 | コマンド | 確認する内容 | 実行時期 |
 | --- | --- | --- |
-| `npm run check` | オフラインで公式 6 種のマニフェストとメソッドの契約を検証 | SDK・テンプレート変更後 |
+| `npm run check` | オフラインで公式 8 種のマニフェストとメソッドの契約を検証 | SDK・テンプレート変更後 |
 | `npm test` | 機密情報を除いた再現可能なオフラインテスト | コミット前 |
-| `npm run smoke -- <dir> [--query=語句] [--settings='{...}']` | 実接続の 4 段階：マニフェスト、構文、VM → `latest` / `search` → `detail`、表紙の HTTP 確認、`chapters` → `read` / `resolve` と書籍、先頭画像、配信先の確認 | 実装・修正後、インストール前 |
+| `npm run smoke -- <dir> [--query=語句] [--settings='{...}']` | 実接続チェック：マニフェスト・構文・VM → `latest` / `search` → `detail`・表紙 HTTP 確認・`chapters` → `read` / `resolve` と書籍・先頭画像・配信先の確認。`ratings` 宣言時は `lookupRating` 段階も自動実行（評価専用は 2 段階、複合は 5 段階） | 実装・修正後、インストール前 |
 | `npm run pack -- <dir> [出力.zip]` | マニフェストと構文を確認し、直下の `manifest.json` と `index.js` を実行せずに梱包 | テスト後、端末への取り込み前 |
 
-`smoke` は `fetch`、`URL`、`Buffer`、`process` のない Node VM で実行し、Orbis のヘッダーとドメイン制限を適用します。独自ヘッダーには `manifest.features` の `account` が必要です。`--item=<id>`、`--chapter=<id>`、`--timeout=15000`、`--skip-media`、`--json` も使えます。ローカルサービスや独自 HTTP プロトコルを検証する場合は `--unrestricted`（または `--no-sandbox`）と `--header` / `--cookie` を併用してください（詳細は[第 11 章](#unrestricted)）。どのホストでも未確認のスクリプトは実行しないでください。
+`smoke` は `fetch`、`URL`、`Buffer`、`process` のない Node VM で実行し、Orbis のヘッダーとドメイン制限を適用します。独自ヘッダーには `manifest.features` の `account` が必要です。`--item=<id>`、`--chapter=<id>`、`--rating-title=<タイトル>`、`--rating-year=<年>`、`--rating-media=<video|novel|manga|audio>`、`--timeout=15000`、`--skip-media`、`--json` も使えます。ローカルサービスや独自 HTTP プロトコルを検証する場合は `--unrestricted`（または `--no-sandbox`）と `--header` / `--cookie` を併用してください（詳細は[第 11 章](#unrestricted)）。どのホストでも未確認のスクリプトは実行しないでください。
 
 | 用途 | インストール方法 |
 | --- | --- |
@@ -932,6 +936,80 @@ export const snippets = {
     },
   }),
 };
+```
+
+<a id="ratings"></a>
+
+## 12. 汎用マルチプラットフォーム評価・レビュープラグイン（`features: ["ratings"]`）
+
+Orbis は特定の商用評価サイトを内蔵せず、共通の契約（`features: ["ratings"]` + `lookupRating(input)`）を提供します。開発者は同じインターフェースで映画・ドラマ・アニメ・書籍・漫画・音楽の任意の評価プラットフォームを接続でき、ユーザーは複数の独立した評価プラグインを同時にインストールできます。作品詳細を開くと、ホストは各プラグインの `lookupRating` を並列に呼び出し、スコアカード・星分布・ランキング・レビューを自動で集約表示します。
+
+### `lookupRating(input)` 契約と多尺度スコア対応
+
+評価専用プラグインは `manifest.json` に `"features": ["ratings"]` を宣言し、`lookupRating(input)` と任意の `settings()` のみを公開すれば検証を通過します（ダミーの `search`/`detail`/`chapters`/`resolve` は不要）。既存のカタログプラグインへ `"ratings"` を追加したハイブリッド構成も可能です。スコアは任意の正の尺度 `scale`（既定 `10`、5 点・10 点・100 点満点など）に対応し、該当作品が見つからない場合は `null` を返します。
+
+| 方向・フィールド | 型と説明 |
+| --- | --- |
+| 入力 `title` / `originalTitle` | 必須タイトルと任意の原題（完全一致・別名照合用） |
+| 入力 `year` / `season` / `author` | 任意の公開年・シーズン番号・著者/監督/出演者（同名作品の識別用） |
+| 入力 `mediaType` / `mediaKind` / `externalIds` | メディア種別（`video` / `novel` / `manga` / `audio`）、細分類、標準外部 ID マップ（`catalogId`、`isbn`、`isrc` など） |
+| 入力 `maxReviews` / `settings` | 取得希望レビュー件数上限と、任意の API キーや優先言語などの設定値 |
+| 出力 `score` / `scale` / `votes` / `rank` | スコア（`0 <= score <= scale`）、正の尺度（既定 `10`、例：`5` / `10` / `100`）、投票数、正の順位 |
+| 出力 `distribution` / `summary` / `tags` | 任意の 5 段階または 10 段階評価分布（非負の件数または比率）、要約文、タグ配列 |
+| 出力 `provider` / `providerWorkId` / `url` / `reviews` | 提供元名、外部作品 ID、許可オリジン内の詳細 URL、ネスト `replies` 対応の `Review[]` |
+
+### `rating-provider` テンプレートの作成と `smoke --rating-title` 検証
+
+すぐに使える [rating-provider](../templates/rating-provider/index.js) テンプレートでは、任意の `settings()`（API キー・言語・尺度切替）、`externalIds` 優先照合、タイトル＋年＋著者＋メディア種別の重み付き照合、`host.storage` TTL キャッシュ、多尺度変換、`verifyUrl` による手動確認フローを実装しています（詳細は [テンプレート README](../templates/rating-provider/README.md)）：
+
+```sh
+# 1. 汎用評価プラグインのひな形を作成
+npm run create -- --template rating-provider \
+  --id org.example.myratings --name "サンプル評価ライブラリ" \
+  --origin https://ratings.example.com --out plugins/my-ratings
+
+# 2. --rating-title / --rating-year / --rating-media で評価取得を検証
+npm run smoke -- plugins/my-ratings \
+  --rating-title="星海からの手紙" --rating-year=2026 --rating-media=video
+
+# 3. JSON レポート出力やローカル検証サーバー接続（--unrestricted）
+npm run smoke -- plugins/my-ratings \
+  --rating-title="星海からの手紙" --rating-year=2026 --rating-media=video \
+  --unrestricted --settings='{"baseUrl":"http://127.0.0.1:8080"}' --json
+```
+
+```js
+// 最小の評価プラグイン例（中立ドメイン、5/10/100 尺度対応・host.storage キャッシュ）
+export default function createPlugin(host) {
+  const origin = 'https://ratings.example.com';
+  return {
+    async settings() {
+      return {items: [{key: 'apiKey', title: 'API キー（任意）', type: 'secret', secret: true}]};
+    },
+    async lookupRating({title, year, mediaType, externalIds, maxReviews = 5, settings = {}}) {
+      if (!title?.trim()) throw host.error('BAD_INPUT', '作品タイトルが必要です');
+      const key = 'rating:' + (await host.crypto.sha256(`${title}|${year || ''}|${mediaType || ''}`, 'hex')).slice(0, 24);
+      const cached = await host.storage.get(key);
+      if (cached) return JSON.parse(cached);
+      const query = `q=${encodeURIComponent(title.trim())}${year ? '&year=' + encodeURIComponent(year) : ''}` +
+        `${settings.apiKey ? '&api_key=' + encodeURIComponent(settings.apiKey) : ''}`;
+      const res = await host.request({url: `${origin}/v1/search?${query}`, headers: {Accept: 'application/json'}});
+      if (res.status === 403) throw host.error('ACCESS_DENIED', '手動確認を完了してください', {verifyUrl: origin + '/verify'});
+      if (res.status === 404) return null;
+      if (res.status !== 200) throw host.error('HTTP_ERROR', 'HTTP ' + res.status);
+      const hit = JSON.parse(res.body).items?.[0];
+      if (!hit) return null;
+      const result = {
+        provider: 'サンプル評価ライブラリ', providerWorkId: String(hit.id), url: `${origin}/works/${encodeURIComponent(hit.id)}`,
+        score: hit.score, scale: hit.scale ?? 10, votes: hit.votes, rank: hit.rank,
+        distribution: hit.distribution, tags: hit.tags,
+        reviews: (hit.reviews ?? []).slice(0, maxReviews), // ネスト replies に対応
+      };
+      await host.storage.set(key, JSON.stringify(result), {ttlMs: 1800_000});
+      return result;
+    },
+  };
+}
 ```
 
 このリポジトリは相互運用仕様とパブリックドメインの例を提供します。無許可の第三者コンテンツリポジトリをホスト、複製、推奨するものではありません。

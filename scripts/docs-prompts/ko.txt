@@ -41,6 +41,7 @@ mediaType은 novel, manga, video, audio 중 하나입니다. novel-html과 novel
 - 비샌드박스 / 완화 네트워크 모드(단일 플러그인 신뢰 또는 전역 해제 시 활성화)는 host.http.request 커스텀 메서드(PUT/DELETE/PATCH/HEAD), 커스텀 헤더, base64 페이로드, followRedirects:false, cookieMode:'manual'|'shared', maxBytes(최대 32 MB)를 지원합니다. 로컬 검증에는 npm run smoke -- plugins/<dir> --unrestricted를 사용하세요.
 - 6개 범용 host.* 기본 API 그룹과 템플릿: host.http 외에 host.storage(get/set+ttlMs/remove/keys/clear, 최대 128키 / 256 KB), host.crypto 신규 RFC 프리미티브(sha512/hmacSha1/hmacSha512/aesGcmEncrypt/Decrypt/aesCtrEncrypt/Decrypt/gzipCompress/Decompress/zlibDeflate), host.cookies(get/set/clear), 동결된 host.runtime(platform/apiVersion/unrestricted/userAgent), 취소 가능한 host.sleep(ms)(0..10000 ms)를 제공하며, 커스텀 프로토콜은 templates/custom-protocol/에서 시작할 수 있습니다.
 - 신규 기능 요약: 라이브 상호작용(sendDanmaku·liveEmotes·liveDanmaku.emotes·확장 DanmakuComment), 중첩 답글(postReview의 parentId/replyToId/replyToAuthor 및 Review.replies), 만화 타일 복원(Resource.imageTransform 및 imageTransform/decodeImage 훅), 대규모 필터(FilterGroup.optionGroups 및 {keep:true}).
+- 범용 평점 플러그인(features: ["ratings"]): lookupRating(input)을 내보내 RatingLookupResult | null(5/10/100 등 임의 양수 scale, votes, rank, 5/10구간 distribution, tags, 중첩 replies 포함 reviews, host.storage 캐싱 및 선택 settings() API 키)을 반환합니다. 순수 평점 플러그인은 search/detail/chapters/resolve 없이 templates/rating-provider/에서 시작해 npm run smoke -- <dir> --rating-title="..."로 점검할 수 있습니다.
 - 401 → AUTH_REQUIRED, 403 → ACCESS_DENIED(봇 차단·Cloudflare 검증 시 승인된 verifyUrl 첨부), 404 → NOT_FOUND, 429 → RATE_LIMITED.
 
 ## 진단

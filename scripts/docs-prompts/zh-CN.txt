@@ -48,6 +48,7 @@ languages 非空。permissions 仅 network；baseUrl 及 mirrors 如有也要匹
 - 非沙箱 / 宽松网络模式（仅单插件信任或全局关闭网络沙箱后生效）支持 host.http.request 自定义方法（PUT/DELETE/PATCH/HEAD）、自定义协议头、base64 载荷、followRedirects:false、cookieMode:'manual'|'shared' 与 maxBytes（最高 32 MB）；本地联调可用 npm run smoke -- plugins/<dir> --unrestricted。
 - 6 组通用 host.* 底层能力与模板：除 host.http 外，还内置 host.storage（get/set+ttlMs/remove/keys/clear，上限 128 键 / 256 KB）、host.crypto 新增 RFC 原语（sha512/hmacSha1/hmacSha512/aesGcmEncrypt/aesGcmDecrypt/aesCtrEncrypt/aesCtrDecrypt/gzipCompress/gzipDecompress/zlibDeflate）、host.cookies（get/set/clear）、host.runtime（冻结只读 platform/apiVersion/unrestricted/userAgent）与 host.sleep(ms)（钳制 0..10000 ms）；自定义协议源可从 templates/custom-protocol/ 起步。
 - 新能力速查：直播互动用 sendDanmaku / liveEmotes / liveDanmaku.emotes 与扩展 DanmakuComment；评论嵌套回复用 postReview(parentId/replyToId/replyToAuthor) 与 Review.replies；漫画重排用 Resource.imageTransform 与 imageTransform/decodeImage；大规模筛选用 FilterGroup.optionGroups 与 {keep:true}。
+- 通用评分插件（features: ["ratings"]）：实现 lookupRating(input) 返回 RatingLookupResult | null（支持 5/10/100 任意正数 scale、votes、rank、5/10 档 distribution、tags 与带嵌套 replies 的 reviews，支持 host.storage 缓存与可选 settings() API Key）；纯评分插件无需导出 search/detail/chapters/resolve，可从 templates/rating-provider/ 起步并用 npm run smoke -- <dir> --rating-title="..." 验证。
 - 401 → AUTH_REQUIRED，403 → ACCESS_DENIED（防刷/Cloudflare 挑战可附白名单 verifyUrl），404 → NOT_FOUND，429 → RATE_LIMITED。
 
 ## 诊断

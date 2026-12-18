@@ -1,0 +1,25 @@
+{
+  "id": "org.example.connector.rating-provider",
+  "name": "示例评分库",
+  "version": "0.1.0",
+  "apiVersion": "0.1",
+  "mediaType": "video",
+  "entry": "index.js",
+  "languages": [
+    "zh-CN",
+    "en"
+  ],
+  "author": "Orbis模板",
+  "license": "UNLICENSED",
+  "description": "演示通用多平台评分与口碑接口（features: [\"ratings\"] + lookupRating）的中立参考模板，支持影视、番剧、书籍、漫画与音乐及多刻度评分。",
+  "features": [
+    "ratings"
+  ],
+  "permissions": {
+    "network": {
+      "origins": [
+        "https://ratings.example.com"
+      ]
+    }
+  }
+}

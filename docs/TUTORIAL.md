@@ -2,7 +2,7 @@
 
 先选一条你有权接入的内容，把「搜到 → 打开详情 → 打开一章或一曲」走通。等这条路径成立，再加榜单、筛选、歌词或登录。
 
-1. [六种模板与 10 分钟快速上手](#start)
+1. [八种模板与 10 分钟快速上手](#start)
 2. [按需能力矩阵](#features)
 3. [网页、JSON、SSR 与 GBK](#data)
 4. [多线路、镜像与发现页](#lines)
@@ -13,10 +13,11 @@
 9. [既有单文件 JavaScript 扩展格式兼容](#compat)
 10. [标准 CMS VOD 接口（XML/JSON）与纯数据媒体清单](#cms-vod)
 11. [非沙箱宽松模式与自建请求规范指南](#unrestricted)
+12. [通用多平台评分与口碑插件](#ratings)
 
 <a id="start"></a>
 
-## 1. 六种模板与 10 分钟快速上手
+## 1. 八种模板与 10 分钟快速上手
 
 想让 AI 起草？在文档站点击「复制 AI 开发提示词」，附上脱敏的列表、详情、目录和正文或播放响应。缺少字段时先补样本，再按第 7 章验证。
 
@@ -44,6 +45,8 @@ npm run create -- --template novel --id org.example.books \
 | [manga](../templates/manga/index.js) | 将每话的图片和必要的 Referer 按页序映射；在清单加入 CDN | `read` 返回 `{kind:'manga',pages:[{url:'https://img.example.com/page-1.jpg'}]}` |
 | [video](../templates/video/index.js) | 把一季、一集与线路分开；`resolve` 支持 MP4、FLV、MKV、WebM、QuickTime、MPEG-TS、HLS 或 DASH，可附直播/实时弹幕与竖屏元数据，字幕独立列出（无字幕返回 `[]`） | 一集或直播间可切到真实可用线路 |
 | [audio](../templates/audio/index.js) | 把专辑、歌单和曲目区分开；`resolve` 给真实授权音频，`durationMs` 用毫秒 | 一首曲能完整播放，或明确标记试听 `trial:true` |
+| [custom-protocol](../templates/custom-protocol/index.js) | 调整协议握手、签名、加解密与路由；本地联调加 `--unrestricted` | 用 6 组 `host.*` 底层能力跑通自定义协议全链路 |
+| [rating-provider](../templates/rating-provider/index.js) | 声明 `features: ["ratings"]`，映射外部评分平台检索、评分刻度、星级分布与短评 | `lookupRating` 返回多刻度评分、分布与嵌套短评，未命中返回 `null` |
 
 `search({query,page,filter})`、`detail({itemId})`、`chapters({itemId,page})` 是共同入口。列表和目录用 `{items,nextPage}`，从第 1 页开始，末页写 `null`。作品、章、集、曲的 ID 使用来源的稳定标识，不用标题、数组下标或临时播放 URL。目录每页最多 1,000 条，总计最多 10,000 个不同 ID。加了 `browse`、`filters`、`lyrics` 等清单能力时，应实现对应方法；详情 ID 与输入必须一致。完整字段见 [类型契约](../sdk/fanfan.d.ts)。
 
@@ -116,6 +119,7 @@ Orbis 在 iOS（JavaScriptCore）与 Android（QuickJS）上执行同一套最�
 | `lyrics` | `lyrics({itemId,chapterId})` 返回歌词和格式 |
 | `comments` | `comments({itemId,chapterId,page})` 返回曲评、视频或章节短评 `{items,nextPage,hasMore}`，支持分页递增 |
 | `danmaku` | `searchDanmaku({query,episode})` 返回 `{animes}`，每项含 `animeId,animeTitle,episodes`；`getDanmaku({episodeId})` 返回例如 `{comments:[{timeMs:1200,text:'海风'}]}`；点播亦可由 `VideoContent.danmaku` / `source.danmaku` 提供，直播实时弹幕见第 4 节 |
+| `ratings` | `lookupRating(input)` 返回 `RatingLookupResult \| null`（支持 5 / 10 / 100 任意正数刻度、`distribution` 星级分布、`rank`、`tags` 与带嵌套 `replies` 的短评）；纯评分插件只需导出 `lookupRating` 与可选 `settings`，详见[第 12 章](#ratings) |
 
 书评页返回 `{items,nextPage}`。每条至少有 `id,author,content`，可附 `liked,likeCount,spoiler,sort`。写操作等服务端确认后再返回 `{ok:true}`。另有无需单独在 `features` 声明的可选扩展方法：`checkUpdate({itemId,url})` 返回轻量更新摘要 `{update}`；`resolveShareUrl({url,shareUrl})` 解析获授权的视频分享链接；`pollLiveDanmaku` / `parseLiveDanmaku` 配合直播实时弹幕；`logout()` 执行远端登出。下面是联动筛选示例，放在工厂返回的对象里；将选项键而非显示名传给上游，切换分类时忽略已失效的旧选项。
 
@@ -482,12 +486,12 @@ npm run pack -- plugins/my-books my-books.zip
 
 | 命令 | 做什么 | 什么时候跑 |
 | --- | --- | --- |
-| `npm run check` | 用离线夹具校验六个官方模板的清单与方法契约 | 改动 SDK 或模板后 |
+| `npm run check` | 用离线夹具校验八个官方模板的清单与方法契约 | 改动 SDK 或模板后 |
 | `npm test` | 运行仓库中的脱敏离线单元测试（不联网、可重复） | 每次提交前 |
-| `npm run smoke -- <插件目录> [--query=词] [--settings='{...}']` | **一键 4 阶段真网冒烟检测**：1) 清单与语法 + VM 沙箱校验；2) `latest` / `search`；3) `detail` + 封面图 HTTP 探测 + `chapters`；4) `read` / `resolve` + 电子书文件、首图或音视频流探测 | 写完或修完真实站点连接器、打包安装前 |
+| `npm run smoke -- <插件目录> [--query=词] [--settings='{...}']` | **一键真网冒烟检测**：1) 清单与语法 + VM 沙箱校验；2) `latest` / `search`；3) `detail` + 封面图 HTTP 探测 + `chapters`；4) `read` / `resolve` + 电子书文件、首图或音视频流探测；声明 `ratings` 时自动执行 `lookupRating` 阶段（纯评分插件 2 阶段，混合插件 5 阶段） | 写完或修完真实站点连接器、打包安装前 |
 | `npm run pack -- <插件目录> [输出.zip]` | 仅检查清单和 JS 语法并打包根目录的 `manifest.json` 与 `index.js`（不执行脚本） | 确认测试通过、准备导入手机时 |
 
-`smoke` 在无 `fetch`/`URL`/`Buffer`/`process` 的 Node VM 隔离上下文中运行连接器，并强制检查 Orbis 真实的请求头白名单（发送自定义请求头须在 `manifest.features` 中声明 `account`）与域名授权，帮助你在安装到手机前就发现沙箱兼容问题。常用选项还包括 `--item=<id>`、`--chapter=<id>`、`--timeout=15000`、`--skip-media` 与 `--json`；需要测试本地服务或自建 HTTP 协议栈时，可加 `--unrestricted`（或 `--no-sandbox`）配合 `--header` 与 `--cookie`（详见[第 11 章](#unrestricted)）。不要用离线或真网宿主执行来源不明的未审查脚本。
+`smoke` 在无 `fetch`/`URL`/`Buffer`/`process` 的 Node VM 隔离上下文中运行连接器，并强制检查 Orbis 真实的请求头白名单（发送自定义请求头须在 `manifest.features` 中声明 `account`）与域名授权，帮助你在安装到手机前就发现沙箱兼容问题。常用选项还包括 `--item=<id>`、`--chapter=<id>`、`--rating-title=<标题>`、`--rating-year=<年份>`、`--rating-media=<video|novel|manga|audio>`、`--timeout=15000`、`--skip-media` 与 `--json`；需要测试本地服务或自建 HTTP 协议栈时，可加 `--unrestricted`（或 `--no-sandbox`）配合 `--header` 与 `--cookie`（详见[第 11 章](#unrestricted)）。不要用离线或真网宿主执行来源不明的未审查脚本。
 
 | 场景 | Orbis 中如何安装 |
 | --- | --- |
@@ -934,6 +938,80 @@ export const snippets = {
     },
   }),
 };
+```
+
+<a id="ratings"></a>
+
+## 12. 通用多平台评分与口碑插件（`features: ["ratings"]`）
+
+Orbis 不内置任何商业评分站点，而是提供一套统一的评分与口碑插件契约（`features: ["ratings"]` + `lookupRating(input)`）。开发者可以用同一套接口对接任意获授权的外部评分平台（影视、番剧、书籍、漫画、音乐），用户在 App 中可以同时安装多个独立评分插件：打开作品详情时，宿主会并发调用各评分插件并自动聚合展示各来源的评分卡片、星级分布、榜单排名与短评讨论。
+
+### `lookupRating(input)` 契约与多刻度评分适配
+
+纯评分插件在 `manifest.json` 声明 `"features": ["ratings"]` 后，只需导出 `lookupRating(input)` 与可选 `settings()` 即可通过校验，无需伪造 `search`/`detail`/`chapters`/`resolve`；已有内容连接器也可按需追加 `"ratings"` 成为混合插件。评分支持任意正数刻度 `scale`（默认 `10`，原生兼容 5 分、10 分与 100 分制），宿主按 `score / scale` 统一归一化渲染；未匹配到条目时应规范返回 `null`。
+
+| 方向与字段 | 类型与说明 |
+| --- | --- |
+| 输入 `title` / `originalTitle` | 必填标题与可选原名，用于精确或别名匹配 |
+| 输入 `year` / `season` / `author` | 可选发行年份、季数与作者/导演/演职员，用于区分同名条目 |
+| 输入 `mediaType` / `mediaKind` / `externalIds` | 媒体类型（`video` / `novel` / `manga` / `audio`）、细分类别与外部标准编号映射（如 `catalogId`、`isbn`、`isrc`） |
+| 输入 `maxReviews` / `settings` | 期望返回短评条数上限，以及用户在插件设置中保存的可选 API Key、偏好语言等配置 |
+| 输出 `score` / `scale` / `votes` / `rank` | 评分（`0 <= score <= scale`）、正数刻度（默认 `10`，如 `5` / `10` / `100`）、评价人数与榜单排名（正整数） |
+| 输出 `distribution` / `summary` / `tags` | 可选 5 档或 10 档星级分布数组（非负计数或比例）、口碑摘要与标签列表 |
+| 输出 `provider` / `providerWorkId` / `url` / `reviews` | 来源名称、外部作品 ID、白名单内详情链接，以及支持嵌套 `replies` 的短评列表 `Review[]` |
+
+### 使用 `rating-provider` 模板快速起步与 `smoke --rating-title` 实测
+
+开箱即用的 [rating-provider](../templates/rating-provider/index.js) 模板完整示范了可选 `settings()`（API Key / 语言 / 刻度偏好）、`externalIds` 优先精确匹配、标题 + 年份 + 作者 + 媒体类型加权打分、`host.storage` TTL 缓存去重、多刻度适配与 `verifyUrl` 规范人工校验（详见 [模板说明](../templates/rating-provider/README.md)）：
+
+```sh
+# 1. 创建通用评分插件脚手架
+npm run create -- --template rating-provider \
+  --id org.example.myratings --name "我的评分库" \
+  --origin https://ratings.example.com --out plugins/my-ratings
+
+# 2. 使用 --rating-title / --rating-year / --rating-media 实测评分接口
+npm run smoke -- plugins/my-ratings \
+  --rating-title="星海来信" --rating-year=2026 --rating-media=video
+
+# 3. 输出 JSON 报告或在本地测试服务上附加 --unrestricted
+npm run smoke -- plugins/my-ratings \
+  --rating-title="星海来信" --rating-year=2026 --rating-media=video \
+  --unrestricted --settings='{"baseUrl":"http://127.0.0.1:8080"}' --json
+```
+
+```js
+// 最小评分插件核心示例（全中立示例域名，兼容 5 / 10 / 100 分制与 host.storage 缓存）
+export default function createPlugin(host) {
+  const origin = 'https://ratings.example.com';
+  return {
+    async settings() {
+      return {items: [{key: 'apiKey', title: 'API 密钥（可选）', type: 'secret', secret: true}]};
+    },
+    async lookupRating({title, year, mediaType, externalIds, maxReviews = 5, settings = {}}) {
+      if (!title?.trim()) throw host.error('BAD_INPUT', '缺少作品标题');
+      const key = 'rating:' + (await host.crypto.sha256(`${title}|${year || ''}|${mediaType || ''}`, 'hex')).slice(0, 24);
+      const cached = await host.storage.get(key);
+      if (cached) return JSON.parse(cached);
+      const query = `q=${encodeURIComponent(title.trim())}${year ? '&year=' + encodeURIComponent(year) : ''}` +
+        `${settings.apiKey ? '&api_key=' + encodeURIComponent(settings.apiKey) : ''}`;
+      const res = await host.request({url: `${origin}/v1/search?${query}`, headers: {Accept: 'application/json'}});
+      if (res.status === 403) throw host.error('ACCESS_DENIED', '请完成安全校验', {verifyUrl: origin + '/verify'});
+      if (res.status === 404) return null;
+      if (res.status !== 200) throw host.error('HTTP_ERROR', 'HTTP ' + res.status);
+      const hit = JSON.parse(res.body).items?.[0];
+      if (!hit) return null;
+      const result = {
+        provider: '示例评分库', providerWorkId: String(hit.id), url: `${origin}/works/${encodeURIComponent(hit.id)}`,
+        score: hit.score, scale: hit.scale ?? 10, votes: hit.votes, rank: hit.rank,
+        distribution: hit.distribution, tags: hit.tags,
+        reviews: (hit.reviews ?? []).slice(0, maxReviews), // 支持含 replies 的嵌套短评
+      };
+      await host.storage.set(key, JSON.stringify(result), {ttlMs: 1800_000});
+      return result;
+    },
+  };
+}
 ```
 
 本仓库仅提供技术互操作规范和公版示例，不托管、镜像或推荐任何未经授权的第三方内容仓库。

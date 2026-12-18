@@ -4,7 +4,7 @@ export type Feature = 'browse' | 'filters' | 'account' | 'library' | 'bookshelf'
   | 'tags' | 'authorSearch' | 'tagSearch'
   | 'related' | 'accountProfile' | 'removeFromLibrary' | 'likeReview' | 'spoiler' | 'reviewSort'
   | 'reviews' | 'chapterReviews' | 'postReview' | 'checkIn' | 'lyrics' | 'comments' | 'danmaku'
-  | 'sendDanmaku' | 'liveEmotes';
+  | 'sendDanmaku' | 'liveEmotes' | 'ratings';
 export type Charset = 'utf-8' | 'gbk' | 'gb18030' | 'latin1';
 export interface Manifest {
   id: string; name: string; version: string; apiVersion: '0.1';
@@ -522,6 +522,33 @@ export interface AudioSettingsInput extends PluginInput {}
 export interface ResolveInput extends ChapterInput, AudioSettingsInput {
   title?: string; artist?: string; durationMs?: number; preferredLevel?: string;
 }
+export interface RatingLookupInput extends PluginInput {
+  title: string;
+  originalTitle?: string;
+  year?: string;
+  season?: number;
+  mediaType?: MediaType;
+  mediaKind?: string;
+  author?: string;
+  externalIds?: Record<string, string>;
+  maxReviews?: number;
+}
+export interface RatingLookupResult {
+  provider?: string;
+  providerWorkId?: string;
+  url?: string;
+  score?: number;
+  /** Rating scale ceiling; defaults to 10. Supports 5, 10, 100 or any positive scale. */
+  scale?: number;
+  votes?: number;
+  rank?: number;
+  /** Optional 5-bucket or 10-bucket star distribution (counts or ratios). */
+  distribution?: number[];
+  summary?: string;
+  tags?: string[];
+  /** Optional reviews, including inline nested replies. */
+  reviews?: Review[];
+}
 export interface Plugin {
   /** Optional with account: omit these methods to use the host's cookie/token form. */
   loginUi?(input?: PluginInput): Promise<LoginUi>;
@@ -590,5 +617,7 @@ export interface Plugin {
   }>;
   /** Optional chapter, audio or video comments. */
   comments?(input: PluginInput & {itemId?: string; chapterId: string; page?: number}): Promise<{items: Comment[]; nextPage?: number | null; hasMore?: boolean}>;
+  /** Required when manifest.features contains ratings. Return null when no match is found. */
+  lookupRating?(input: RatingLookupInput): Promise<RatingLookupResult | null>;
 }
 export type PluginFactory = (host: Host) => Plugin;

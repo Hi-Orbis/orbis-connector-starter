@@ -104,6 +104,7 @@ languages 非空。permissions 僅 network；baseUrl 及 mirrors 如有也要匹
 - 非沙箱 / 寬鬆網路模式（僅單外掛信任或全域關閉網路沙箱後生效）支援 host.http.request 自訂方法（PUT/DELETE/PATCH/HEAD）、自訂協定頭、base64 載荷、followRedirects:false、cookieMode:'manual'|'shared' 與 maxBytes（最高 32 MB）；本機聯調可用 npm run smoke -- plugins/<dir> --unrestricted。
 - 6 組通用 host.* 底層能力與範本：除 host.http 外，還內建 host.storage（get/set+ttlMs/remove/keys/clear，上限 128 鍵 / 256 KB）、host.crypto 新增 RFC 原語（sha512/hmacSha1/hmacSha512/aesGcmEncrypt/aesGcmDecrypt/aesCtrEncrypt/aesCtrDecrypt/gzipCompress/gzipDecompress/zlibDeflate）、host.cookies（get/set/clear）、host.runtime（凍結唯讀 platform/apiVersion/unrestricted/userAgent）與 host.sleep(ms)（鉗制 0..10000 ms）；自訂協定源可從 templates/custom-protocol/ 起步。
 - 新能力速查：直播互動用 sendDanmaku / liveEmotes / liveDanmaku.emotes 與擴展 DanmakuComment；評論巢狀回覆用 postReview(parentId/replyToId/replyToAuthor) 與 Review.replies；漫畫重排用 Resource.imageTransform 與 imageTransform/decodeImage；大規模篩選用 FilterGroup.optionGroups 與 {keep:true}。
+- 通用評分外掛（features: ["ratings"]）：實作 lookupRating(input) 回傳 RatingLookupResult | null（支援 5/10/100 任意正數 scale、votes、rank、5/10 檔 distribution、tags 與帶巢狀 replies 的 reviews，支援 host.storage 快取與可選 settings() API Key）；純評分外掛無需匯出 search/detail/chapters/resolve，可從 templates/rating-provider/ 起步並用 npm run smoke -- <dir> --rating-title="..." 驗證。
 - 401 → AUTH_REQUIRED，403 → ACCESS_DENIED（防刷/Cloudflare 挑戰可附白名單 verifyUrl），404 → NOT_FOUND，429 → RATE_LIMITED。
 
 ## 診斷

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {validateManifest, validateMethods, validateResource, validateResult} from '../sdk/validate.mjs';
-import {kinds, loadFixture, query, itemId, chapterId, secondChapterId, api, media, expiry, ebookRoutes} from './fixtures.mjs';
+import {validateManifest, validateMethods, validateRatingResult, validateResource, validateResult} from '../sdk/validate.mjs';
+import {kinds, loadFixture, query, ratingQuery, itemId, chapterId, secondChapterId, api, ratingApi, media, expiry, ebookRoutes} from './fixtures.mjs';
 
 test('novel read accepts EPUB/TXT resources only with declared origins and safe optional basenames', async () => {
   const {manifest} = await loadFixture('novel');
@@ -222,7 +222,7 @@ test('validator rejects incompatible versions, paths, duplicate IDs and looping 
 test('only standard names can opt in to optional controls', async () => {
   const {manifest} = await loadFixture('novel');
   const features = ['browse', 'filters', 'account', 'library', 'bookshelf', 'recommend', 'reviews',
-    'chapterReviews', 'postReview', 'checkIn', 'lyrics', 'comments', 'danmaku'];
+    'chapterReviews', 'postReview', 'checkIn', 'lyrics', 'comments', 'danmaku', 'ratings'];
   validateManifest({...manifest, features});
   validateManifest({...manifest, features: []});
   for (const bad of ['review', '', 1]) assert.throws(() => validateManifest({...manifest, features: [bad]}), /feature/);
@@ -743,4 +743,180 @@ test('custom-protocol template orchestrates all 6 host.* capabilities end-to-end
     return true;
   });
   assert.deepEqual(limitedSlept, []);
+});
+
+test('ratings feature contract validates pure rating providers, multi-scale scores, distributions, nested reviews and null misses', async () => {
+  const {manifest} = await loadFixture('rating-provider');
+  // Pure ratings provider only needs lookupRating (catalog methods optional)
+  validateMethods({lookupRating() {}}, manifest);
+  validateMethods({lookupRating() {}, settings() {}, search() {}}, manifest);
+  assert.throws(() => validateMethods({}, manifest), {message: 'Missing method: lookupRating'});
+  assert.throws(() => validateMethods({lookupRating() {}, search: 'not-fn'}, manifest), /search must be function/);
+
+  // Null empty result is valid
+  assert.equal(validateRatingResult(null, manifest), null);
+  assert.equal(validateResult('lookupRating', null, manifest), null);
+
+  // Valid multi-scale results: 5-point, 10-point (default), 100-point and custom positive scale
+  const baseUrl = ratingApi + '/works/1';
+  validateRatingResult({
+    provider: '示例评分库',
+    providerWorkId: 'w-1',
+    url: baseUrl,
+    score: 8.8,
+    votes: 1200,
+    rank: 5,
+    distribution: [10, 20, 80, 390, 700],
+    summary: '口碑良好',
+    tags: ['科幻', '佳作'],
+    reviews: [{
+      id: 'r1',
+      author: '读者甲',
+      content: '结构紧凑',
+      rating: 9,
+      replies: [{id: 'r1-1', parentId: 'r1', author: '读者乙', replyToAuthor: '读者甲', content: '同感'}],
+    }],
+  }, manifest);
+  validateRatingResult({score: 4.5, scale: 5, votes: 0, distribution: [0.05, 0.1, 0.15, 0.3, 0.4]}, manifest);
+  validateRatingResult({score: 92, scale: 100, distribution: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]}, manifest);
+  validateRatingResult({score: 18, scale: 20}, manifest);
+
+  // Unrestricted URL allowance vs sandbox origin enforcement
+  assert.throws(() => validateRatingResult({score: 8, url: 'http://127.0.0.1:8080/works/1'}, manifest), /origin/);
+  validateRatingResult({score: 8, url: 'http://127.0.0.1:8080/works/1'}, manifest, {unrestricted: true});
+  assert.throws(() => validateRatingResult({score: 8, url: 'javascript:alert(1)'}, manifest, {unrestricted: true}), /http\(s\)/);
+
+  // Invalid values fail validation
+  assert.throws(() => validateRatingResult(undefined, manifest), /object or null/);
+  assert.throws(() => validateRatingResult({score: 12}, manifest), /exceeds scale/);
+  assert.throws(() => validateRatingResult({score: 5.5, scale: 5}, manifest), /exceeds scale/);
+  assert.throws(() => validateRatingResult({score: -1}, manifest), /score/);
+  assert.throws(() => validateRatingResult({score: 5, scale: 0}, manifest), /scale/);
+  assert.throws(() => validateRatingResult({score: 5, scale: -10}, manifest), /scale/);
+  assert.throws(() => validateRatingResult({votes: -1}, manifest), /votes/);
+  assert.throws(() => validateRatingResult({votes: 1.5}, manifest), /votes/);
+  assert.throws(() => validateRatingResult({rank: 0}, manifest), /rank/);
+  assert.throws(() => validateRatingResult({rank: -3}, manifest), /rank/);
+  assert.throws(() => validateRatingResult({distribution: []}, manifest), /distribution/);
+  assert.throws(() => validateRatingResult({distribution: [1, -2, 3]}, manifest), /distribution/);
+  assert.throws(() => validateRatingResult({tags: ['']}, manifest), /tags/);
+  assert.throws(() => validateRatingResult({
+    reviews: [{id: 'dup', author: '甲', content: '1'}, {id: 'dup', author: '乙', content: '2'}],
+  }, manifest), /duplicate/);
+  assert.throws(() => validateRatingResult({
+    reviews: [{
+      id: 'r1', author: '甲', content: '1',
+      replies: [{id: 'c1', author: '乙', content: '2'}, {id: 'c1', author: '丙', content: '3'}],
+    }],
+  }, manifest), /duplicate/);
+});
+
+test('rating-provider template supports multi-signal matching, externalIds, multi-scale scores, storage cache and verifyUrl errors', async () => {
+  const f = await loadFixture('rating-provider');
+
+  // settings exposes apiKey, language, scoreScale and baseUrl
+  const settings = await f.invoke('settings', {});
+  assert.deepEqual(settings.items.map(item => item.key), ['apiKey', 'language', 'scoreScale', 'baseUrl']);
+  assert.equal(settings.items[0].type, 'secret');
+  assert.equal(settings.items[3].role, 'baseUrl');
+
+  // 1. Multi-signal search picks exact video 2026 match over high-vote audio distractor and caches in host.storage
+  const hit = await f.invoke('lookupRating', {
+    ...ratingQuery,
+    settings: {apiKey: 'demo-key', language: 'en-US'},
+  });
+  assert.equal(hit.provider, '示例评分库');
+  assert.equal(hit.providerWorkId, 'work-2026');
+  assert.equal(hit.url, ratingApi + '/works/work-2026');
+  assert.equal(hit.score, 8.9);
+  assert.equal(hit.scale, 10);
+  assert.equal(hit.votes, 12480);
+  assert.equal(hit.rank, 18);
+  assert.deepEqual(hit.distribution, [120, 280, 960, 4120, 7000]);
+  assert.equal(hit.reviews.length, 2);
+  assert.equal(hit.reviews[0].replies[0].replyToAuthor, '观影笔记');
+  assert.equal(f.calls.length, 2);
+  assert.ok(f.calls[0].url.includes('api_key=demo-key'));
+  assert.equal(f.calls[0].headers['Accept-Language'], 'en-US');
+
+  // Cached repeat lookup makes 0 additional network calls
+  const cachedHit = await f.invoke('lookupRating', {
+    ...ratingQuery,
+    settings: {apiKey: 'demo-key', language: 'en-US'},
+  });
+  assert.deepEqual(cachedHit, hit);
+  assert.equal(f.calls.length, 2);
+
+  // 2. Score rescaling via settings.scoreScale (10 -> 5 and 10 -> 100)
+  const scaled5 = await f.invoke('lookupRating', {...ratingQuery, settings: {scoreScale: '5'}});
+  assert.equal(scaled5.scale, 5);
+  assert.equal(scaled5.score, 4.5);
+  const scaled100 = await f.invoke('lookupRating', {...ratingQuery, settings: {scoreScale: '100'}});
+  assert.equal(scaled100.scale, 100);
+  assert.equal(scaled100.score, 89);
+
+  // 3. Direct externalIds match (5-point scale & 100-point scale with 10-bucket distribution)
+  const byCatalog = await f.invoke('lookupRating', {
+    title: '短剧示例',
+    mediaType: 'video',
+    externalIds: {catalogId: 'cat-2026'},
+  });
+  assert.equal(byCatalog.providerWorkId, 'work-cat-2026');
+  assert.equal(byCatalog.score, 4.5);
+  assert.equal(byCatalog.scale, 5);
+
+  const byIsbn = await f.invoke('lookupRating', {
+    title: '海岛手记',
+    mediaType: 'novel',
+    externalIds: {isbn: '978-0-00-000001-0'},
+  });
+  assert.equal(byIsbn.providerWorkId, 'book-101');
+  assert.equal(byIsbn.score, 91);
+  assert.equal(byIsbn.scale, 100);
+  assert.equal(byIsbn.distribution.length, 10);
+
+  // 4. Unmatched title returns null and caches the miss
+  const beforeMiss = f.calls.length;
+  assert.equal(await f.invoke('lookupRating', {title: '不存在的作品', mediaType: 'video'}), null);
+  assert.equal(f.calls.length, beforeMiss + 1);
+  assert.equal(await f.invoke('lookupRating', {title: '不存在的作品', mediaType: 'video'}), null);
+  assert.equal(f.calls.length, beforeMiss + 1);
+
+  // 5. Input & HTTP error paths (BAD_INPUT, AUTH_REQUIRED, ACCESS_DENIED+verifyUrl, CAPTCHA_REQUIRED+verifyUrl, RATE_LIMITED, PARSE_ERROR)
+  await assert.rejects(f.plugin.lookupRating({title: '  '}), {code: 'BAD_INPUT'});
+
+  const unauth = await loadFixture('rating-provider', {response: {status: 401, headers: {}, body: ''}});
+  await assert.rejects(unauth.plugin.lookupRating(ratingQuery), {code: 'AUTH_REQUIRED'});
+
+  const verify = await loadFixture('rating-provider', {
+    response: {status: 403, headers: {'Content-Type': 'application/json'}, body: JSON.stringify({verifyPath: '/verify/check'})},
+  });
+  await assert.rejects(verify.plugin.lookupRating(ratingQuery), err => {
+    assert.equal(err.code, 'ACCESS_DENIED');
+    assert.equal(err.verifyUrl, ratingApi + '/verify/check');
+    return true;
+  });
+
+  const captcha = await loadFixture('rating-provider', {
+    response: {status: 403, headers: {'Content-Type': 'application/json'}, body: JSON.stringify({verifyPath: '/captcha/challenge', captcha: true})},
+  });
+  await assert.rejects(captcha.plugin.lookupRating(ratingQuery), err => {
+    assert.equal(err.code, 'CAPTCHA_REQUIRED');
+    assert.equal(err.verifyUrl, ratingApi + '/captcha/challenge');
+    return true;
+  });
+
+  const limited = await loadFixture('rating-provider', {
+    response: {status: 429, headers: {'Retry-After': '45'}, body: ''},
+  });
+  await assert.rejects(limited.plugin.lookupRating(ratingQuery), err => {
+    assert.equal(err.code, 'RATE_LIMITED');
+    assert.equal(err.retryAfterMs, 45000);
+    return true;
+  });
+
+  const broken = await loadFixture('rating-provider', {
+    response: {status: 200, headers: {}, body: '<html>blocked</html>'},
+  });
+  await assert.rejects(broken.plugin.lookupRating(ratingQuery), {code: 'PARSE_ERROR'});
 });

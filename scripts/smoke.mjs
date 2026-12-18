@@ -8,7 +8,7 @@ import {parseArgs} from 'node:util';
 import vm from 'node:vm';
 import {validatePackageFiles} from '../market/package.mjs';
 import {createCookieStore, createTestHost} from '../sdk/host-helpers.mjs';
-import {originMatches, unrestrictedUrlMatches, validateMethods, validateResource, validateResult} from '../sdk/validate.mjs';
+import {originMatches, unrestrictedUrlMatches, validateMethods, validateRatingResult, validateResource, validateResult} from '../sdk/validate.mjs';
 
 const USAGE = [
   '用法：',
@@ -20,6 +20,9 @@ const USAGE = [
   '  --settings <JSON>       传入插件设置的 JSON 对象，例如 \'{"region":"0","imageFormat":"1"}\'',
   '  --item <itemId>         指定第 3 步详情与目录使用的作品 ID（默认取列表第一项）',
   '  --chapter <id>          指定第 4 步阅读或解析使用的章节 ID（默认取目录第一项）',
+  '  --rating-title <标题>   评分查询标题（声明 ratings 能力时使用，默认中立测试词「星海来信」）',
+  '  --rating-year <年份>    评分查询年份（可选，如 2026）',
+  '  --rating-media <类型>   评分查询媒体类型（video | novel | manga | audio，默认取清单 mediaType）',
   '  --timeout <毫秒>        单次网络请求超时时间（默认 15000）',
   '  --unrestricted          非沙箱宽松网络模式（允许 http://、本机/局域网、自定义方法/请求头、',
   '  --no-sandbox            followRedirects:false、base64 载荷、cookieMode:"manual" 及完整响应头）',
@@ -29,6 +32,9 @@ const USAGE = [
   '  --json                  以 JSON 格式输出完整检测报告',
   '  --help                  显示帮助',
 ].join('\n');
+
+const VALID_RATING_MEDIA = new Set(['novel', 'manga', 'video', 'audio']);
+const DEFAULT_RATING_TITLE = '星海来信';
 
 const PUBLIC_HEADERS = new Set(['referer', 'accept', 'accept-language', 'user-agent', 'origin']);
 const FORBIDDEN_HEADERS = new Set(['host', 'connection', 'content-length', 'transfer-encoding', 'range', 'accept-encoding']);
@@ -461,6 +467,12 @@ function createLiveHost({
 export async function smokePlugin(pluginDir, options = {}) {
   const dir = resolve(pluginDir);
   const query = typeof options.query === 'string' ? options.query.trim() : '';
+  const ratingTitle = typeof options.ratingTitle === 'string' ? options.ratingTitle.trim() : '';
+  const ratingYear = typeof options.ratingYear === 'string' ? options.ratingYear.trim() : '';
+  const ratingMedia = typeof options.ratingMedia === 'string' ? options.ratingMedia.trim() : '';
+  if (ratingMedia && !VALID_RATING_MEDIA.has(ratingMedia)) {
+    throw new Error('--rating-media 仅支持 video | novel | manga | audio');
+  }
   const userSettings = options.settings && typeof options.settings === 'object' ? options.settings : {};
   const timeoutMs = Number.isFinite(options.timeoutMs) && options.timeoutMs > 0 ? options.timeoutMs : 15000;
   const skipMedia = Boolean(options.skipMedia);
@@ -578,11 +590,95 @@ export async function smokePlugin(pluginDir, options = {}) {
   });
 
   if (s1.status !== 'passed') {
-    return {passed: false, mode, totalLatencyMs: Date.now() - totalStart, manifest, stages};
+    return {passed: false, mode, expectedStages: 4, totalLatencyMs: Date.now() - totalStart, manifest, stages};
+  }
+
+  const hasRatings = Boolean(manifest.features?.includes('ratings'));
+  const isBook = manifest.mediaType === 'novel' || manifest.mediaType === 'manga';
+  const contentMethod = isBook ? 'read' : 'resolve';
+  const hasCatalog = typeof plugin.search === 'function' &&
+    typeof plugin.detail === 'function' &&
+    typeof plugin.chapters === 'function' &&
+    typeof plugin[contentMethod] === 'function';
+  const expectedStages = (hasCatalog ? 4 : 1) + (hasRatings ? 1 : 0);
+
+  let sampleItem = null;
+
+  async function runRatingStage(stageId) {
+    return runStage(stageId, 'lookupRating', async () => {
+      runtime.resetCounter();
+      const title = ratingTitle || sampleItem?.title || query || DEFAULT_RATING_TITLE;
+      const mediaType = ratingMedia || manifest.mediaType;
+      const input = methodInput({
+        title,
+        mediaType,
+        ...(ratingYear ? {year: ratingYear} : {}),
+        ...(options.ratingAuthor ? {author: options.ratingAuthor} : {}),
+        ...(options.ratingExternalIds ? {externalIds: options.ratingExternalIds} : {}),
+        maxReviews: Number.isSafeInteger(options.maxReviews) && options.maxReviews >= 0 ? options.maxReviews : 5,
+      });
+      const rating = validateRatingResult(
+        await plugin.lookupRating(input),
+        runtime.effectiveManifest,
+        validateOpts
+      );
+      if (rating === null) {
+        return {
+          summary: `「${title}」(${mediaType}${ratingYear ? `, ${ratingYear}` : ''}) · 未匹配到评分条目（null）`,
+          query: {title, year: ratingYear || null, mediaType},
+          matched: false,
+          provider: null,
+          providerWorkId: null,
+          url: null,
+          score: null,
+          scale: null,
+          votes: null,
+          rank: null,
+          distribution: null,
+          tags: [],
+          reviewCount: 0,
+        };
+      }
+      const scale = rating.scale ?? 10;
+      const score = rating.score ?? null;
+      const votes = rating.votes ?? null;
+      const rank = rating.rank ?? null;
+      const reviewCount = Array.isArray(rating.reviews) ? rating.reviews.length : 0;
+      const parts = [
+        `「${title}」(${mediaType}${ratingYear ? `, ${ratingYear}` : ''})`,
+        ...(rating.provider ? [rating.provider] : []),
+        score !== null ? `评分 ${score}/${scale}` : `刻度 ${scale}（无评分）`,
+        votes !== null ? `${votes} 人评价` : '评价人数未知',
+        ...(rank !== null ? [`排名 #${rank}`] : []),
+        ...(Array.isArray(rating.distribution) ? [`${rating.distribution.length} 档分布`] : []),
+        `短评 ${reviewCount} 条`,
+      ];
+      return {
+        summary: parts.join(' · '),
+        query: {title, year: ratingYear || null, mediaType},
+        matched: true,
+        provider: rating.provider ?? null,
+        providerWorkId: rating.providerWorkId ?? null,
+        url: rating.url ?? null,
+        score,
+        scale,
+        votes,
+        rank,
+        distribution: rating.distribution ?? null,
+        tags: rating.tags ?? [],
+        reviewCount,
+      };
+    });
+  }
+
+  // Pure rating-provider plugins run Stage 1 (manifest & check) + Stage 2 (lookupRating).
+  if (hasRatings && !hasCatalog) {
+    await runRatingStage(2);
+    const passed = stages.length === expectedStages && stages.every(s => s.status === 'passed');
+    return {passed, mode, expectedStages, totalLatencyMs: Date.now() - totalStart, manifest, stages};
   }
 
   // Stage 2: browse (latest) &/or search
-  let sampleItem = null;
   const s2 = await runStage(2, 'browse & search', async () => {
     const canBrowse = Boolean(manifest.features?.includes('browse'));
     if (!canBrowse && !query) {
@@ -623,7 +719,7 @@ export async function smokePlugin(pluginDir, options = {}) {
   });
 
   if (s2.status !== 'passed') {
-    return {passed: false, mode, totalLatencyMs: Date.now() - totalStart, manifest, stages};
+    return {passed: false, mode, expectedStages, totalLatencyMs: Date.now() - totalStart, manifest, stages};
   }
 
   // Stage 3: detail, cover verification & chapters
@@ -672,13 +768,12 @@ export async function smokePlugin(pluginDir, options = {}) {
   });
 
   if (s3.status !== 'passed') {
-    return {passed: false, mode, totalLatencyMs: Date.now() - totalStart, manifest, stages};
+    return {passed: false, mode, expectedStages, totalLatencyMs: Date.now() - totalStart, manifest, stages};
   }
 
   // Stage 4: read (novel / manga) or resolve (video / audio)
   const targetChapterId = options.chapterId || sampleChapter.id;
-  const isBook = manifest.mediaType === 'novel' || manifest.mediaType === 'manga';
-  await runStage(4, isBook ? 'read' : 'resolve', async () => {
+  const s4 = await runStage(4, isBook ? 'read' : 'resolve', async () => {
     runtime.resetCounter();
     if (isBook) {
       const readInput = methodInput({itemId: targetItemId, chapterId: targetChapterId});
@@ -756,8 +851,13 @@ export async function smokePlugin(pluginDir, options = {}) {
     };
   });
 
-  const passed = stages.length === 4 && stages.every(s => s.status === 'passed');
-  return {passed, mode, totalLatencyMs: Date.now() - totalStart, manifest, stages};
+  // Optional Stage 5 for hybrid catalog + ratings plugins
+  if (hasRatings && s4.status === 'passed') {
+    await runRatingStage(5);
+  }
+
+  const passed = stages.length === expectedStages && stages.every(s => s.status === 'passed');
+  return {passed, mode, expectedStages, totalLatencyMs: Date.now() - totalStart, manifest, stages};
 }
 
 function printReport(report) {
@@ -765,13 +865,14 @@ function printReport(report) {
     ? `${report.manifest.name} (${report.manifest.id} v${report.manifest.version})`
     : 'Orbis 连接器冒烟测试';
   const mode = report.mode || 'sandbox';
+  const total = report.expectedStages ?? report.stages.length;
   console.log(`\n=== Orbis Smoke Test [${mode}]: ${title} ===`);
   for (const stage of report.stages) {
     const icon = stage.status === 'passed' ? 'PASS' : 'FAIL';
     const body = stage.status === 'passed'
       ? stage.summary
       : `[${stage.code}] ${stage.message}`;
-    console.log(`  [${stage.id}/4] ${icon} ${stage.title} (${stage.latencyMs}ms) — ${body}`);
+    console.log(`  [${stage.id}/${total}] ${icon} ${stage.title} (${stage.latencyMs}ms) — ${body}`);
     if (stage.status === 'passed' && stage.firstItem?.coverUrl) {
       console.log(`        cover: ${stage.firstItem.coverUrl}`);
     }
@@ -781,8 +882,11 @@ function printReport(report) {
     if (stage.status === 'passed' && stage.primarySource?.url) {
       console.log(`        stream: ${stage.primarySource.url}`);
     }
+    if (stage.status === 'passed' && stage.title === 'lookupRating' && stage.url) {
+      console.log(`        rating: ${stage.url}`);
+    }
   }
-  console.log(`\n结果: ${report.passed ? 'ALL PASSED (4/4)' : 'FAILED'} · 模式 ${mode} · 总耗时 ${report.totalLatencyMs}ms\n`);
+  console.log(`\n结果: ${report.passed ? `ALL PASSED (${total}/${total})` : 'FAILED'} · 模式 ${mode} · 总耗时 ${report.totalLatencyMs}ms\n`);
 }
 
 async function main(argv) {
@@ -794,6 +898,9 @@ async function main(argv) {
       settings: {type: 'string', short: 's'},
       item: {type: 'string'},
       chapter: {type: 'string'},
+      'rating-title': {type: 'string'},
+      'rating-year': {type: 'string'},
+      'rating-media': {type: 'string'},
       timeout: {type: 'string'},
       unrestricted: {type: 'boolean'},
       'no-sandbox': {type: 'boolean'},
@@ -822,6 +929,10 @@ async function main(argv) {
   if (!Number.isFinite(timeoutMs) || timeoutMs < 1000) {
     throw new Error('--timeout 必须是 >= 1000 的毫秒数');
   }
+  const ratingMedia = values['rating-media'] ?? '';
+  if (ratingMedia && !VALID_RATING_MEDIA.has(ratingMedia)) {
+    throw new Error('--rating-media 仅支持 video | novel | manga | audio');
+  }
   const headers = parseHeaderEntries(values.header ?? []);
   const cookie = values.cookie ?? '';
   if (/[\r\n]/.test(cookie)) {
@@ -831,6 +942,9 @@ async function main(argv) {
 
   const report = await smokePlugin(positionals[0], {
     query: values.query ?? '',
+    ratingTitle: values['rating-title'] ?? '',
+    ratingYear: values['rating-year'] ?? '',
+    ratingMedia,
     settings,
     itemId: values.item,
     chapterId: values.chapter,

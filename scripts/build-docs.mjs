@@ -17,7 +17,7 @@ ${types.slice(types.indexOf('export interface Request'), types.indexOf('export t
   .replace(/interface (?!Host\b|HostCrypto\b|HostHtml\b|HostStorage\b|HostCookies\b|HostRuntime\b)[^{]+\{[^{}]+\}/g, s => s.replace(/\s+/g,' ')).trim()}`;
 
 const fence = (lang, code) => '```' + lang + '\n' + code.trimEnd() + '\n```';
-const examples = await Promise.all(['novel-html','novel-ebook','novel','manga','video','audio','custom-protocol'].map(async name => {
+const examples = await Promise.all(['novel-html','novel-ebook','novel','manga','video','audio','custom-protocol','rating-provider'].map(async name => {
   const root = 'templates/' + name + '/';
   return '## ' + name + '\n\nmanifest.json\n' + fence('json', await read(root + 'manifest.json')) +
     '\n\nindex.js\n' + fence('js', await read(root + 'index.js'));

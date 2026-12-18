@@ -2,7 +2,7 @@
 
 이용 권한이 있는 작품 하나를 고릅니다. 검색하고 상세 정보를 연 다음 한 장을 읽거나 한 곡을 재생해 보세요. 순위, 필터, 가사, 로그인은 이 과정이 제대로 작동한 뒤에 추가합니다.
 
-1. [템플릿 6종으로 10분 안에 시작하기](#start)
+1. [템플릿 8종으로 10분 안에 시작하기](#start)
 2. [선택 기능 목록: manifest.features](#features)
 3. [HTML 선택자, 내장 JSON, SSR과 GBK](#data)
 4. [재생 경로, 미러와 탐색 화면의 도메인 전환](#lines)
@@ -13,10 +13,11 @@
 9. [단일 파일 JavaScript 확장 호환성](#compat)
 10. [표준 CMS VOD API(XML/JSON) 및 순수 데이터 미디어 매니페스트](#cms-vod)
 11. [비샌드박스 완화 모드 및 사용자 지정 요청 클라이언트 가이드](#unrestricted)
+12. [범용 멀티 플랫폼 평점·리뷰 플러그인](#ratings)
 
 <a id="start"></a>
 
-## 1. 템플릿 6종으로 10분 안에 시작하기
+## 1. 템플릿 8종으로 10분 안에 시작하기
 
 AI에 초안을 맡기려면 개발자 노트에서 ‘AI 프롬프트 복사’를 누르고 목록, 상세 정보, 목차, 본문 또는 재생 응답에서 민감 정보를 제거한 뒤 첨부하세요. 필드가 빠졌다면 예제부터 보충하고 7장에 따라 검증합니다.
 
@@ -44,6 +45,8 @@ npm run create -- --template novel --id org.example.books \
 | [manga](../templates/manga/index.js) | 회차별 이미지와 필요한 Referer를 페이지 순서대로 지정하고 CDN 선언 | `read`가 `{kind:'manga',pages:[{url:'https://img.example.com/page-1.jpg'}]}` 반환 |
 | [video](../templates/video/index.js) | 시즌, 회차, 재생 경로를 구분. `resolve`는 MP4·FLV·MKV·WebM·QuickTime·MPEG-TS·HLS·DASH를 지원하며 라이브/실시간 탄막과 세로 영상 메타데이터 추가 가능. 자막은 별도 배열, 없으면 `[]` | 한 회차나 라이브 방송에서 재생 경로 전환 |
 | [audio](../templates/audio/index.js) | 앨범, 재생 목록, 곡을 구분. `resolve`에 허가된 음원을 지정하고 `durationMs`는 밀리초 사용 | 한 곡 전체를 재생하거나 미리 듣기를 `trial:true`로 표시 |
+| [custom-protocol](../templates/custom-protocol/index.js) | 핸드셰이크·서명·암호화·경로를 맞추고 로컬 점검 시 `--unrestricted` 추가 | 6개 `host.*` 기본 API로 커스텀 프로토콜 전체 흐름 실행 |
+| [rating-provider](../templates/rating-provider/index.js) | `features: ["ratings"]`를 선언하고 외부 평점 검색·다중 만점 척도·분포·리뷰를 매핑 | `lookupRating`이 다중 척도 평점과 중첩 답글 리뷰, 미일치 시 `null` 반환 |
 
 공통 진입점은 `search({query,page,filter})`, `detail({itemId})`, `chapters({itemId,page})`입니다. 목록과 목차는 `{items,nextPage}`를 반환합니다. 1페이지부터 시작하고 마지막은 `nextPage: null`로 지정합니다. 작품, 장, 회차, 곡에는 원본 서비스의 고정 ID를 쓰고 제목, 배열 인덱스, 임시 URL은 쓰지 않습니다. 목차는 페이지당 최대 1,000개, 전체 고유 ID는 최대 10,000개입니다. `browse`, `filters`, `lyrics` 등을 선언하면 해당 메서드도 구현합니다. 상세 정보 ID는 입력과 같아야 합니다. [타입 정의](../sdk/fanfan.d.ts)를 참고하세요.
 
@@ -116,6 +119,7 @@ Orbis는 선언하고 구현한 기능만 표시합니다. 예를 들어 `"featu
 | `lyrics` | `lyrics({itemId,chapterId})`가 가사와 형식을 반환합니다. |
 | `comments` | `comments({itemId,chapterId,page})`가 곡, 영상, 장의 페이지네이션 댓글을 `{items,nextPage,hasMore}`로 반환합니다. |
 | `danmaku` | `searchDanmaku({query,episode})`는 항목마다 `animeId,animeTitle,episodes`가 있는 `{animes}`를 반환합니다. `getDanmaku({episodeId})`의 예는 `{comments:[{timeMs:1200,text:'바닷바람'}]}`입니다. VOD 탄막은 `VideoContent.danmaku` / `source.danmaku`로도 제공하며 실시간 탄막은 4장을 참고하세요. |
+| `ratings` | `lookupRating(input)`이 `RatingLookupResult \| null`(5/10/100 등 임의 양수 만점 척도, `distribution` 별점 분포, `rank`, `tags`, 중첩 `replies` 포함 `reviews`)을 반환합니다. 순수 평점 플러그인은 `lookupRating`과 선택 `settings`만 내보내면 됩니다([12장](#ratings) 참고). |
 
 서평 페이지는 `{items,nextPage}`입니다. 항목마다 `id,author,content`가 필요하며 `liked,likeCount,spoiler,sort`는 선택 사항입니다. 쓰기는 서버 확인 후에만 `{ok:true}`를 반환합니다. 별도 `features` 선언 없이 쓸 수 있는 선택 메서드로 `checkUpdate({itemId,url})`(가벼운 `{update}` 갱신 확인), `resolveShareUrl({url,shareUrl})`(승인된 영상 공유 링크 해석), `pollLiveDanmaku` / `parseLiveDanmaku`(실시간 탄막), `logout()`(원격 로그아웃)도 있습니다. 다음 연동 필터를 팩토리가 반환하는 객체에 추가하세요. 서버에는 표시명 대신 옵션 키를 보내고 유형을 바꾸면 더 이상 유효하지 않은 선택은 무시합니다.
 
@@ -482,12 +486,12 @@ npm run pack -- plugins/my-books my-books.zip
 
 | 명령 | 검증 범위 | 시점 |
 | --- | --- | --- |
-| `npm run check` | 오프라인 예제로 공식 템플릿 6종의 매니페스트와 메서드 규격 검증 | SDK나 템플릿 수정 후 |
+| `npm run check` | 오프라인 예제로 공식 템플릿 8종의 매니페스트와 메서드 규격 검증 | SDK나 템플릿 수정 후 |
 | `npm test` | 민감 정보를 제거한 반복 가능한 오프라인 단위 테스트 | 커밋 전 |
-| `npm run smoke -- <dir> [--query=검색어] [--settings='{...}']` | 실제 연결 4단계: 매니페스트·구문·VM 검사 → `latest` / `search` → `detail`, 표지 HTTP 검사, `chapters` → `read` / `resolve` 및 전자책, 첫 이미지 또는 스트림 확인 | 구현이나 수정 후, 설치 전 |
+| `npm run smoke -- <dir> [--query=검색어] [--settings='{...}']` | 실제 연결 점검: 매니페스트·구문·VM 검사 → `latest` / `search` → `detail`, 표지 HTTP 검사, `chapters` → `read` / `resolve` 및 전자책·첫 이미지·스트림 확인. `ratings` 선언 시 `lookupRating` 단계 자동 실행(순수 평점은 2단계, 혼합은 5단계) | 구현이나 수정 후, 설치 전 |
 | `npm run pack -- <dir> [출력.zip]` | 매니페스트와 구문을 확인한 뒤 루트의 `manifest.json`과 `index.js`를 실행하지 않고 패키징 | 테스트 후 휴대폰으로 가져오기 전 |
 
-`smoke`는 `fetch`, `URL`, `Buffer`, `process`가 없는 Node VM에서 실행되며 Orbis의 요청 헤더 및 도메인 제한을 적용합니다. 사용자 지정 헤더에는 `manifest.features`의 `account`가 필요합니다. `--item=<id>`, `--chapter=<id>`, `--timeout=15000`, `--skip-media`, `--json`도 사용할 수 있으며, 로컬 서버나 사용자 지정 HTTP 프로토콜을 점검할 때는 `--unrestricted`(또는 `--no-sandbox`)와 `--header`·`--cookie`를 함께 사용하세요([11장](#unrestricted) 참고). 어떤 호스트에서도 검토하지 않은 스크립트는 실행하지 마세요.
+`smoke`는 `fetch`, `URL`, `Buffer`, `process`가 없는 Node VM에서 실행되며 Orbis의 요청 헤더 및 도메인 제한을 적용합니다. 사용자 지정 헤더에는 `manifest.features`의 `account`가 필요합니다. `--item=<id>`, `--chapter=<id>`, `--rating-title=<제목>`, `--rating-year=<연도>`, `--rating-media=<video|novel|manga|audio>`, `--timeout=15000`, `--skip-media`, `--json`도 사용할 수 있으며, 로컬 서버나 사용자 지정 HTTP 프로토콜을 점검할 때는 `--unrestricted`(또는 `--no-sandbox`)와 `--header`·`--cookie`를 함께 사용하세요([11장](#unrestricted) 참고). 어떤 호스트에서도 검토하지 않은 스크립트는 실행하지 마세요.
 
 | 상황 | 설치 방법 |
 | --- | --- |
@@ -932,6 +936,80 @@ export const snippets = {
     },
   }),
 };
+```
+
+<a id="ratings"></a>
+
+## 12. 범용 멀티 플랫폼 평점·리뷰 플러그인(`features: ["ratings"]`)
+
+Orbis는 상용 평점 사이트를 기본 내장하지 않고, 하나의 범용 평점·리뷰 계약(`features: ["ratings"]` + `lookupRating(input)`)을 제공합니다. 개발자는 동일한 인터페이스로 영화·드라마·애니메이션·도서·만화·음악을 다루는 임의의 허가된 외부 평점 플랫폼을 연결할 수 있으며, 사용자는 앱에 여러 독립 평점 플러그인을 동시에 설치할 수 있습니다. 작품 상세 화면을 열면 호스트가 각 평점 플러그인을 병렬 호출해 점수 카드, 별점 분포, 순위, 한줄평을 자동으로 집계합니다.
+
+### `lookupRating(input)` 규격과 다중 만점 척도 대응
+
+순수 평점 플러그인은 `manifest.json`에 `"features": ["ratings"]`를 선언하고 `lookupRating(input)`과 선택적 `settings()`만 내보내면 검증을 통과합니다(임시 `search`/`detail`/`chapters`/`resolve` 불필요). 기존 카탈로그 커넥터에 `"ratings"`를 추가해 혼합형으로 구성할 수도 있습니다. 점수는 임의 양수 `scale`(기본 `10`, 5점·10점·100점제 모두 지원)을 허용하며 일치 항목이 없을 때는 `null`을 반환합니다.
+
+| 구분 및 필드 | 타입과 설명 |
+| --- | --- |
+| 입력 `title` / `originalTitle` | 필수 제목과 선택적 원제(정확 일치 및 별칭 매칭용) |
+| 입력 `year` / `season` / `author` | 선택적 공개 연도, 시즌 번호, 저자/감독/출연진(동명 작품 구분용) |
+| 입력 `mediaType` / `mediaKind` / `externalIds` | 미디어 유형(`video` / `novel` / `manga` / `audio`), 세부 분류, 표준 외부 ID 맵(`catalogId`, `isbn`, `isrc` 등) |
+| 입력 `maxReviews` / `settings` | 요청 리뷰 최대 건수와 선택적 API 키·선호 언어 등 플러그인 설정값 |
+| 출력 `score` / `scale` / `votes` / `rank` | 점수(`0 <= score <= scale`), 양수 만점 척도(기본 `10`, 예: `5` / `10` / `100`), 참여 인원, 양의 정수 순위 |
+| 출력 `distribution` / `summary` / `tags` | 선택적 5구간 또는 10구간 별점 분포 배열(음이 아닌 건수 또는 비율), 요약, 태그 목록 |
+| 출력 `provider` / `providerWorkId` / `url` / `reviews` | 제공처 이름, 외부 작품 ID, 허용 출처 내 상세 URL, 중첩 `replies`를 지원하는 `Review[]` |
+
+### `rating-provider` 템플릿으로 시작하고 `smoke --rating-title`로 점검하기
+
+바로 사용할 수 있는 [rating-provider](../templates/rating-provider/index.js) 템플릿은 선택적 `settings()`(API 키·선호 언어·만점 척도 변환), `externalIds` 우선 매칭, 제목+연도+저자+미디어 유형 가중치 매칭, `host.storage` TTL 캐싱, 다중 척도 변환, `verifyUrl` 기반 수동 보안 검증 흐름을 보여 줍니다([템플릿 안내](../templates/rating-provider/README.md) 참고):
+
+```sh
+# 1. 범용 평점 플러그인 스캐폴드 생성
+npm run create -- --template rating-provider \
+  --id org.example.myratings --name "샘플 평점 라이브러리" \
+  --origin https://ratings.example.com --out plugins/my-ratings
+
+# 2. --rating-title / --rating-year / --rating-media로 평점 조회 점검
+npm run smoke -- plugins/my-ratings \
+  --rating-title="별바다의 편지" --rating-year=2026 --rating-media=video
+
+# 3. JSON 보고서 출력 또는 로컬 테스트 서버 연결(--unrestricted)
+npm run smoke -- plugins/my-ratings \
+  --rating-title="별바다의 편지" --rating-year=2026 --rating-media=video \
+  --unrestricted --settings='{"baseUrl":"http://127.0.0.1:8080"}' --json
+```
+
+```js
+// 최소 평점 플러그인 예제(중립 도메인, 5/10/100점제 및 host.storage 캐시 지원)
+export default function createPlugin(host) {
+  const origin = 'https://ratings.example.com';
+  return {
+    async settings() {
+      return {items: [{key: 'apiKey', title: 'API 키(선택)', type: 'secret', secret: true}]};
+    },
+    async lookupRating({title, year, mediaType, externalIds, maxReviews = 5, settings = {}}) {
+      if (!title?.trim()) throw host.error('BAD_INPUT', '작품 제목이 필요합니다');
+      const key = 'rating:' + (await host.crypto.sha256(`${title}|${year || ''}|${mediaType || ''}`, 'hex')).slice(0, 24);
+      const cached = await host.storage.get(key);
+      if (cached) return JSON.parse(cached);
+      const query = `q=${encodeURIComponent(title.trim())}${year ? '&year=' + encodeURIComponent(year) : ''}` +
+        `${settings.apiKey ? '&api_key=' + encodeURIComponent(settings.apiKey) : ''}`;
+      const res = await host.request({url: `${origin}/v1/search?${query}`, headers: {Accept: 'application/json'}});
+      if (res.status === 403) throw host.error('ACCESS_DENIED', '보안 확인을 완료해 주세요', {verifyUrl: origin + '/verify'});
+      if (res.status === 404) return null;
+      if (res.status !== 200) throw host.error('HTTP_ERROR', 'HTTP ' + res.status);
+      const hit = JSON.parse(res.body).items?.[0];
+      if (!hit) return null;
+      const result = {
+        provider: '샘플 평점 라이브러리', providerWorkId: String(hit.id), url: `${origin}/works/${encodeURIComponent(hit.id)}`,
+        score: hit.score, scale: hit.scale ?? 10, votes: hit.votes, rank: hit.rank,
+        distribution: hit.distribution, tags: hit.tags,
+        reviews: (hit.reviews ?? []).slice(0, maxReviews), // 중첩 replies 지원
+      };
+      await host.storage.set(key, JSON.stringify(result), {ttlMs: 1800_000});
+      return result;
+    },
+  };
+}
 ```
 
 이 저장소는 상호 운용 규격과 퍼블릭 도메인 예제를 제공합니다. 허가받지 않은 제3자 콘텐츠 저장소를 호스팅하거나 미러링하거나 추천하지 않습니다.
