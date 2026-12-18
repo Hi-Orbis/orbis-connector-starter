@@ -26,7 +26,7 @@
 https://hi-orbis.github.io/orbis-connector-starter/index.json
 ```
 
-訂閱只新增目錄；安裝時逐項核對網域。已有本機 `.zip`？在「我的 → 來源管理 → 安裝外掛程式」選擇檔案並確認權限即可。訂閱目錄免費，來源自身的帳號和存取條件仍然適用。
+訂閱只新增目錄；安裝時逐項核對網域。已有本機 `.zip`？在「我的 → 來源管理 → 安裝外掛程式」選擇檔案並確認權限即可。訂閱目錄免費，來源自身的帳號和存取條件仍然適用。此外，Orbis 原生支援直接匯入獲授權的標準 CMS VOD 介面（`type: 0` XML / `type: 1` JSON，`/provide/vod/`）與純資料單倉/多倉媒體清單（`sites` / `lives` / `urls` / `storeHouse`）；為保障跨端一致性與使用者資產安全，宿主僅執行純資料介面與受控 JS 沙箱，不執行外部 `jar`/`spider` 原生位元組碼。嚴格的網域白名單（`network.origins`）、獨立加密 Vault 隔離與零本機檔案存取，不僅為了應用商店合規，更是為了防止惡意腳本竊取其他站點 Cookie/憑證、掃描家庭路由器/NAS 或讀取你的本機私密書庫。
 
 ## 隨包提供的三個連接器
 
@@ -44,8 +44,8 @@ https://hi-orbis.github.io/orbis-connector-starter/index.json
 | --- | --- |
 | 10 分鐘開啟第一部作品 | [六種範本與快速上手](https://hi-orbis.github.io/orbis-connector-starter/?lang=zh-TW#start) · [選用功能表](https://hi-orbis.github.io/orbis-connector-starter/?lang=zh-TW#features) |
 | 讀取網頁或 API | [選擇器、JSON、SSR 與 GBK](https://hi-orbis.github.io/orbis-connector-starter/?lang=zh-TW#data) |
-| 接入帳號與播放 | [WebView、表單與掃描 QR 碼登入](https://hi-orbis.github.io/orbis-connector-starter/?lang=zh-TW#login) · [鏡像站、多線路與音樂試聽](https://hi-orbis.github.io/orbis-connector-starter/?lang=zh-TW#lines) · [加密與同步歌詞](https://hi-orbis.github.io/orbis-connector-starter/?lang=zh-TW#lyrics) |
-| 驗證和散布 | [測試與疑難排解](https://hi-orbis.github.io/orbis-connector-starter/?lang=zh-TW#test) · [發布訂閱](https://hi-orbis.github.io/orbis-connector-starter/?lang=zh-TW#publish) · [單一檔案 .js 相容](https://hi-orbis.github.io/orbis-connector-starter/?lang=zh-TW#compat) |
+| 接入帳號與播放 | [WebView、掃碼與安全驗證抽屜](https://hi-orbis.github.io/orbis-connector-starter/?lang=zh-TW#login) · [鏡像站、多線路、直播與直式影片](https://hi-orbis.github.io/orbis-connector-starter/?lang=zh-TW#lines) · [加密與同步歌詞](https://hi-orbis.github.io/orbis-connector-starter/?lang=zh-TW#lyrics) |
+| 驗證和散布 | [測試與疑難排解](https://hi-orbis.github.io/orbis-connector-starter/?lang=zh-TW#test) · [發布訂閱](https://hi-orbis.github.io/orbis-connector-starter/?lang=zh-TW#publish) · [單一檔案 .js 相容](https://hi-orbis.github.io/orbis-connector-starter/?lang=zh-TW#compat) · [標準 CMS VOD 與純資料清單](https://hi-orbis.github.io/orbis-connector-starter/?lang=zh-TW#cms-vod) · [非沙箱模式與自建請求規範](https://hi-orbis.github.io/orbis-connector-starter/?lang=zh-TW#unrestricted) |
 | 查欄位和方法簽名 | [Orbis 0.1 型別契約](../sdk/fanfan.d.ts) · [離線測試宿主](../sdk/host-helpers.mjs) · [MIT](../LICENSE) |
 
 SDK 程式碼、範本與開發手冊以 [MIT](../LICENSE) 授權條款開源；Orbis 名稱、徽標及用戶端軟體歸 Orbis 所有，不在 MIT 商標授權範圍內。
@@ -57,7 +57,7 @@ SDK 程式碼、範本與開發手冊以 [MIT](../LICENSE) 授權條款開源；
 | 連載網頁或分章 JSON | [novel-html](../templates/novel-html/index.js) 或 [novel](../templates/novel/index.js) | 按章節回傳段落和插圖 |
 | 整本 EPUB / TXT 書庫 | [novel-ebook](../templates/novel-ebook/index.js) | 每個版本一個目錄項，`read` 回傳 `kind: 'ebook'`，原生閱讀器開啟檔案 |
 | 逐頁圖片 | [manga](../templates/manga/index.js) | 按頁閱讀 |
-| 影片或音訊串流 | [video](../templates/video/index.js) 或 [audio](../templates/audio/index.js) | 按集或曲目播放 |
+| 影片、直播或音訊串流 | [video](../templates/video/index.js) 或 [audio](../templates/audio/index.js) | 按集、直播間或曲目播放，支援即時彈幕與直式劇場流 |
 
 在這個目錄用 Node.js 20 或更新版本執行，無需安裝 npm 依賴。先換成獲授權的 HTTPS 網域；範例網址沒有線上服務。
 
@@ -71,7 +71,7 @@ npm run smoke -- plugins/my-books --query="關鍵字"
 npm run pack -- plugins/my-books my-books.zip
 ```
 
-`check` 驗證官方範本，`test` 執行儲存庫測試。`smoke` 對指定目錄做實際連線檢測：清單與語法 → 清單/搜尋 → 詳細資料/封面/目錄 → 閱讀/解析。只執行審閱過的腳本。想先體驗現成範例，可執行 `npm run smoke -- plugins/gutendex --query=Austen`。
+`check` 驗證官方範本，`test` 執行儲存庫測試。`smoke` 對指定目錄做實際連線檢測：清單與語法 → 清單/搜尋 → 詳細資料/封面/目錄 → 閱讀/解析；聯調本機服務或自建 HTTP 協定堆疊時可加 `--unrestricted`（或 `--no-sandbox`）、`--header` 與 `--cookie`（詳見[第 11 章](https://hi-orbis.github.io/orbis-connector-starter/?lang=zh-TW#unrestricted)）。只執行審閱過的腳本。想先體驗現成範例，可執行 `npm run smoke -- plugins/gutendex --query=Austen`。
 
 ## 用 AI 起草連接器
 

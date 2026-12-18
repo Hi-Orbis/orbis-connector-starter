@@ -9,7 +9,12 @@ const featureMethods = {
   reviews: ['reviews'], chapterReviews: ['reviews'], postReview: ['postReview'],
   checkIn: ['checkIn'], lyrics: ['lyrics'], comments: ['comments'],
   danmaku: ['searchDanmaku', 'getDanmaku'],
+  sendDanmaku: ['sendDanmaku'], liveEmotes: ['liveEmotes'],
 };
+const headerToken = /^[a-z0-9!#$%&'*+.^_`|~-]+$/i;
+const forbiddenResourceHeaders = new Set(['host', 'connection', 'content-length', 'transfer-encoding']);
+const imageTransformTypes = ['horizontalReverse', 'verticalReverse', 'grid', 'slices'];
+const imageTransformRemainders = ['even', 'last', 'first'];
 const subdomains = /^https:\/\/\*\.([a-z0-9-]+(?:\.[a-z0-9-]+)+)$/;
 function requireValue(condition, message) {
   if (!condition) throw new Error(message);
@@ -62,7 +67,65 @@ export function originMatches(origins, value) {
 export function browserUrlMatches(origins, value) {
   return typeof value === 'string' && !/[\x00-\x20\\]/.test(value) && originMatches(origins, value);
 }
-export function validateManifest(manifest) {
+export function unrestrictedUrlMatches(value) {
+  if (typeof value !== 'string' || value.length === 0 || value.length > 8192) return false;
+  if (/[\x00-\x20\x7f\\]/.test(value)) return false;
+  if (!/^https?:\/\//i.test(value)) return false;
+  let url;
+  try { url = new URL(value); } catch { return false; }
+  return (url.protocol === 'http:' || url.protocol === 'https:') &&
+    Boolean(url.hostname) && !url.username && !url.password && url.port !== '0';
+}
+export function validateImageTransform(transform) {
+  object(transform, 'imageTransform must be an object');
+  const kind = transform.type ?? transform.mode;
+  requireValue(imageTransformTypes.includes(kind), 'invalid imageTransform type');
+  if (transform.type !== undefined && transform.mode !== undefined) {
+    requireValue(transform.type === transform.mode, 'imageTransform type and mode must match');
+  }
+  if (transform.remainder !== undefined) {
+    requireValue(imageTransformRemainders.includes(transform.remainder), 'invalid imageTransform remainder');
+  }
+  for (const key of ['count', 'cols', 'rows']) {
+    if (transform[key] !== undefined) {
+      requireValue(Number.isSafeInteger(transform[key]) && transform[key] >= 1 && transform[key] <= 1024, 'invalid imageTransform ' + key);
+    }
+  }
+  if (transform.direction !== undefined) {
+    requireValue(['vertical', 'horizontal'].includes(transform.direction), 'invalid imageTransform direction');
+  }
+  if (transform.order !== undefined) {
+    requireValue(Array.isArray(transform.order) && transform.order.length > 0 && transform.order.length <= 4096, 'invalid imageTransform order');
+    for (const idx of transform.order) {
+      requireValue(Number.isSafeInteger(idx) && idx >= 0 && idx < transform.order.length, 'invalid imageTransform order index');
+    }
+    requireValue(new Set(transform.order).size === transform.order.length, 'duplicate imageTransform order index');
+  }
+  if (transform.slices !== undefined) {
+    requireValue(Array.isArray(transform.slices) && transform.slices.length > 0 && transform.slices.length <= 4096, 'invalid imageTransform slices');
+    for (const slice of transform.slices) {
+      object(slice, 'imageTransform slice must be an object');
+      for (const k of ['sx', 'sy', 'sw', 'sh', 'dx', 'dy', 'dw', 'dh']) {
+        if (slice[k] !== undefined) requireValue(Number.isFinite(slice[k]) && slice[k] >= 0, 'invalid imageTransform slice ' + k);
+      }
+      for (const k of ['src', 'dst']) {
+        if (slice[k] !== undefined) requireValue(Number.isSafeInteger(slice[k]) && slice[k] >= 0, 'invalid imageTransform slice ' + k);
+      }
+    }
+  }
+  if (kind === 'grid') {
+    requireValue(transform.cols !== undefined && transform.rows !== undefined, 'grid imageTransform requires cols and rows');
+  }
+  if (kind === 'slices') {
+    requireValue(transform.slices !== undefined || transform.order !== undefined || transform.count !== undefined,
+      'slices imageTransform requires slices, order or count');
+  }
+  if (transform.seed !== undefined) {
+    requireValue(typeof transform.seed === 'string' || Number.isFinite(transform.seed), 'invalid imageTransform seed');
+  }
+  return transform;
+}
+export function validateManifest(manifest, {unrestricted = false} = {}) {
   object(manifest, 'manifest required');
   text(manifest.id, 'id required', 160);
   requireValue(/^[a-z][a-z0-9]*(\.[a-z][a-z0-9-]*){2,}$/.test(manifest.id), 'reverse-domain id required');
@@ -83,15 +146,31 @@ export function validateManifest(manifest) {
   requireValue(Object.keys(manifest.permissions).every(k => k === 'network'), 'unsupported permission');
   const origins = manifest.permissions?.network?.origins;
   strings(origins, 'network origins required', 256, 512);
-  requireValue(origins.length > 0 && new Set(origins).size === origins.length, 'unique origins required');
-  origins.forEach(validateOrigin);
-  if (manifest.baseUrl !== undefined) publicEndpoint(manifest.baseUrl);
+  requireValue(new Set(origins).size === origins.length, 'unique origins required');
+  if (unrestricted) {
+    for (const origin of origins) {
+      if (!subdomains.test(origin)) {
+        requireValue(unrestrictedUrlMatches(origin) && new URL(origin).origin === origin, 'valid http(s) origin required');
+      }
+    }
+  } else {
+    requireValue(origins.length > 0, 'unique origins required');
+    origins.forEach(validateOrigin);
+  }
+  if (manifest.baseUrl !== undefined) {
+    if (unrestricted) requireValue(unrestrictedUrlMatches(manifest.baseUrl), 'valid http(s) baseUrl required');
+    else publicEndpoint(manifest.baseUrl);
+  }
   if (manifest.mirrors !== undefined) {
     requireValue(Array.isArray(manifest.mirrors) && manifest.mirrors.length <= 256, 'invalid mirrors');
     for (const mirror of manifest.mirrors) {
       const url = typeof mirror === 'string' ? mirror : mirror?.url;
-      publicEndpoint(url);
-      requireValue(originMatches(origins, url), 'undeclared mirror origin');
+      if (unrestricted) {
+        requireValue(unrestrictedUrlMatches(url), 'valid http(s) mirror URL required');
+      } else {
+        publicEndpoint(url);
+        requireValue(originMatches(origins, url), 'undeclared mirror origin');
+      }
       if (mirror.label !== undefined) text(mirror.label, 'invalid mirror label', 120);
     }
   }
@@ -103,15 +182,23 @@ export function validateMethods(plugin, manifest) {
   const content = ['audio', 'video'].includes(manifest.mediaType) ? 'resolve' : 'read';
   const required = ['search', 'detail', 'chapters', content, ...(manifest.features ?? []).flatMap(name => featureMethods[name])];
   for (const method of new Set(required)) requireValue(typeof plugin[method] === 'function', 'Missing method: ' + method);
-  for (const name of ['removeFromLibrary', 'qrLoginStart', 'qrLoginPoll', 'resolveShareUrl']) {
+  for (const name of [
+    'removeFromLibrary', 'qrLoginStart', 'qrLoginPoll', 'resolveShareUrl',
+    'pollLiveDanmaku', 'parseLiveDanmaku', 'sendDanmaku', 'liveEmotes',
+    'imageTransform', 'decodeImage', 'checkUpdate', 'logout',
+  ]) {
     optionalType(plugin, name, 'function');
   }
   return plugin;
 }
-export function validateResource(resource, manifest, {stream = false} = {}) {
+export function validateResource(resource, manifest, {stream = false, unrestricted = false} = {}) {
   object(resource, 'resource required');
-  const origins = manifest.permissions.network.origins;
-  requireValue(originMatches(origins, resource.url), 'undeclared resource origin');
+  const origins = manifest?.permissions?.network?.origins ?? [];
+  if (unrestricted) {
+    requireValue(unrestrictedUrlMatches(resource.url), 'valid http(s) resource URL required');
+  } else {
+    requireValue(originMatches(origins, resource.url), 'undeclared resource origin');
+  }
   for (const [key, max] of [['language', 64], ['format', 64], ['label', 512], ['mimeType', 128]]) {
     if (resource[key] !== undefined) requireValue(typeof resource[key] === 'string' && resource[key].length <= max, 'invalid ' + key);
   }
@@ -119,20 +206,30 @@ export function validateResource(resource, manifest, {stream = false} = {}) {
     object(resource.headers, 'headers must be an object');
     for (const [key, value] of Object.entries(resource.headers)) {
       const name = key.toLowerCase();
-      requireValue(['referer', 'user-agent', 'accept', 'accept-language', 'origin'].includes(name) ||
-        (stream && name === 'authorization' && manifest.features?.includes('account')), 'unsupported resource header');
-      text(value, 'header must be text', 4096);
-      requireValue(!/[\r\n]/.test(value), 'invalid header');
-      if (name === 'referer' || name === 'origin') {
-        requireValue(originMatches(origins, value), 'undeclared ' + name + ' origin');
+      if (unrestricted) {
+        requireValue(headerToken.test(key) && !forbiddenResourceHeaders.has(name) && !name.startsWith('proxy-'), 'unsupported resource header');
+        text(value, 'header must be text', 8192);
+        requireValue(!/[\r\n\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(value), 'invalid header');
+        if (name === 'referer' || name === 'origin') {
+          requireValue(unrestrictedUrlMatches(value), 'invalid ' + name + ' URL');
+        }
+      } else {
+        requireValue(['referer', 'user-agent', 'accept', 'accept-language', 'origin'].includes(name) ||
+          (stream && name === 'authorization' && manifest.features?.includes('account')), 'unsupported resource header');
+        text(value, 'header must be text', 4096);
+        requireValue(!/[\r\n]/.test(value), 'invalid header');
+        if (name === 'referer' || name === 'origin') {
+          requireValue(originMatches(origins, value), 'undeclared ' + name + ' origin');
+        }
       }
     }
   }
+  if (resource.imageTransform !== undefined) validateImageTransform(resource.imageTransform);
 }
 const times = ['introStartMs', 'introEndMs', 'creditsStartMs', 'creditsEndMs'];
 const chapterKeys = ['seasonId', 'seasonTitle', 'editionId', 'lineId', 'lineTitle', 'airDate', 'synopsis',
   'stillUrl', 'seasonNumber', 'episodeNumber', 'durationMs'];
-function catalogFields(row, manifest, isChapter = false) {
+function catalogFields(row, manifest, isChapter = false, opts = {}) {
   let chars = 65536, nodes = 2048;
   function walk(value, depth = 0) {
     requireValue(--nodes >= 0 && depth <= 6, 'metadata size or depth exceeded');
@@ -150,12 +247,12 @@ function catalogFields(row, manifest, isChapter = false) {
       walk(child, depth + 1);
       if (['trailer', 'trailerUrl', 'stillUrl'].includes(key)) {
         const resource = typeof child === 'string' ? {url: child} : child;
-        validateResource(resource, manifest);
-        publicEndpoint(resource.url);
+        validateResource(resource, manifest, opts);
+        if (!opts.unrestricted) publicEndpoint(resource.url);
       }
       if (key === 'subtitles') {
         requireValue(Array.isArray(child), 'invalid subtitles');
-        child.forEach(track => validateResource(track, manifest));
+        child.forEach(track => validateResource(track, manifest, opts));
       }
     }
   }
@@ -198,11 +295,11 @@ function catalogFields(row, manifest, isChapter = false) {
   }
   if (fields.externalIds !== undefined) object(fields.externalIds, 'invalid externalIds');
 }
-function item(value, manifest) {
+function item(value, manifest, opts = {}) {
   object(value, 'item required');
   text(value.id, 'item id required', 2048); text(value.title, 'item title required', 1024);
-  validateResource({url: value.url}, manifest);
-  if (value.cover !== undefined) validateResource(value.cover, manifest);
+  validateResource({url: value.url}, manifest, opts);
+  if (value.cover !== undefined) validateResource(value.cover, manifest, opts);
   if (value.authors !== undefined) strings(value.authors, 'authors must be an array', 100, 1024);
   if (value.authorId !== undefined) text(value.authorId, 'invalid authorId', 1024);
   if (value.description !== undefined) requireValue(typeof value.description === 'string' && value.description.length <= 65536, 'description must be text');
@@ -220,18 +317,19 @@ function item(value, manifest) {
   for (const key of ['lastUpdate', 'update']) {
     if (value[key] !== undefined) requireValue(typeof value[key] === 'string', key + ' must be text');
   }
-  catalogFields(value, manifest);
+  catalogFields(value, manifest, false, opts);
   if (manifest.mediaType === 'audio') {
     if (value.artist !== undefined) text(value.artist, 'artist must be text');
     if (value.sourceName !== undefined) text(value.sourceName, 'sourceName must be text');
   }
 }
-function chapter(value, manifest) {
+function chapter(value, manifest, opts = {}) {
   object(value, 'chapter required');
-  catalogFields(value, manifest, true);
+  catalogFields(value, manifest, true, opts);
   text(value.id, 'chapter id required', 2048); text(value.title, 'chapter title required', 1024);
-  if (value.cover !== undefined) validateResource(value.cover, manifest);
+  if (value.cover !== undefined) validateResource(value.cover, manifest, opts);
   if (value.isrc !== undefined) text(value.isrc, 'isrc must be text', 64);
+  optionalType(value, 'live', 'boolean');
   if (value.group !== undefined) {
     text(value.group, 'chapter group must be text');
     requireValue(value.group.length <= 1024, 'chapter group too long');
@@ -247,11 +345,13 @@ function discussion(value) {
   }
   if (value.likeCount !== undefined) requireValue(Number.isSafeInteger(value.likeCount) && value.likeCount >= 0, 'invalid likeCount');
 }
-function review(value) {
+function review(value, _manifest, _opts, depth = 0) {
   object(value, 'review required');
   discussion(value);
   text(value.id, 'review id required (max 2048)', 2048);
   if (value.threadId !== undefined) text(value.threadId, 'review threadId must be non-empty text (max 2048)', 2048);
+  if (value.parentId !== undefined) text(value.parentId, 'review parentId must be non-empty text (max 2048)', 2048);
+  if (value.replyToAuthor !== undefined) text(value.replyToAuthor, 'review replyToAuthor must be text (max 512)', 512);
   text(value.author, 'review author required (max 512)', 512);
   text(value.content, 'review content required (max 65536)', 65536);
   for (const key of ['title', 'date']) {
@@ -261,18 +361,28 @@ function review(value) {
     if (value[key] !== undefined) requireValue(Number.isSafeInteger(value[key]) && value[key] >= 0, key + ' must be a non-negative integer');
   }
   if (value.rating !== undefined) requireValue(Number.isFinite(value.rating), 'rating must be a finite number');
+  if (value.replies !== undefined) {
+    requireValue(depth < 4, 'review replies nesting depth exceeded');
+    requireValue(Array.isArray(value.replies) && value.replies.length <= 200, 'review replies must be an array of at most 200 entries');
+    value.replies.forEach(child => review(child, _manifest, _opts, depth + 1));
+    uniqueIds(value.replies);
+  }
 }
-function loginUi(value, manifest) {
+function loginUi(value, manifest, opts = {}) {
+  const urlAllowed = url => opts.unrestricted
+    ? unrestrictedUrlMatches(url)
+    : browserUrlMatches(manifest.permissions.network.origins, url);
   for (const key of ['webLoginUrl', 'webLoginDesktopUrl', 'registerUrl']) {
-    if (value[key] !== undefined) requireValue(browserUrlMatches(manifest.permissions.network.origins, value[key]), key + ' must match a declared HTTPS origin');
+    if (value[key] !== undefined) requireValue(urlAllowed(value[key]), key + ' must match a declared HTTPS origin');
   }
   optionalType(value, 'tips', 'string');
   optionalType(value, 'captureWebCookies', 'boolean');
   optionalType(value, 'qrLogin', 'boolean');
   optionalType(value, 'requireAnyCookie', 'boolean');
-  if (value.webUserAgent !== undefined) {
-    text(value.webUserAgent, 'webUserAgent must be text', 1024);
-    requireValue(!/[\r\n]/.test(value.webUserAgent), 'invalid webUserAgent');
+  for (const key of ['webUserAgent', 'webDesktopUserAgent']) {
+    if (value[key] === undefined) continue;
+    text(value[key], key + ' must be text', 1024);
+    requireValue(!/[\r\n]/.test(value[key]), 'invalid ' + key);
   }
   if (value.requiredCookies !== undefined) {
     strings(value.requiredCookies, 'requiredCookies must be a list of cookie names', 32, 128);
@@ -280,7 +390,7 @@ function loginUi(value, manifest) {
   }
   if (value.cookieProbeUrls !== undefined) {
     strings(value.cookieProbeUrls, 'cookieProbeUrls must be a list of HTTPS URLs', 16, 8192);
-    requireValue(value.cookieProbeUrls.every(url => browserUrlMatches(manifest.permissions.network.origins, url)),
+    requireValue(value.cookieProbeUrls.every(url => urlAllowed(url)),
       'cookieProbeUrls must match declared HTTPS origins');
   }
   if (value.fields === undefined) return;
@@ -293,7 +403,7 @@ function loginUi(value, manifest) {
     requireValue(!keys.has(field.key), 'duplicate field key: ' + field.key);
     keys.add(field.key);
     if (field.type !== undefined) requireValue(['text', 'password', 'captcha'].includes(field.type), 'invalid field type');
-    if (field.imageUrl !== undefined) validateResource({url: field.imageUrl}, manifest);
+    if (field.imageUrl !== undefined) validateResource({url: field.imageUrl}, manifest, opts);
     optionalType(field, 'secret', 'boolean');
   }
 }
@@ -302,7 +412,7 @@ function qrContext(value) {
   object(value, 'context must be an object');
   requireValue(new TextEncoder().encode(JSON.stringify(value)).length <= 16 * 1024, 'QR context exceeds 16 KiB');
 }
-function qrStart(value, manifest) {
+function qrStart(value, manifest, opts = {}) {
   qrContext(value.context);
   for (const key of ['qrText', 'qrUrl']) if (value[key] !== undefined) text(value[key], key, 4096);
   if (value.imageBase64 !== undefined) {
@@ -311,7 +421,7 @@ function qrStart(value, manifest) {
     requireValue(encoded.length > 0 && encoded.length <= 4 * Math.ceil(512 * 1024 / 3) &&
       /^[a-z0-9+/]+={0,2}$/i.test(encoded) && atob(encoded).length <= 512 * 1024, 'invalid QR image');
   }
-  if (value.imageUrl !== undefined) validateResource({url: value.imageUrl}, manifest);
+  if (value.imageUrl !== undefined) validateResource({url: value.imageUrl}, manifest, opts);
   requireValue(value.qrText || value.qrUrl || value.imageUrl || value.imageBase64, 'QR content required');
   if (value.expiresIn !== undefined) requireValue(Number.isFinite(value.expiresIn), 'invalid expiresIn');
   if (value.launchUrl !== undefined) {
@@ -322,28 +432,57 @@ function qrStart(value, manifest) {
   optionalType(value, 'qrId', 'string');
   optionalType(value, 'message', 'string');
 }
-function qrPoll(value, manifest) {
+function isDefenseCookie(name) {
+  const key = String(name).trim().toLowerCase();
+  return key.startsWith('cf_') || key.startsWith('__cf') || key === '_cfuvid';
+}
+function headerValue(raw) {
+  requireValue(typeof raw === 'string' && !/[\r\n]/.test(raw), 'invalid header value');
+}
+function cookieString(raw) {
+  requireValue(typeof raw === 'string' && !/[\r\n]/.test(raw), 'invalid cookie value');
+  for (const part of raw.split(';')) {
+    const name = part.split('=')[0];
+    requireValue(!isDefenseCookie(name), 'browser defense cookie not allowed');
+  }
+}
+function cookieMap(raw) {
+  object(raw, 'key/value map required');
+  for (const [key, v] of Object.entries(raw)) {
+    requireValue(/^[a-z0-9!#$%&'*+.^_`|~-]+$/i.test(key), 'invalid cookie name');
+    requireValue(!isDefenseCookie(key), 'browser defense cookie not allowed');
+    headerValue(v);
+  }
+}
+function qrPoll(value, manifest, opts = {}) {
   qrContext(value.context);
   requireValue(['pending', 'scanned', 'confirmed', 'expired', 'error'].includes(value.status), 'invalid QR status');
   optionalType(value, 'message', 'string');
-  const scoped = raw => requireValue(originMatches(manifest.permissions.network.origins, raw), 'undeclared login origin');
-  const headerValue = raw => requireValue(typeof raw === 'string' && !/[\r\n]/.test(raw), 'invalid header value');
-  const values = raw => {
+  const scoped = raw => requireValue(
+    opts.unrestricted ? unrestrictedUrlMatches(raw) : originMatches(manifest.permissions.network.origins, raw),
+    'undeclared login origin'
+  );
+  const reservedHeaders = ['host', 'connection', 'content-length', 'transfer-encoding', 'range', 'accept-encoding'];
+  const headerMap = raw => {
     object(raw, 'key/value map required');
     for (const [key, v] of Object.entries(raw)) {
+      const name = key.toLowerCase();
       requireValue(/^[a-z0-9!#$%&'*+.^_`|~-]+$/i.test(key), 'invalid header name');
-      headerValue(v);
+      requireValue(!reservedHeaders.includes(name) && !name.startsWith('proxy-'), 'reserved header not allowed: ' + key);
+      requireValue(typeof v === 'string' && !/[\x00-\x1f\x7f]/.test(v), 'invalid header value');
     }
   };
   if (value.origin !== undefined) scoped(value.origin);
   for (const key of ['token', 'authorization']) if (value[key] !== undefined) headerValue(value[key]);
-  optionalType(value, 'cookie', 'string');
-  for (const key of ['cookies', 'headers']) if (value[key] !== undefined) values(value[key]);
+  if (value.cookie !== undefined) cookieString(value.cookie);
+  if (value.cookies !== undefined) cookieMap(value.cookies);
+  if (value.headers !== undefined) headerMap(value.headers);
   if (value.cookiesByOrigin !== undefined) {
     object(value.cookiesByOrigin, 'cookiesByOrigin must be an object');
     for (const [origin, cookies] of Object.entries(value.cookiesByOrigin)) {
       scoped(origin);
-      if (typeof cookies !== 'string') values(cookies);
+      if (typeof cookies === 'string') cookieString(cookies);
+      else cookieMap(cookies);
     }
   }
   if (value.user !== undefined && typeof value.user !== 'string') {
@@ -351,17 +490,173 @@ function qrPoll(value, manifest) {
     for (const key of ['nickname', 'name', 'username']) optionalType(value.user, key, 'string');
   }
 }
-export function validateResult(method, value, manifest, input = {}) {
+function validateLiveEmote(emote, manifest, opts = {}) {
+  object(emote, 'live emote must be an object');
+  text(emote.id, 'live emote id required', 256);
+  text(emote.text, 'live emote text required', 128);
+  if (emote.label !== undefined) text(emote.label, 'invalid live emote label', 128);
+  validateResource({url: emote.url, ...(emote.headers !== undefined ? {headers: emote.headers} : {})}, manifest, opts);
+  for (const dim of ['width', 'height']) {
+    if (emote[dim] !== undefined) requireValue(Number.isFinite(emote[dim]) && emote[dim] > 0 && emote[dim] <= 1024, 'invalid live emote ' + dim);
+  }
+}
+function validateLiveEmoteGroup(group, manifest, opts = {}) {
+  object(group, 'live emote group must be an object');
+  text(group.id, 'live emote group id required', 256);
+  text(group.title, 'live emote group title required', 128);
+  if (group.iconUrl !== undefined) validateResource({url: group.iconUrl}, manifest, opts);
+  requireValue(Array.isArray(group.emotes) && group.emotes.length <= 512, 'live emote group emotes must be an array');
+  group.emotes.forEach(e => validateLiveEmote(e, manifest, opts));
+  uniqueIds(group.emotes);
+}
+function validateLiveEmotesList(list, manifest, opts = {}) {
+  requireValue(Array.isArray(list) && list.length <= 512, 'live emotes must be an array');
+  for (const entry of list) {
+    object(entry, 'live emote entry must be an object');
+    if (Array.isArray(entry.emotes)) validateLiveEmoteGroup(entry, manifest, opts);
+    else validateLiveEmote(entry, manifest, opts);
+  }
+}
+function liveDanmakuFrame(frame) {
+  object(frame, 'liveDanmaku frame must be an object');
+  requireValue(typeof frame.data === 'string' && frame.data.length <= 65536, 'invalid liveDanmaku frame data');
+  const encoding = frame.encoding ?? 'utf8';
+  requireValue(['utf8', 'base64', 'hex'].includes(encoding), 'invalid liveDanmaku frame encoding');
+  if (encoding === 'hex') {
+    requireValue(frame.data.length % 2 === 0 && !/[^0-9a-f]/i.test(frame.data), 'invalid hex liveDanmaku frame');
+  } else if (encoding === 'base64') {
+    requireValue(/^[a-z0-9+/]*={0,2}$/i.test(frame.data) && frame.data.length % 4 === 0, 'invalid base64 liveDanmaku frame');
+    atob(frame.data);
+  }
+}
+function liveDanmakuConfig(config, manifest, opts = {}) {
+  object(config, 'liveDanmaku must be an object');
+  requireValue(['poll', 'websocket'].includes(config.mode), 'invalid liveDanmaku mode');
+  if (config.emotes !== undefined) validateLiveEmotesList(config.emotes, manifest, opts);
+  if (config.mode === 'poll') {
+    if (config.intervalMs !== undefined) requireValue(Number.isFinite(config.intervalMs) && config.intervalMs >= 250, 'invalid liveDanmaku intervalMs');
+    if (config.cursor !== undefined) requireValue(typeof config.cursor === 'string' && config.cursor.length <= 4096, 'invalid liveDanmaku cursor');
+    return;
+  }
+  text(config.url, 'liveDanmaku url required', 8192);
+  if (opts.unrestricted) {
+    requireValue(/^wss?:\/\//i.test(config.url) && !/[\x00-\x20\x7f\\]/.test(config.url), 'liveDanmaku ws(s) URL required');
+    const wsUrl = new URL(config.url);
+    requireValue((wsUrl.protocol === 'wss:' || wsUrl.protocol === 'ws:') && !wsUrl.hash && !wsUrl.username && !wsUrl.password, 'liveDanmaku ws(s) URL required');
+    const httpUrl = config.url.replace(/^ws(s?):/i, 'http$1:');
+    validateResource({url: httpUrl, ...(config.headers !== undefined ? {headers: config.headers} : {})}, manifest, opts);
+  } else {
+    requireValue(/^wss:\/\//i.test(config.url) && !/[\x00-\x20\\]/.test(config.url), 'liveDanmaku wss URL required');
+    const wsUrl = new URL(config.url);
+    requireValue(wsUrl.protocol === 'wss:' && !wsUrl.hash && !wsUrl.username && !wsUrl.password, 'liveDanmaku wss URL required');
+    const httpsUrl = config.url.replace(/^wss:/i, 'https:');
+    validateResource({url: httpsUrl, ...(config.headers !== undefined ? {headers: config.headers} : {})}, manifest, opts);
+  }
+  const framing = config.framing ?? 'json';
+  requireValue(['json', 'length-prefixed-v1'].includes(framing), 'invalid liveDanmaku framing');
+  optionalType(config, 'usePluginParser', 'boolean');
+  if (config.initMessages !== undefined) {
+    requireValue(Array.isArray(config.initMessages) && config.initMessages.length <= 16, 'invalid liveDanmaku initMessages');
+    config.initMessages.forEach(liveDanmakuFrame);
+  }
+  if (config.heartbeat !== undefined) {
+    liveDanmakuFrame(config.heartbeat);
+    if (config.heartbeat.intervalMs !== undefined) {
+      requireValue(Number.isFinite(config.heartbeat.intervalMs) && config.heartbeat.intervalMs >= 250, 'invalid liveDanmaku heartbeat intervalMs');
+    }
+  }
+}
+function danmakuRichFields(c, manifest, opts = {}) {
+  if (c.mode !== undefined) requireValue(typeof c.mode === 'string' || Number.isFinite(c.mode), 'invalid comment mode');
+  if (c.color !== undefined) requireValue(typeof c.color === 'string' || Number.isFinite(c.color), 'invalid comment color');
+  if (c.sender !== undefined) text(c.sender, 'invalid comment sender', 200);
+  if (c.badge !== undefined) text(c.badge, 'invalid comment badge', 80);
+  if (c.emoteUrl !== undefined) validateResource({url: c.emoteUrl}, manifest, opts);
+  if (c.emoteText !== undefined) text(c.emoteText, 'invalid comment emoteText', 128);
+  for (const dim of ['emoteWidth', 'emoteHeight']) {
+    if (c[dim] !== undefined) requireValue(Number.isFinite(c[dim]) && c[dim] > 0 && c[dim] <= 1024, 'invalid comment ' + dim);
+  }
+}
+function liveDanmakuComments(list, manifest, opts = {}) {
+  requireValue(Array.isArray(list), 'comments must be an array');
+  for (const c of list) {
+    object(c, 'comment must be an object');
+    if (c.emoteUrl !== undefined && (c.text === undefined || c.text === '')) {
+      optionalType(c, 'text', 'string');
+    } else {
+      text(c.text, 'comment text required', 512);
+    }
+    danmakuRichFields(c, manifest, opts);
+  }
+}
+function danmakuTracks(list, manifest, opts = {}) {
+  requireValue(Array.isArray(list) && list.length <= 16, 'invalid danmaku list');
+  for (const track of list) {
+    validateResource(track, manifest, opts);
+    if (track.label !== undefined) text(track.label, 'invalid danmaku label', 100);
+    if (track.mimeType !== undefined) requireValue(['application/xml', 'text/xml', 'application/json', 'text/plain'].includes(track.mimeType), 'unsupported danmaku type');
+  }
+}
+function byteRange(value, label) {
+  text(value, label, 64);
+  requireValue(/^\d+-\d+$/.test(value.trim()), label);
+}
+export function validateResult(method, value, manifest, input = {}, options = {}) {
+  const opts = {unrestricted: Boolean(options?.unrestricted ?? input?.unrestricted)};
+  if (value === null && (method === 'imageTransform' || method === 'decodeImage')) return null;
   object(value, 'result must be an object');
   if (['search', 'latest', 'library', 'related', 'chapters', 'reviews'].includes(method)) {
     requireValue(Array.isArray(value.items) && value.items.length <= 1000, 'items must be an array of at most 1000 entries per page');
     const row = method === 'reviews' ? review : method === 'chapters' ? chapter : item;
-    value.items.forEach(entry => row(entry, manifest));
+    value.items.forEach(entry => row(entry, manifest, opts));
     uniqueIds(value.items);
     requireValue(value.nextPage === null || (Number.isSafeInteger(value.nextPage) && value.nextPage > (input.page ?? 1) && value.nextPage <= 1000000), 'nextPage must advance or be null');
-  } else if (['postReview', 'likeReview', 'addToLibrary', 'removeFromLibrary', 'recommend', 'checkIn'].includes(method)) {
+  } else if (['postReview', 'likeReview', 'addToLibrary', 'removeFromLibrary', 'recommend', 'checkIn', 'logout', 'sendDanmaku'].includes(method)) {
     optionalType(value, 'ok', 'boolean');
     optionalType(value, 'message', 'string');
+  } else if (method === 'liveEmotes') {
+    const hasGroups = value.groups !== undefined;
+    const hasItems = value.items !== undefined;
+    const hasEmotes = value.emotes !== undefined;
+    requireValue(hasGroups || hasItems || hasEmotes, 'liveEmotes groups, items or emotes required');
+    if (hasGroups) {
+      requireValue(Array.isArray(value.groups) && value.groups.length <= 64, 'liveEmotes groups must be an array');
+      value.groups.forEach(g => validateLiveEmoteGroup(g, manifest, opts));
+      uniqueIds(value.groups);
+    }
+    if (hasItems) {
+      requireValue(Array.isArray(value.items) && value.items.length <= 64, 'liveEmotes items must be an array');
+      value.items.forEach(g => validateLiveEmoteGroup(g, manifest, opts));
+      uniqueIds(value.items);
+    }
+    if (hasEmotes) {
+      requireValue(Array.isArray(value.emotes) && value.emotes.length <= 512, 'liveEmotes emotes must be an array');
+      value.emotes.forEach(e => validateLiveEmote(e, manifest, opts));
+      uniqueIds(value.emotes);
+    }
+  } else if (method === 'imageTransform') {
+    validateImageTransform(value);
+  } else if (method === 'decodeImage') {
+    if (value.type !== undefined || value.mode !== undefined) {
+      validateImageTransform(value);
+    } else {
+      requireValue(value.dataBase64 !== undefined || value.imageTransform !== undefined, 'decodeImage dataBase64 or imageTransform required');
+      if (value.dataBase64 !== undefined) {
+        text(value.dataBase64, 'invalid decodeImage dataBase64');
+        const encoded = value.dataBase64.replace(/^data:image\/[a-z0-9.+-]+;base64,/i, '');
+        requireValue(encoded.length > 0 && /^[a-z0-9+/]+={0,2}$/i.test(encoded) && encoded.length % 4 === 0, 'invalid decodeImage dataBase64');
+        atob(encoded);
+      }
+      if (value.mimeType !== undefined) text(value.mimeType, 'invalid decodeImage mimeType', 128);
+      if (value.imageTransform !== undefined) validateImageTransform(value.imageTransform);
+    }
+  } else if (method === 'checkUpdate') {
+    optionalType(value, 'update', 'string');
+  } else if (method === 'pollLiveDanmaku') {
+    liveDanmakuComments(value.comments, manifest, opts);
+    if (value.cursor !== undefined) requireValue(typeof value.cursor === 'string' && value.cursor.length <= 4096, 'invalid cursor');
+  } else if (method === 'parseLiveDanmaku') {
+    liveDanmakuComments(value.comments, manifest, opts);
   } else if (method === 'searchDanmaku') {
     requireValue(Array.isArray(value.animes), 'animes must be an array');
     for (const anime of value.animes) {
@@ -379,38 +674,45 @@ export function validateResult(method, value, manifest, input = {}) {
     requireValue(value.format === undefined || ['xml', 'json'].includes(value.format), 'invalid danmaku format');
     requireValue(value.content !== undefined || value.url !== undefined || Array.isArray(value.comments), 'danmaku content, url or comments required');
     optionalType(value, 'content', 'string');
-    if (value.url !== undefined || value.headers !== undefined) validateResource(value, manifest);
+    if (value.url !== undefined || value.headers !== undefined) validateResource(value, manifest, opts);
     if (value.comments !== undefined) {
       requireValue(Array.isArray(value.comments), 'comments must be an array');
       for (const c of value.comments) {
         object(c, 'comment must be an object');
-        text(c.text, 'comment text required');
+        if (c.emoteUrl !== undefined && (c.text === undefined || c.text === '')) {
+          optionalType(c, 'text', 'string');
+        } else {
+          text(c.text, 'comment text required');
+        }
         requireValue(Number.isFinite(c.timeMs) && c.timeMs >= 0 || typeof c.p === 'string' && c.p.length > 0, 'comment timeMs or p required');
+        danmakuRichFields(c, manifest, opts);
       }
     }
   } else if (method === 'loginUi') {
-    loginUi(value, manifest);
+    loginUi(value, manifest, opts);
   } else if (method === 'qrLoginStart') {
-    qrStart(value, manifest);
+    qrStart(value, manifest, opts);
     if (value.expiresIn !== undefined) {
       return {...value, expiresIn: Math.max(0, Math.min(900, value.expiresIn))};
     }
   } else if (method === 'qrLoginPoll') {
-    qrPoll(value, manifest);
+    qrPoll(value, manifest, opts);
   } else if (method === 'login') {
-    requireValue(typeof value.success === 'boolean', 'login success must be boolean');
+    requireValue(typeof (value.loggedIn ?? value.success ?? value.ok) === 'boolean', 'login result must have boolean loggedIn, success, or ok');
     if (value.session !== undefined) {
       object(value.session, 'session must be an object');
-      for (const key of ['cookie', 'token']) {
-        optionalType(value.session, key, 'string');
-        if (value.session[key] !== undefined) requireValue(!/[\r\n]/.test(value.session[key]), 'invalid session ' + key);
+      if (value.session.cookie !== undefined) cookieString(value.session.cookie);
+      if (value.session.cookies !== undefined) cookieMap(value.session.cookies);
+      if (value.session.token !== undefined) {
+        optionalType(value.session, 'token', 'string');
+        requireValue(!/[\r\n]/.test(value.session.token), 'invalid session token');
       }
     }
   } else if (method === 'accountProfile') {
     for (const key of ['displayName', 'handle', 'tierLabel', 'vipExpiresAt', 'quotaSummary']) {
       if (value[key] !== undefined) text(value[key], 'invalid ' + key, 512);
     }
-    if (value.avatarUrl !== undefined) validateResource({url: value.avatarUrl}, manifest);
+    if (value.avatarUrl !== undefined) validateResource({url: value.avatarUrl}, manifest, opts);
     for (const key of ['vipActive', 'signedIn']) optionalType(value, key, 'boolean');
   } else if (method === 'profile' || method === 'account') {
     optionalType(value, 'loggedIn', 'boolean');
@@ -437,6 +739,10 @@ export function validateResult(method, value, manifest, input = {}) {
       if (entry.replyContent !== undefined) text(entry.replyContent, 'replyContent must be text', 2048);
       if (entry.timeLabel !== undefined) requireValue(typeof entry.timeLabel === 'string' && entry.timeLabel.length <= 80, 'invalid timeLabel');
     }
+    optionalType(value, 'hasMore', 'boolean');
+    if (value.nextPage !== undefined) {
+      requireValue(value.nextPage === null || (Number.isSafeInteger(value.nextPage) && value.nextPage > (input.page ?? 1) && value.nextPage <= 1000000), 'nextPage must advance or be null');
+    }
   } else if (method === 'settings') {
     requireValue(Array.isArray(value.items) && value.items.length <= 100, 'settings.items must be an array');
     const keys = new Set();
@@ -462,17 +768,40 @@ export function validateResult(method, value, manifest, input = {}) {
     for (const [key, group] of Object.entries(value.items)) {
       text(key, 'filter key required');
       object(group, 'filter group required');
+      optionalType(group, 'keep', 'boolean');
+      if (group.keep === true && group.title === undefined && group.options === undefined && group.optionGroups === undefined) {
+        continue;
+      }
       text(group.title, 'filter title required');
-      object(group.options, 'filter options must be an object');
-      for (const label of Object.values(group.options)) text(label, 'filter option label required');
-      if (group.default !== undefined) requireValue(typeof group.default === 'string' && (!group.default || Object.hasOwn(group.options, group.default)), 'invalid filter default');
+      const allKeys = new Set();
+      if (group.options !== undefined) {
+        object(group.options, 'filter options must be an object');
+        for (const [optKey, label] of Object.entries(group.options)) {
+          text(label, 'filter option label required');
+          allKeys.add(optKey);
+        }
+      }
+      if (group.optionGroups !== undefined) {
+        requireValue(Array.isArray(group.optionGroups) && group.optionGroups.length <= 256, 'filter optionGroups must be an array');
+        for (const sub of group.optionGroups) {
+          object(sub, 'filter optionGroup required');
+          text(sub.title, 'filter optionGroup title required');
+          object(sub.options, 'filter optionGroup options must be an object');
+          for (const [optKey, label] of Object.entries(sub.options)) {
+            text(label, 'filter option label required');
+            allKeys.add(optKey);
+          }
+        }
+      }
+      requireValue(group.options !== undefined || group.optionGroups !== undefined, 'filter options or optionGroups required');
+      if (group.default !== undefined) requireValue(typeof group.default === 'string' && (!group.default || allKeys.has(group.default)), 'invalid filter default');
       for (const bound of ['min', 'max']) {
         if (group[bound] !== undefined) requireValue(Number.isSafeInteger(group[bound]) && group[bound] >= 0, 'invalid filter ' + bound);
       }
       requireValue((group.min ?? 0) <= (group.max ?? 1), 'invalid filter bounds');
     }
   } else if (method === 'detail') {
-    item(value, manifest);
+    item(value, manifest, opts);
     requireValue(value.id === input.itemId, 'detail id changed');
     requireValue(typeof value.description === 'string', 'description must be text');
     if (manifest.mediaType === 'audio' && value.authors === undefined) text(value.artist, 'artist must be text');
@@ -480,7 +809,7 @@ export function validateResult(method, value, manifest, input = {}) {
   } else if (method === 'read' && manifest.mediaType === 'novel') {
     if (value.kind === 'ebook') {
       requireValue(['epub', 'txt'].includes(value.format), 'ebook format must be epub or txt');
-      validateResource(value.resource, manifest);
+      validateResource(value.resource, manifest, opts);
       if (value.filename !== undefined) {
         text(value.filename, 'invalid ebook filename', 255);
         requireValue(!/[\/\\\x00-\x1f\x7f]|^\.\.?$/.test(value.filename), 'ebook filename must be a safe basename');
@@ -490,56 +819,77 @@ export function validateResult(method, value, manifest, input = {}) {
       for (const block of value.blocks) {
         object(block, 'block required');
         if (block.type === 'paragraph') text(block.text, 'paragraph text required');
-        else if (block.type === 'image') validateResource(block.resource, manifest);
+        else if (block.type === 'image') validateResource(block.resource, manifest, opts);
         else throw new Error('unsupported novel block');
       }
     }
   } else if (method === 'read' && manifest.mediaType === 'manga') {
     requireValue(value.kind === 'manga' && Array.isArray(value.pages) && value.pages.length > 0, 'manga pages required');
-    value.pages.forEach((page) => validateResource(page, manifest));
+    value.pages.forEach((page) => validateResource(page, manifest, opts));
   } else if (method === 'resolve' && ['video', 'audio'].includes(manifest.mediaType) ||
       method === 'resolveShareUrl' && manifest.mediaType === 'video') {
     const audio = manifest.mediaType === 'audio';
     if (audio) {
       if (value.fallbackQuery !== undefined) text(value.fallbackQuery, 'fallbackQuery must be text', 1024);
       optionalType(value, 'previewOnly', 'boolean');
+    } else {
+      optionalType(value, 'live', 'boolean');
+      if (value.liveDanmaku !== undefined) liveDanmakuConfig(value.liveDanmaku, manifest, opts);
     }
     requireValue(value.kind === manifest.mediaType && Array.isArray(value.sources) &&
       (value.sources.length > 0 || audio && (value.fallbackQuery || value.previewOnly === true)) &&
-      (!audio || value.sources.length <= 30), manifest.mediaType + ' sources required');
+      value.sources.length <= 30, manifest.mediaType + ' sources required');
     for (const source of value.sources) {
-      validateResource(source, manifest, {stream: true});
-      text(source.id, 'stream id required'); text(source.label, 'stream label required');
-      const mime = manifest.mediaType === 'audio'
+      validateResource(source, manifest, {stream: true, ...opts});
+      text(source.id, 'stream id required', audio ? Infinity : 1024);
+      text(source.label, 'stream label required', audio ? Infinity : 100);
+      const mime = audio
         ? [
           'audio/mpeg', 'audio/mp3', 'audio/mp4', 'audio/aac',
           'audio/flac', 'audio/x-flac', 'audio/wav', 'audio/x-wav',
           'audio/ogg', 'audio/webm',
           'application/vnd.apple.mpegurl', 'application/x-mpegurl',
         ]
-        : ['video/mp4', 'application/vnd.apple.mpegurl', 'application/dash+xml'];
+        : [
+          'video/mp4', 'video/x-flv', 'video/x-matroska', 'video/webm',
+          'video/quicktime', 'video/mp2t',
+          'application/vnd.apple.mpegurl', 'application/dash+xml',
+        ];
       requireValue(mime.includes(source.mimeType), 'unsupported stream type');
       requireValue(source.expiresAt === null || (Number.isSafeInteger(source.expiresAt) && source.expiresAt > 0), 'expiresAt must be epoch ms or null');
-      if (audio) optionalType(source, 'trial', 'boolean');
+      if (audio) {
+        optionalType(source, 'trial', 'boolean');
+      } else {
+        optionalType(source, 'live', 'boolean');
+        optionalType(source, 'trial', 'boolean');
+        if (source.liveDanmaku !== undefined) liveDanmakuConfig(source.liveDanmaku, manifest, opts);
+        if (source.danmaku !== undefined) danmakuTracks(source.danmaku, manifest, opts);
+        if (source.audio !== undefined) {
+          validateResource(source.audio, manifest, {stream: true, ...opts});
+          if (source.audio.initRange !== undefined) byteRange(source.audio.initRange, 'invalid audio initRange');
+          if (source.audio.indexRange !== undefined) byteRange(source.audio.indexRange, 'invalid audio indexRange');
+          if (source.audio.codecs !== undefined) text(source.audio.codecs, 'invalid audio codecs', 120);
+        }
+        if (source.initRange !== undefined) byteRange(source.initRange, 'invalid stream initRange');
+        if (source.indexRange !== undefined) byteRange(source.indexRange, 'invalid stream indexRange');
+        if (source.codecs !== undefined) text(source.codecs, 'invalid stream codecs', 120);
+        if (source.quality !== undefined) text(source.quality, 'invalid stream quality', 40);
+        if (source.line !== undefined) text(source.line, 'invalid stream line', 60);
+        if (source.height !== undefined) requireValue(Number.isFinite(source.height) && source.height >= 0, 'invalid stream height');
+        if (source.bandwidth !== undefined) requireValue(Number.isFinite(source.bandwidth) && source.bandwidth >= 0, 'invalid stream bandwidth');
+      }
     }
     uniqueIds(value.sources);
     if (manifest.mediaType === 'video') {
       requireValue(Array.isArray(value.subtitles) && value.subtitles.length <= 30, 'subtitles must be an array of at most 30 entries');
       for (const subtitle of value.subtitles) {
-        validateResource(subtitle, manifest);
+        validateResource(subtitle, manifest, opts);
         if (subtitle.language !== undefined) text(subtitle.language, 'subtitle language must be text');
         text(subtitle.label, 'subtitle label required', 100);
         requireValue(['text/vtt', 'application/x-subrip', 'text/srt', 'text/x-ssa', 'text/x-ass', 'text/plain',
           'application/ttml+xml', 'application/xml', 'text/xml', 'application/zip', 'application/x-zip-compressed'].includes(subtitle.mimeType), 'unsupported subtitle type');
       }
-      if (value.danmaku !== undefined) {
-        requireValue(Array.isArray(value.danmaku) && value.danmaku.length <= 16, 'invalid danmaku list');
-        for (const track of value.danmaku) {
-          validateResource(track, manifest);
-          if (track.label !== undefined) text(track.label, 'invalid danmaku label', 100);
-          if (track.mimeType !== undefined) requireValue(['application/xml', 'text/xml', 'application/json', 'text/plain'].includes(track.mimeType), 'unsupported danmaku type');
-        }
-      }
+      if (value.danmaku !== undefined) danmakuTracks(value.danmaku, manifest, opts);
     }
   } else throw new Error('method does not match mediaType');
   return value;

@@ -26,7 +26,7 @@
 https://hi-orbis.github.io/orbis-connector-starter/index.json
 ```
 
-구독하면 목록만 추가됩니다. 도메인은 설치할 때 각각 확인합니다. 로컬 `.zip`이 있으면 ‘내 정보 → 소스 관리 → 플러그인 설치’에서 파일을 선택하고 권한을 확인하세요. 목록 구독은 무료이며 각 소스의 계정 및 이용 조건은 그대로 적용됩니다.
+구독하면 목록만 추가됩니다. 도메인은 설치할 때 각각 확인합니다. 로컬 `.zip`이 있으면 ‘내 정보 → 소스 관리 → 플러그인 설치’에서 파일을 선택하고 권한을 확인하세요. 목록 구독은 무료이며 각 소스의 계정 및 이용 조건은 그대로 적용됩니다. 또한 Orbis는 허가된 표준 CMS VOD API(`type: 0` XML / `type: 1` JSON, `/provide/vod/`)와 순수 데이터 단일·다중 저장소 미디어 매니페스트(`sites` / `lives` / `urls` / `storeHouse`)의 직접 가져오기를 기본 지원합니다. 크로스 플랫폼 일관성과 사용자 자산 보호를 위해 호스트는 순수 데이터 API와 격리된 JS 샌드박스만 실행하며 외부 `jar`/`spider` 네이티브 바이트코드는 실행하지 않습니다. 엄격한 출처 허용 목록(`network.origins`), 플러그인별 암호화 Vault 격리, 로컬 파일 접근 차단은 스토어 심사뿐 아니라 타 사이트 쿠키·자격 증명 탈취, 가정용 라우터·NAS 탐색, 개인 로컬 서재 열람을 막기 위한 안전장치입니다.
 
 ## SDK에 포함된 커넥터 3종
 
@@ -44,8 +44,8 @@ https://hi-orbis.github.io/orbis-connector-starter/index.json
 | --- | --- |
 | 10분 안에 첫 작품 열기 | [템플릿 6종과 빠른 시작](https://hi-orbis.github.io/orbis-connector-starter/?lang=ko#start) · [기능표](https://hi-orbis.github.io/orbis-connector-starter/?lang=ko#features) |
 | 웹 페이지 또는 API 읽기 | [선택자, JSON, SSR, GBK](https://hi-orbis.github.io/orbis-connector-starter/?lang=ko#data) |
-| 로그인 및 재생 구현 | [WebView, 양식, QR 로그인](https://hi-orbis.github.io/orbis-connector-starter/?lang=ko#login) · [미러, 재생 경로, 미리 듣기](https://hi-orbis.github.io/orbis-connector-starter/?lang=ko#lines) · [암호화와 동기화 가사](https://hi-orbis.github.io/orbis-connector-starter/?lang=ko#lyrics) |
-| 테스트 및 배포 | [테스트와 문제 해결](https://hi-orbis.github.io/orbis-connector-starter/?lang=ko#test) · [목록 게시](https://hi-orbis.github.io/orbis-connector-starter/?lang=ko#publish) · [단일 .js 파일 호환성](https://hi-orbis.github.io/orbis-connector-starter/?lang=ko#compat) |
+| 로그인 및 재생 구현 | [WebView·QR·보안 검증 서랍](https://hi-orbis.github.io/orbis-connector-starter/?lang=ko#login) · [미러·라이브·세로 영상](https://hi-orbis.github.io/orbis-connector-starter/?lang=ko#lines) · [암호화와 동기화 가사](https://hi-orbis.github.io/orbis-connector-starter/?lang=ko#lyrics) |
+| 테스트 및 배포 | [테스트와 문제 해결](https://hi-orbis.github.io/orbis-connector-starter/?lang=ko#test) · [목록 게시](https://hi-orbis.github.io/orbis-connector-starter/?lang=ko#publish) · [단일 .js 파일 호환성](https://hi-orbis.github.io/orbis-connector-starter/?lang=ko#compat) · [표준 CMS VOD 및 순수 데이터 매니페스트](https://hi-orbis.github.io/orbis-connector-starter/?lang=ko#cms-vod) · [비샌드박스 및 사용자 지정 요청 가이드](https://hi-orbis.github.io/orbis-connector-starter/?lang=ko#unrestricted) |
 | 필드와 메서드 확인 | [Orbis 0.1 타입 정의](../sdk/fanfan.d.ts) · [오프라인 테스트 호스트](../sdk/host-helpers.mjs) · [MIT](../LICENSE) |
 
 SDK 코드, 템플릿 및 개발자 가이드는 [MIT 라이선스](../LICENSE)로 공개되며, Orbis 명칭, 로고 및 클라이언트 소프트웨어는 Orbis의 소유로 MIT 상표권 허여 범위에 포함되지 않습니다.
@@ -57,7 +57,7 @@ SDK 코드, 템플릿 및 개발자 가이드는 [MIT 라이선스](../LICENSE)�
 | 연재 웹 페이지 또는 장별 JSON | [novel-html](../templates/novel-html/index.js) 또는 [novel](../templates/novel/index.js) | 장마다 문단과 삽화를 순서대로 표시 |
 | 책 한 권 단위의 EPUB / TXT | [novel-ebook](../templates/novel-ebook/index.js) | 판본마다 목차 항목 생성. `read`가 `kind: 'ebook'`을 반환하면 내장 리더로 파일 열기 |
 | 페이지별 이미지 | [manga](../templates/manga/index.js) | 페이지 순서대로 읽기 |
-| 동영상 또는 오디오 스트림 | [video](../templates/video/index.js) 또는 [audio](../templates/audio/index.js) | 에피소드나 곡별 재생 |
+| 동영상·라이브·오디오 스트림 | [video](../templates/video/index.js) 또는 [audio](../templates/audio/index.js) | 에피소드, 실시간 탄막·세로 영상 지원 라이브 또는 곡별 재생 |
 
 저장소 루트에서 Node.js 20 이상으로 실행하세요. npm 패키지를 따로 설치할 필요가 없습니다. 예제 주소에서는 실제 서비스를 제공하지 않으므로 권한을 받은 HTTPS 출처로 바꿉니다.
 
@@ -71,7 +71,7 @@ npm run smoke -- plugins/my-books --query="바다"
 npm run pack -- plugins/my-books my-books.zip
 ```
 
-`check`는 공식 템플릿을 검증하고 `test`는 저장소 테스트를 실행합니다. `smoke`는 지정한 커넥터를 실제 네트워크에서 매니페스트와 구문 → 목록 및 검색 → 상세 정보, 표지, 목차 → 읽기 또는 재생 주소 확인 순으로 검사합니다. 검토한 스크립트만 실행하세요. 기존 예제는 `npm run smoke -- plugins/gutendex --query=Austen`으로 확인할 수 있습니다.
+`check`는 공식 템플릿을 검증하고 `test`는 저장소 테스트를 실행합니다. `smoke`는 지정한 커넥터를 실제 네트워크에서 매니페스트와 구문 → 목록 및 검색 → 상세 정보, 표지, 목차 → 읽기 또는 재생 주소 확인 순으로 검사합니다. 로컬 서버나 사용자 지정 HTTP 프로토콜을 테스트할 때는 `--unrestricted`(또는 `--no-sandbox`), `--header`, `--cookie`를 함께 쓰세요([11장](https://hi-orbis.github.io/orbis-connector-starter/?lang=ko#unrestricted) 참고). 검토한 스크립트만 실행하세요. 기존 예제는 `npm run smoke -- plugins/gutendex --query=Austen`으로 확인할 수 있습니다.
 
 ## AI로 초안 만들기
 

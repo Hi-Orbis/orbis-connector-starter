@@ -80,7 +80,7 @@ test('handbook and AI context coexist with a published subscription', async t =>
     ['manifest.json','index.js'].map(file => source(`templates/${name}/${file}`))));
   const toc = page => [...page.match(/<nav[^>]*>(.*?)<\/nav>/s)[1].matchAll(/href="#([^"]+)"/g)].map(m => m[1]);
   const canonical = toc(pages['zh-CN'].page);
-  for (const id of ['start','features','data','lines','login','lyrics','test','publish','compat','ai','types'])
+  for (const id of ['start','features','data','lines','login','lyrics','test','publish','compat','cms-vod','unrestricted','ai','types'])
     assert.ok(canonical.includes(id),id);
 
   for (const [lang,[name,heading,action,system,empty]] of Object.entries(languages)) {

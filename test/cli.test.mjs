@@ -1,10 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {execFileSync} from 'node:child_process';
+import {execFile, execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
+import http from 'node:http';
 import {mkdtemp, readFile, readdir, rm, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {promisify} from 'node:util';
 import {createTestHost} from '../sdk/host-helpers.mjs';
 import {validateManifest, validateResult} from '../sdk/validate.mjs';
 import {smokePlugin} from '../scripts/smoke.mjs';
@@ -16,8 +18,14 @@ async function temp(t) {
   t.after(() => rm(dir, {recursive: true, force: true}));
   return dir;
 }
+const execFileAsync = promisify(execFile);
 const run = (cmd, cwd, ...args) => execFileSync(process.execPath, [fileURLToPath(new URL('../scripts/' + cmd + '.mjs', import.meta.url)), ...args],
   {cwd, encoding: 'utf8', stdio: 'pipe'});
+const runAsync = async (cmd, cwd, ...args) => (await execFileAsync(
+  process.execPath,
+  [fileURLToPath(new URL('../scripts/' + cmd + '.mjs', import.meta.url)), ...args],
+  {cwd, encoding: 'utf8'}
+)).stdout;
 const args = (template = 'novel-html', pluginId = id, url = origin) => ['--id', pluginId, '--name', name, '--origin', url, '--template', template];
 
 test('create scaffolds each template with only the requested origin, ID and name; never overwrites', async t => {
@@ -202,7 +210,222 @@ test('smoke runs 4-stage verification in an isolated VM sandbox and enforces Orb
   assert.equal(sandboxed.passed, false);
   assert.match(sandboxed.stages[1].message, /process is not defined/);
 
-  assert.match(run('smoke', cwd, '--help'), /用法/);
+  const helpText = run('smoke', cwd, '--help');
+  assert.match(helpText, /用法/);
+  assert.match(helpText, /--unrestricted/);
+  assert.match(helpText, /--no-sandbox/);
+  assert.match(helpText, /--header/);
+  assert.match(helpText, /--cookie/);
+});
+
+test('smoke --unrestricted and --no-sandbox verify custom HTTP protocol against local node:http server while sandbox blocks it', async t => {
+  const cwd = await temp(t);
+  const pluginDir = join(cwd, 'custom-proto');
+  run('create', cwd, ...args('manga', 'org.example.customproto', 'https://api.example.com'), '--out', 'custom-proto');
+
+  const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]);
+  const binRequestPayload = Buffer.from([0x00, 0xde, 0xad, 0xbe, 0xef, 0xff]);
+  const binResponsePayload = Buffer.from([0xca, 0xfe, 0xba, 0xbe, 0x00, 0x01]);
+  const recorded = [];
+
+  const server = http.createServer(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const body = Buffer.concat(chunks);
+    recorded.push({method: req.method, url: req.url, headers: {...req.headers}, body});
+
+    if (req.url === '/proto/redirect' && req.method === 'GET') {
+      res.writeHead(302, {
+        Location: '/proto/session',
+        'Set-Cookie': ['proto_sid=s-100; Path=/; HttpOnly', 'proto_region=cn; Path=/'],
+        'X-Redirect-Tag': 'manual-ok',
+      });
+      res.end();
+      return;
+    }
+    if (req.url === '/proto/put' && req.method === 'PUT') {
+      res.writeHead(200, {'Content-Type': 'application/json', 'X-Proto-Ack': 'put-ok'});
+      res.end(JSON.stringify({echo: body.toString('utf8'), proto: req.headers['x-proto-ver'], cli: req.headers['x-cli-trace']}));
+      return;
+    }
+    if (req.url === '/proto/patch' && req.method === 'PATCH') {
+      res.writeHead(200, {'Content-Type': 'application/json', 'X-Proto-Ack': 'patch-ok'});
+      res.end(JSON.stringify({patched: true, cookie: req.headers.cookie || ''}));
+      return;
+    }
+    if (req.url === '/proto/delete' && req.method === 'DELETE') {
+      res.writeHead(200, {'Content-Type': 'application/json', 'X-Proto-Ack': 'delete-ok'});
+      res.end(JSON.stringify({deleted: true}));
+      return;
+    }
+    if (req.url === '/proto/binary' && req.method === 'POST') {
+      if (!body.equals(binRequestPayload)) {
+        res.writeHead(400);
+        res.end('binary mismatch');
+        return;
+      }
+      res.writeHead(200, {'Content-Type': 'application/octet-stream', 'X-Binary': '1'});
+      res.end(binResponsePayload);
+      return;
+    }
+    if (req.url === '/proto/head' && req.method === 'HEAD') {
+      res.writeHead(200, {'X-Head-Ok': 'yes'});
+      res.end();
+      return;
+    }
+    if (req.url === '/img/cover.png' || req.url === '/img/page1.png') {
+      res.writeHead(200, {'Content-Type': 'image/png'});
+      res.end(pngBytes);
+      return;
+    }
+    res.writeHead(404);
+    res.end('not found');
+  });
+
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const {port} = server.address();
+  const localBase = `http://127.0.0.1:${port}`;
+
+  await writeFile(join(pluginDir, 'index.js'), `
+    export default function createPlugin(host) {
+      const base = ${JSON.stringify(localBase)};
+      return {
+        async search({query}) {
+          // 1. followRedirects: false + cookieMode: 'manual'
+          const r1 = await host.http.request({
+            url: base + '/proto/redirect',
+            method: 'GET',
+            followRedirects: false,
+            cookieMode: 'manual',
+            headers: {'X-Proto-Ver': '2.0', Cookie: 'manual_tok=m1'},
+          });
+          if (r1.status !== 302 || r1.headers.location !== '/proto/session' || r1.headers['x-redirect-tag'] !== 'manual-ok') {
+            throw host.error('PARSE_ERROR', 'unexpected redirect response: ' + JSON.stringify(r1));
+          }
+          if (!Array.isArray(r1.setCookies) || r1.setCookies.length !== 2) {
+            throw host.error('PARSE_ERROR', 'expected 2 setCookies');
+          }
+          // 2. PUT with custom headers
+          const r2 = await host.http.request({
+            url: base + '/proto/put',
+            method: 'PUT',
+            headers: {'Content-Type': 'application/json', 'X-Proto-Ver': '2.0'},
+            body: JSON.stringify({q: query}),
+          });
+          const putData = JSON.parse(r2.body);
+          if (r2.headers['x-proto-ack'] !== 'put-ok' || putData.proto !== '2.0' || putData.cli !== 'trace-9') {
+            throw host.error('PARSE_ERROR', 'PUT verification failed: ' + r2.body);
+          }
+          // 3. PATCH receives CLI --cookie in default isolated cookieMode
+          const r3 = await host.http.request({
+            url: base + '/proto/patch',
+            method: 'PATCH',
+            body: '{"op":"replace"}',
+          });
+          const patchData = JSON.parse(r3.body);
+          if (!patchData.patched || !patchData.cookie.includes('dev_sess=42')) {
+            throw host.error('PARSE_ERROR', 'PATCH/cookie verification failed: ' + r3.body);
+          }
+          // 4. DELETE + HEAD
+          const r4 = await host.http.request({url: base + '/proto/delete', method: 'DELETE'});
+          const r5 = await host.http.request({url: base + '/proto/head', method: 'HEAD'});
+          if (r4.headers['x-proto-ack'] !== 'delete-ok' || r5.headers['x-head-ok'] !== 'yes') {
+            throw host.error('PARSE_ERROR', 'DELETE/HEAD verification failed');
+          }
+          // 5. Binary base64 round-trip
+          const r6 = await host.http.request({
+            url: base + '/proto/binary',
+            method: 'POST',
+            body: ${JSON.stringify(binRequestPayload.toString('base64'))},
+            bodyEncoding: 'base64',
+            responseEncoding: 'base64',
+            maxBytes: 1024,
+          });
+          if (r6.body !== ${JSON.stringify(binResponsePayload.toString('base64'))}) {
+            throw host.error('PARSE_ERROR', 'binary round-trip mismatch: ' + r6.body);
+          }
+          return {
+            items: [{
+              id: 'item-1',
+              title: '本地联调漫画',
+              url: base + '/comic/item-1',
+              cover: {url: base + '/img/cover.png', headers: {'X-Img-Key': 'k1'}},
+            }],
+            nextPage: null,
+          };
+        },
+        async detail({itemId}) {
+          return {
+            id: itemId,
+            title: '本地联调漫画',
+            url: base + '/comic/' + itemId,
+            cover: {url: base + '/img/cover.png'},
+            description: '自定义协议栈联调',
+            authors: ['示例作者'],
+          };
+        },
+        async chapters() {
+          return {items: [{id: 'ch-1', title: '第 1 话'}], nextPage: null};
+        },
+        async read() {
+          return {
+            kind: 'manga',
+            pages: [{
+              url: base + '/img/page1.png',
+              headers: {'X-Page-Sig': 'p1', Referer: base + '/comic/item-1'},
+              imageTransform: {type: 'verticalReverse', count: 10, remainder: 'last'},
+            }],
+          };
+        },
+      };
+    }
+  `);
+
+  // Default sandbox mode MUST block local http://127.0.0.1 and custom methods
+  const sandboxReport = await smokePlugin(pluginDir, {query: 'test', headers: {'X-Cli-Trace': 'trace-9'}, cookie: 'dev_sess=42'});
+  assert.equal(sandboxReport.passed, false);
+  assert.equal(sandboxReport.mode, 'sandbox');
+  assert.equal(sandboxReport.stages[1].code, 'PERMISSION_DENIED');
+
+  // Unrestricted API call passes all 4 stages
+  const unrestrictedReport = await smokePlugin(pluginDir, {
+    query: 'test',
+    unrestricted: true,
+    headers: {'X-Cli-Trace': 'trace-9'},
+    cookie: 'dev_sess=42',
+  });
+  assert.equal(unrestrictedReport.passed, true, JSON.stringify(unrestrictedReport.stages));
+  assert.equal(unrestrictedReport.mode, 'unrestricted');
+  assert.equal(unrestrictedReport.stages[2].cover.status, 200);
+  assert.equal(unrestrictedReport.stages[3].firstPage.status, 200);
+
+  // CLI --no-sandbox + --header + --cookie + --json
+  const cliJson = JSON.parse(await runAsync(
+    'smoke', cwd, pluginDir,
+    '--query', 'test',
+    '--no-sandbox',
+    '--header', 'X-Cli-Trace: trace-9',
+    '--cookie', 'dev_sess=42',
+    '--json'
+  ));
+  assert.equal(cliJson.passed, true);
+  assert.equal(cliJson.mode, 'unrestricted');
+
+  // CLI --unrestricted text output clearly prints mode
+  const cliText = await runAsync(
+    'smoke', cwd, pluginDir,
+    '--query', 'test',
+    '--unrestricted',
+    '-H', 'X-Cli-Trace: trace-9',
+    '--cookie', 'dev_sess=42'
+  );
+  assert.match(cliText, /\[unrestricted\]/);
+  assert.match(cliText, /ALL PASSED \(4\/4\)/);
+  assert.ok(recorded.some(r => r.method === 'PUT' && r.headers['x-cli-trace'] === 'trace-9'));
+  assert.ok(recorded.some(r => r.method === 'PATCH'));
+  assert.ok(recorded.some(r => r.method === 'DELETE'));
+  assert.ok(recorded.some(r => r.method === 'HEAD'));
 });
 
 test('smoke passes the declared API prefix and exact origin throughout discovery and reading', async t => {

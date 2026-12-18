@@ -38,15 +38,23 @@ languages 非空。permissions 仅 network；baseUrl 及 mirrors 如有也要匹
 - 切换镜像时以当前 baseUrl 解析详情、登录和下载地址。需要登录时声明 account，
   用 loginUi 返回 webLoginUrl 和 captureWebCookies:true，由宿主为同源下载携带会话。
 - resolve({itemId,chapterId}) → {kind:'video',sources,subtitles:[]} 或 {kind:'audio',sources}。
-- 每条流含 id、label、url、mimeType、expiresAt（Unix 毫秒或 null）。
-- 视频示例 video/mp4，音频 audio/mpeg，HLS application/vnd.apple.mpegurl；试听标 trial:true。
-- 401 → AUTH_REQUIRED，403 → ACCESS_DENIED，404 → NOT_FOUND，429 → RATE_LIMITED。
+- 每条流含 id、label、url、mimeType、expiresAt（Unix 毫秒或 null）；视频至多 30 条线路（id ≤ 1024、label ≤ 100）。
+- 视频支持 video/mp4、video/x-flv、video/x-matroska、video/webm、video/quicktime、video/mp2t、application/vnd.apple.mpegurl、application/dash+xml；
+  可附 live、liveDanmaku（wss json/length-prefixed-v1 或 poll）、source.audio（音画分离）与 source.danmaku；
+  竖屏视频在 Item/Detail.metadata 标注 orientation:'portrait'、aspectRatio:'9:16'，清晰度 height 建议填短边（如 720）。
+- 音频示例 audio/mpeg、HLS application/vnd.apple.mpegurl；试听标 trial:true。
+- 扫码登录多子域凭据用 qrLoginPoll.cookiesByOrigin 按已声明 origin 显式分发；禁传 cf_*/__cf*/_cfuvid 防御 Cookie 或保留请求头。
+- 封装标准 CMS VOD 接口（/provide/vod/）时，按 $$$ 拆分线路、按 # 与 $ 拆分剧集，校验播放流域名命中 origins，可配合 checkUpdate 返回更新备注；不依赖 jar/spider 字节码。
+- 非沙箱 / 宽松网络模式（仅单插件信任或全局关闭网络沙箱后生效）支持 host.http.request 自定义方法（PUT/DELETE/PATCH/HEAD）、自定义协议头、base64 载荷、followRedirects:false、cookieMode:'manual'|'shared' 与 maxBytes（最高 32 MB）；本地联调可用 npm run smoke -- plugins/<dir> --unrestricted。
+- 新能力速查：直播互动用 sendDanmaku / liveEmotes / liveDanmaku.emotes 与扩展 DanmakuComment；评论嵌套回复用 postReview(parentId/replyToId/replyToAuthor) 与 Review.replies；漫画重排用 Resource.imageTransform 与 imageTransform/decodeImage；大规模筛选用 FilterGroup.optionGroups 与 {keep:true}。
+- 401 → AUTH_REQUIRED，403 → ACCESS_DENIED（防刷/Cloudflare 挑战可附白名单 verifyUrl），404 → NOT_FOUND，429 → RATE_LIMITED。
 
 ## 诊断
 BAD_INPUT 检查输入；UNSUPPORTED_METHOD 核对能力；OUTPUT_INVALID 核对返回结构。
-PERMISSION_DENIED 核对域名；NETWORK_ERROR 检查网络；HTTP_ERROR 检查状态码。
+PERMISSION_DENIED 核对域名（旧站 HTTP 需用户手动开启兼容开关）；NETWORK_ERROR 检查网络；HTTP_ERROR 检查状态码。
 TIMEOUT 检查响应时间；CANCELLED 停止请求；RATE_LIMITED 遵守 retryAfterMs。
-AUTH_REQUIRED 请登录；CAPTCHA_REQUIRED 交由用户验证；ACCESS_DENIED 停止访问。
+AUTH_REQUIRED 请登录；CAPTCHA_REQUIRED 交由用户验证；ACCESS_DENIED 停止访问或触发隔离 WebView 验证抽屉。
+SOURCE_ERROR 上游异常；UNSUPPORTED_MEDIA 格式不支持；PAYMENT_REQUIRED / VIP_REQUIRED 需来源权益。
 NOT_FOUND 核对来源 ID；PARSE_ERROR 更新脱敏样本与字段映射。
 
 输出：依次给出 manifest.json 和 index.js 两个完整代码块，不要省略实现或输出 TypeScript。

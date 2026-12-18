@@ -26,7 +26,7 @@ Use this public domain demo catalog, or substitute your own deployment URL:
 https://hi-orbis.github.io/orbis-connector-starter/index.json
 ```
 
-Subscribing adds the catalog only. Check the domains for each connector when you install it. Already have a local `.zip`? Choose Me → Source Management → Install Plugin, select the file and confirm its permissions. Catalog subscriptions are free. Each source still sets its own account and access requirements.
+Subscribing adds the catalog only. Check the domains for each connector when you install it. Already have a local `.zip`? Choose Me → Source Management → Install Plugin, select the file and confirm its permissions. Catalog subscriptions are free. Each source still sets its own account and access requirements. Orbis also natively imports authorized standard CMS VOD endpoints (`type: 0` XML / `type: 1` JSON, `/provide/vod/`) and pure-data single/multi-repo media manifests (`sites` / `lives` / `urls` / `storeHouse`). For cross-platform consistency and user asset safety, the host runs only pure-data endpoints and sandboxed JS plugins—never external `jar`/`spider` native bytecode. Strict origin allowlists (`network.origins`), isolated encrypted Vault storage and zero local-file access exist not just for store review, but to stop scripts from stealing cookies or credentials from other sites, scanning home routers or NAS devices, or reading your private local library.
 
 ## Three connectors included in this kit
 
@@ -44,8 +44,8 @@ These connectors become active in Orbis only after you import them. The ZIP file
 | --- | --- |
 | Open your first item in ten minutes | [Six templates and quick start](https://hi-orbis.github.io/orbis-connector-starter/?lang=en#start) · [Feature matrix](https://hi-orbis.github.io/orbis-connector-starter/?lang=en#features) |
 | Read web pages or APIs | [Selectors, JSON, SSR and GBK](https://hi-orbis.github.io/orbis-connector-starter/?lang=en#data) |
-| Add accounts and playback | [WebView, form and QR sign-in](https://hi-orbis.github.io/orbis-connector-starter/?lang=en#login) · [Mirrors, streams and previews](https://hi-orbis.github.io/orbis-connector-starter/?lang=en#lines) · [Cryptography and synced lyrics](https://hi-orbis.github.io/orbis-connector-starter/?lang=en#lyrics) |
-| Test and distribute | [Testing and diagnostics](https://hi-orbis.github.io/orbis-connector-starter/?lang=en#test) · [Publish a catalog](https://hi-orbis.github.io/orbis-connector-starter/?lang=en#publish) · [Single-file .js compatibility](https://hi-orbis.github.io/orbis-connector-starter/?lang=en#compat) |
+| Add accounts and playback | [WebView, QR & verification drawer](https://hi-orbis.github.io/orbis-connector-starter/?lang=en#login) · [Mirrors, live streams & vertical video](https://hi-orbis.github.io/orbis-connector-starter/?lang=en#lines) · [Cryptography and synced lyrics](https://hi-orbis.github.io/orbis-connector-starter/?lang=en#lyrics) |
+| Test and distribute | [Testing and diagnostics](https://hi-orbis.github.io/orbis-connector-starter/?lang=en#test) · [Publish a catalog](https://hi-orbis.github.io/orbis-connector-starter/?lang=en#publish) · [Single-file .js compatibility](https://hi-orbis.github.io/orbis-connector-starter/?lang=en#compat) · [Standard CMS VOD & pure-data manifests](https://hi-orbis.github.io/orbis-connector-starter/?lang=en#cms-vod) · [Unrestricted mode & custom request client](https://hi-orbis.github.io/orbis-connector-starter/?lang=en#unrestricted) |
 | Look up field and method signatures | [Orbis 0.1 types](../sdk/fanfan.d.ts) · [Offline test host](../sdk/host-helpers.mjs) · [MIT](../LICENSE) |
 
 SDK code, templates and the developer handbook are open-sourced under the [MIT License](../LICENSE); the Orbis name, emblem and client software are proprietary to Orbis and no trademark rights are granted under MIT.
@@ -57,7 +57,7 @@ SDK code, templates and the developer handbook are open-sourced under the [MIT L
 | Serialized HTML or chapter JSON | [novel-html](../templates/novel-html/index.js) or [novel](../templates/novel/index.js) | Paragraphs and illustrations in reading order |
 | Whole EPUB or TXT files | [novel-ebook](../templates/novel-ebook/index.js) | One entry per edition. `read` returns `kind: 'ebook'` and the native reader opens the file. |
 | Page images | [manga](../templates/manga/index.js) | Pages in order |
-| Video or audio streams | [video](../templates/video/index.js) or [audio](../templates/audio/index.js) | Episodes or tracks |
+| Video, live or audio streams | [video](../templates/video/index.js) or [audio](../templates/audio/index.js) | Episodes, live streams (with live danmaku & portrait metadata) or tracks |
 
 Run from the repository root with Node.js 20 or later. No npm dependencies are needed. Replace the example domain with an authorized HTTPS origin; the example has no live service.
 
@@ -71,7 +71,7 @@ npm run smoke -- plugins/my-books --query="sea"
 npm run pack -- plugins/my-books my-books.zip
 ```
 
-`check` validates the official templates. `test` runs the repository tests. `smoke` makes live requests for the selected connector: manifest and syntax → listing/search → details, cover and contents → reading or stream resolution. Run only reviewed scripts. To try a working example, run `npm run smoke -- plugins/gutendex --query=Austen`.
+`check` validates the official templates. `test` runs the repository tests. `smoke` makes live requests for the selected connector: manifest and syntax → listing/search → details, cover and contents → reading or stream resolution. Pass `--unrestricted` (or `--no-sandbox`), `--header` and `--cookie` to test local services or custom HTTP stacks (see [chapter 11](https://hi-orbis.github.io/orbis-connector-starter/?lang=en#unrestricted)). Run only reviewed scripts. To try a working example, run `npm run smoke -- plugins/gutendex --query=Austen`.
 
 ## Draft a connector with AI
 

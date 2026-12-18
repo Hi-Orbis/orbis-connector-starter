@@ -3,7 +3,8 @@ export type MediaType = 'novel' | 'manga' | 'video' | 'audio';
 export type Feature = 'browse' | 'filters' | 'account' | 'library' | 'bookshelf' | 'recommend'
   | 'tags' | 'authorSearch' | 'tagSearch'
   | 'related' | 'accountProfile' | 'removeFromLibrary' | 'likeReview' | 'spoiler' | 'reviewSort'
-  | 'reviews' | 'chapterReviews' | 'postReview' | 'checkIn' | 'lyrics' | 'comments' | 'danmaku';
+  | 'reviews' | 'chapterReviews' | 'postReview' | 'checkIn' | 'lyrics' | 'comments' | 'danmaku'
+  | 'sendDanmaku' | 'liveEmotes';
 export type Charset = 'utf-8' | 'gbk' | 'gb18030' | 'latin1';
 export interface Manifest {
   id: string; name: string; version: string; apiVersion: '0.1';
@@ -21,22 +22,45 @@ export interface Manifest {
 }
 export interface Request {
   url: string;
-  method?: 'GET' | 'POST';
+  /** Default sandbox allows GET/POST; unrestricted / relaxed mode also allows PUT, DELETE, PATCH and HEAD. */
+  method?: 'GET' | 'POST' | 'PUT' | 'DELETE' | 'PATCH' | 'HEAD';
+  /** Default sandbox restricts headers to public/account allowlist; unrestricted / relaxed mode permits custom protocol headers. */
   headers?: Record<string, string>;
   body?: string;
+  /** Request body encoding; defaults to 'utf8'. Use 'base64' for raw binary payloads in unrestricted mode. */
+  bodyEncoding?: 'utf8' | 'base64';
+  /** Response body encoding; defaults to 'utf8'. Use 'base64' to receive raw binary bytes without text decoding. */
+  responseEncoding?: 'utf8' | 'base64';
   /** Charset for the request body and response bytes. Encode query/form fields separately. */
   charset?: Charset;
+  /** Follow HTTP redirects automatically (default true). Set false in unrestricted mode to inspect raw 3xx status, headers.location and setCookies. */
+  followRedirects?: boolean;
+  /** Cookie handling: 'isolated' (default per-plugin jar), 'manual' (plugin manages Cookie/Set-Cookie), or 'shared' (shared session in global relaxed mode). */
+  cookieMode?: 'isolated' | 'manual' | 'shared';
+  /** Optional response size cap in bytes (unrestricted mode supports up to 32 MiB / 33,554,432 bytes). */
+  maxBytes?: number;
 }
 export interface Response {
   status: number;
-  /** Header names are normalized to lower case by the host. */
+  /** Final URL after redirects (or the requested URL when followRedirects is false). */
+  url?: string;
+  /** Header names are normalized to lower case; unrestricted / relaxed mode returns full response headers. */
   headers: Record<string, string>;
+  /** Raw Set-Cookie header values (returned in unrestricted / manual cookie mode). */
+  setCookies?: string[];
+  /** Negotiated wire protocol when available, e.g. 'h2' or 'http/1.1'. */
+  protocol?: string;
   body: string;
+}
+export interface HostHttp {
+  /** Alias of host.request(...) for plugins building custom HTTP protocol clients. */
+  request(request: Request): Promise<Response>;
 }
 export type ErrorCode = 'BAD_INPUT' | 'AUTH_REQUIRED' | 'ACCESS_DENIED'
   | 'CAPTCHA_REQUIRED' | 'NETWORK_ERROR' | 'UNSUPPORTED_METHOD'
   | 'RATE_LIMITED' | 'NOT_FOUND' | 'HTTP_ERROR' | 'PARSE_ERROR'
-  | 'PERMISSION_DENIED' | 'OUTPUT_INVALID' | 'CANCELLED' | 'TIMEOUT';
+  | 'PERMISSION_DENIED' | 'OUTPUT_INVALID' | 'CANCELLED' | 'TIMEOUT'
+  | 'SOURCE_ERROR' | 'UNSUPPORTED_MEDIA' | 'PAYMENT_REQUIRED' | 'VIP_REQUIRED';
 export interface PluginError extends Error {
   code: ErrorCode; retryAfterMs?: number; verifyUrl?: string;
 }
@@ -91,9 +115,11 @@ export interface HostCrypto {
   krcDecode(base64Data: string): Promise<string>;
 }
 export interface Host {
-  /** Only approved origins; host enforces limits, redirects and call cancellation. */
+  /** Only approved origins in default sandbox; unrestricted / relaxed mode unlocks custom HTTP methods, headers, redirects and binary payloads. */
   request(request: Request): Promise<Response>;
-  /** ACCESS_DENIED 可附白名单 HTTPS verifyUrl，由用户在可见的应用内 WebView 完成验证。 */
+  /** HTTP client namespace (alias of host.request). */
+  http: HostHttp;
+  /** ACCESS_DENIED / CAPTCHA_REQUIRED 可附白名单 verifyUrl，由用户在可见的应用内 WebView 完成验证。 */
   error(code: ErrorCode, message: string, extra?: {retryAfterMs?: number; verifyUrl?: string}): PluginError;
   html: HostHtml;
   charset: HostCharset;
@@ -160,6 +186,7 @@ export interface LoginUi {
   requireAnyCookie?: boolean;
   cookieProbeUrls?: string[];
   webUserAgent?: string;
+  webDesktopUserAgent?: string;
   registerUrl?: string;
   tips?: string;
 }
@@ -185,11 +212,21 @@ export interface QrLoginPoll {
   user?: string | {nickname?: string; name?: string; username?: string};
 }
 export type FilterValues = Record<string, string[]>;
-export interface FilterGroup {
-  title: string; default?: string; min?: number; max?: number;
+export interface FilterOptionGroup {
+  title: string;
   /** Stable option key → localized label. */
   options: Record<string, string>;
 }
+export interface FilterGroup {
+  title?: string; default?: string; min?: number; max?: number;
+  /** Stable option key → localized label. */
+  options?: Record<string, string>;
+  /** Optional grouped sub-sections for large discovery catalogs. */
+  optionGroups?: FilterOptionGroup[];
+  /** Incremental dimension cache marker: when true, reuse the host's cached options for this filter key. */
+  keep?: boolean;
+}
+export type PluginFilterGroup = FilterGroup;
 export interface Setting {
   key: string; title: string; description?: string;
   role?: 'mirror' | 'line' | 'domain' | 'baseUrl';
@@ -204,6 +241,7 @@ export interface Chapter extends CatalogFields {
   id: string; title: string;
   /** Optional video season / catalogue group label. */
   group?: string;
+  live?: boolean;
   seasonId?: string; seasonTitle?: string; seasonNumber?: number; episodeNumber?: number;
   editionId?: string; lineId?: string; lineTitle?: string;
   airDate?: string; synopsis?: string; stillUrl?: string; tags?: string[];
@@ -213,12 +251,35 @@ export interface Chapter extends CatalogFields {
   durationMs?: number; cover?: Resource; playable?: boolean; trial?: boolean;
   vip?: boolean; quality?: string;
 }
+export type ImageTransformType = 'horizontalReverse' | 'verticalReverse' | 'grid' | 'slices';
+export type ImageTransformRemainder = 'even' | 'last' | 'first';
+export interface ImageSliceRect {
+  sx?: number; sy?: number; sw?: number; sh?: number;
+  dx?: number; dy?: number; dw?: number; dh?: number;
+  src?: number; dst?: number;
+}
+export interface ImageTransform {
+  type: ImageTransformType;
+  mode?: ImageTransformType;
+  count?: number;
+  cols?: number;
+  rows?: number;
+  order?: number[];
+  direction?: 'vertical' | 'horizontal';
+  slices?: ImageSliceRect[];
+  remainder?: ImageTransformRemainder;
+  seed?: string | number;
+}
+export type PluginImageTransform = ImageTransform;
 export interface Resource {
   url: string;
   label?: string; language?: string; format?: string; mimeType?: string;
-  /** Referer, User-Agent, Accept, Accept-Language or Origin. Account-enabled resolve streams also accept vault-bound Authorization. */
+  /** Referer, User-Agent, Accept, Accept-Language or Origin. Account-enabled resolve streams also accept vault-bound Authorization. Unrestricted mode permits custom protocol headers. */
   headers?: Record<string, string>;
+  /** Optional declarative manga/image tile unscrambling recipe. */
+  imageTransform?: ImageTransform;
 }
+export type PluginResource = Resource;
 export type NovelBlock = {type: 'paragraph'; text: string} | {type: 'image'; resource: Resource};
 export interface NovelContent {
   kind: 'novel';
@@ -234,11 +295,89 @@ export interface EbookContent {
   filename?: string;
 }
 export interface MangaContent { kind: 'manga'; pages: Resource[] }
+export interface PluginLiveEmote {
+  /** Stable emote ID or shortcode (e.g. '[wave]' or 'emote_01'). */
+  id: string;
+  /** Shortcode or label text inserted when selecting this emote. */
+  text: string;
+  label?: string;
+  url: string;
+  headers?: Record<string, string>;
+  width?: number;
+  height?: number;
+}
+export interface PluginLiveEmoteGroup {
+  id: string;
+  title: string;
+  iconUrl?: string;
+  emotes: PluginLiveEmote[];
+}
+export interface LiveDanmakuFrame {
+  data: string;
+  encoding?: 'utf8' | 'base64' | 'hex';
+}
+export type LiveDanmakuConfig =
+  | {
+      mode: 'poll';
+      intervalMs?: number;
+      cursor?: string;
+      emotes?: PluginLiveEmoteGroup[] | PluginLiveEmote[];
+    }
+  | {
+      mode: 'websocket';
+      url: string;
+      headers?: Resource['headers'];
+      framing?: 'json' | 'length-prefixed-v1';
+      initMessages?: LiveDanmakuFrame[];
+      heartbeat?: LiveDanmakuFrame & {intervalMs?: number};
+      usePluginParser?: boolean;
+      emotes?: PluginLiveEmoteGroup[] | PluginLiveEmote[];
+    };
+export interface DanmakuComment {
+  text: string;
+  timeMs?: number;
+  p?: string;
+  mode?: number | string;
+  color?: number | string;
+  sender?: string;
+  badge?: string;
+  emoteUrl?: string;
+  emoteText?: string;
+  emoteWidth?: number;
+  emoteHeight?: number;
+}
+export type LiveDanmakuComment = DanmakuComment;
+export interface LiveDanmakuResult {
+  comments: LiveDanmakuComment[];
+  cursor?: string;
+}
 export interface VideoContent {
   kind: 'video';
+  live?: boolean;
+  liveDanmaku?: LiveDanmakuConfig;
   sources: (Resource & {
     id: string; label: string;
-    mimeType: 'video/mp4' | 'application/vnd.apple.mpegurl' | 'application/dash+xml';
+    mimeType:
+      | 'video/mp4'
+      | 'video/x-flv'
+      | 'video/x-matroska'
+      | 'video/webm'
+      | 'video/quicktime'
+      | 'video/mp2t'
+      | 'application/vnd.apple.mpegurl'
+      | 'application/dash+xml';
+    live?: boolean;
+    liveDanmaku?: LiveDanmakuConfig;
+    danmaku?: Resource[];
+    audio?: Resource & {initRange?: string; indexRange?: string; codecs?: string};
+    initRange?: string;
+    indexRange?: string;
+    codecs?: string;
+    quality?: string;
+    line?: string;
+    height?: number;
+    bandwidth?: number;
+    trial?: boolean;
     /** Unix epoch milliseconds, null when unknown; not a cache lifetime guarantee. */
     expiresAt: number | null;
   })[];
@@ -296,9 +435,16 @@ export interface Review extends DiscussionFields {
   id: string;
   /** Non-empty when this item has a readable reply thread via reviews({ ..., threadId }). */
   threadId?: string;
+  /** Parent review ID when this entry is a nested reply. */
+  parentId?: string;
+  /** Display name of the author being replied to. */
+  replyToAuthor?: string;
+  /** Optional inline nested replies. */
+  replies?: Review[];
   title?: string; author: string; content: string; date?: string;
   replyCount?: number; rating?: number;
 }
+export type PluginReview = Review;
 export interface ActionResult { ok?: boolean; message?: string }
 export interface DanmakuAnime {
   animeId: string; animeTitle: string; season?: string;
@@ -307,9 +453,7 @@ export interface DanmakuAnime {
 export interface DanmakuResult {
   format?: 'xml' | 'json'; content?: string;
   url?: string; headers?: Resource['headers'];
-  comments?: (({timeMs: number} | {p: string}) & {
-    text: string; mode?: number | string; color?: number | string;
-  })[];
+  comments?: (({timeMs: number} | {p: string}) & DanmakuComment)[];
 }
 export interface PluginInput {
   settings?: Record<string, string>;
@@ -326,7 +470,8 @@ export interface Plugin {
   loginUi?(input?: PluginInput): Promise<LoginUi>;
   qrLoginStart?(input: QrLoginInput): Promise<QrLoginStart>;
   qrLoginPoll?(input: QrLoginPollInput): Promise<QrLoginPoll>;
-  login?(values: PluginInput & {[field: string]: string | Record<string, string> | undefined}): Promise<{success: boolean; session?: {cookie?: string; token?: string}}>;
+  login?(values: PluginInput & {[field: string]: string | Record<string, string> | undefined}): Promise<({loggedIn: boolean} | {success: boolean} | {ok: boolean})
+    & {session?: {cookie?: string; token?: string}}>;
   logout?(input?: PluginInput): Promise<ActionResult>;
   profile?(input?: PluginInput): Promise<AccountProfile>;
   account?(input?: PluginInput): Promise<AccountProfile>;
@@ -347,7 +492,11 @@ export interface Plugin {
   related?(input: PluginInput & {itemId: string; relation?: string; page: number}): Promise<Page<Item>>;
   /** reviews and chapterReviews share a reader; pass threadId to load replies. */
   reviews?(input: PluginInput & {itemId: string; chapterId?: string; threadId?: string; sort?: string; page: number}): Promise<Page<Review>>;
-  postReview?(input: PluginInput & {itemId: string; chapterId?: string; threadId?: string; title?: string; content: string; spoiler?: boolean}): Promise<ActionResult>;
+  postReview?(input: PluginInput & {
+    itemId: string; chapterId?: string; threadId?: string;
+    parentId?: string; replyToId?: string; replyToAuthor?: string;
+    title?: string; content: string; spoiler?: boolean;
+  }): Promise<ActionResult>;
   likeReview?(input: PluginInput & {itemId: string; reviewId: string; chapterId?: string; threadId?: string; liked: boolean}): Promise<ActionResult>;
   checkIn?(input?: PluginInput): Promise<ActionResult>;
   filters?(input: PluginInput & {filter?: FilterValues}): Promise<{items: Record<string, FilterGroup>}>;
@@ -357,12 +506,31 @@ export interface Plugin {
   detail(input: {itemId: string} & AudioSettingsInput): Promise<Detail>;
   chapters(input: {itemId: string; page: number} & AudioSettingsInput): Promise<Page<Chapter>>;
   read?(input: ChapterInput): Promise<NovelContent | EbookContent | MangaContent>;
+  /** Optional dynamic manga/image transform hook invoked after image dimensions are known. */
+  imageTransform?(input: PluginInput & {
+    url: string; itemId?: string; chapterId?: string; pageIndex?: number; width?: number; height?: number;
+  }): Promise<ImageTransform | null>;
+  /** Optional image decode hook returning either decoded base64 bytes or a declarative ImageTransform recipe. */
+  decodeImage?(input: PluginInput & {
+    url: string; itemId?: string; chapterId?: string; pageIndex?: number;
+    dataBase64?: string; mimeType?: string; width?: number; height?: number;
+  }): Promise<{dataBase64?: string; mimeType?: string; imageTransform?: ImageTransform} | ImageTransform | null>;
   resolve?(input: ResolveInput): Promise<VideoContent | AudioContent>;
   resolveShareUrl?(input: ResolveInput & {url: string; shareUrl: string}): Promise<VideoContent>;
   /** Required when manifest.features contains lyrics. */
   lyrics?(input: ChapterInput & AudioSettingsInput): Promise<Lyrics>;
   searchDanmaku?(input: {query: string; episode?: number} & AudioSettingsInput): Promise<{animes: DanmakuAnime[]}>;
   getDanmaku?(input: {episodeId: string; animeId?: string; title?: string; episode?: number} & AudioSettingsInput): Promise<DanmakuResult>;
+  pollLiveDanmaku?(input: PluginInput & {itemId?: string; chapterId?: string; cursor?: string}): Promise<LiveDanmakuResult>;
+  parseLiveDanmaku?(input: PluginInput & {frames: string[]}): Promise<{comments: LiveDanmakuComment[]}>;
+  /** Send a live room danmaku message or emote. */
+  sendDanmaku?(input: PluginInput & {
+    itemId: string; chapterId?: string; text: string; color?: number | string; mode?: number | string; emoteId?: string;
+  }): Promise<ActionResult>;
+  /** Return live room emote groups / stickers for the danmaku composer. */
+  liveEmotes?(input: PluginInput & {itemId: string; chapterId?: string}): Promise<{
+    groups?: PluginLiveEmoteGroup[]; emotes?: PluginLiveEmote[]; items?: PluginLiveEmoteGroup[];
+  }>;
   /** Optional chapter, audio or video comments. */
   comments?(input: PluginInput & {itemId?: string; chapterId: string; page?: number}): Promise<{items: Comment[]; nextPage?: number | null; hasMore?: boolean}>;
 }

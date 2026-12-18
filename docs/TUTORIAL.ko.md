@@ -11,6 +11,8 @@
 7. [테스트, 실제 네트워크 점검과 문제 해결](#test)
 8. [무료 구독 목록 게시하기](#publish)
 9. [단일 파일 JavaScript 확장 호환성](#compat)
+10. [표준 CMS VOD API(XML/JSON) 및 순수 데이터 미디어 매니페스트](#cms-vod)
+11. [비샌드박스 완화 모드 및 사용자 지정 요청 클라이언트 가이드](#unrestricted)
 
 <a id="start"></a>
 
@@ -25,7 +27,7 @@ npm run create -- --template novel --id org.example.books \
   --name "내 서재" --origin https://books.example.com --out plugins/my-books
 ```
 
-여기서는 7장의 오프라인 테스트와 맞는 `novel`을 선택합니다. 예제 도메인에는 실제 API가 없으므로 연결 전에 HTTPS 도메인, 작성자, 라이선스를 바꾸세요. 역순 도메인 형식의 ID와 `apiVersion: "0.1"`, `entry: "index.js"`는 유지합니다. API, 표지, 자막, 미디어 CDN 출처를 `https://img.example.com`처럼 선언합니다. 꼭 필요할 때만 `https://*.img.example.com`을 사용하세요. 하위 도메인에만 적용되며 상위 도메인과 기본 포트가 아닌 주소는 포함하지 않습니다. 앱은 공개적으로 접근 가능한 HTTPS 도메인만 허용합니다.
+여기서는 7장의 오프라인 테스트와 맞는 `novel`을 선택합니다. 예제 도메인에는 실제 API가 없으므로 연결 전에 HTTPS 도메인, 작성자, 라이선스를 바꾸세요. 역순 도메인 형식의 ID와 `apiVersion: "0.1"`, `entry: "index.js"`는 유지합니다. API, 표지, 자막, 미디어 CDN 출처를 `https://img.example.com`처럼 선언합니다. 꼭 필요할 때만 `https://*.img.example.com`을 사용하세요. 하위 도메인에만 적용되며 상위 도메인과 기본 포트가 아닌 주소는 포함하지 않습니다. 호스트는 기본적으로 유효한 공개 HTTPS 도메인만 허용합니다(사설·루프백 IP, IP 주소 직접 입력, 만료·불일치 인증서, HTTPS 다운그레이드 리디렉션 금지). **구형 사이트 평문 HTTP 호환:** 사용자가 확장 설정에서 ‘평문 HTTP 연결 허용(구형 사이트 호환)’을 명시적으로 켠 경우에만 승인된 공개 도메인의 평문 HTTP(지정 포트 및 인증 정보 없는 공개 GET/POST 요청 포함)를 허용하며 계정 쿠키와 토큰은 여전히 전송하지 않습니다.
 
 | 시간 | 작업 |
 | --- | --- |
@@ -40,7 +42,7 @@ npm run create -- --template novel --id org.example.books \
 | [novel](../templates/novel/index.js) | JSON 목록, 상세 정보, 장 필드와 API 경로를 고정 ID에 연결 | `read`가 `{kind:'novel',blocks:[{type:'paragraph',text:'본문'}]}` 반환 |
 | [novel-ebook](../templates/novel-ebook/index.js) | 도서 검색, 상세 화면의 다운로드 링크, 미러, 로그인 주소 | `read`가 `kind: 'ebook'`을 반환하고 내장 리더가 책 한 권 분량의 EPUB 또는 TXT 열기 |
 | [manga](../templates/manga/index.js) | 회차별 이미지와 필요한 Referer를 페이지 순서대로 지정하고 CDN 선언 | `read`가 `{kind:'manga',pages:[{url:'https://img.example.com/page-1.jpg'}]}` 반환 |
-| [video](../templates/video/index.js) | 시즌, 회차, 재생 경로를 구분. `resolve`에 MP4, HLS 또는 DASH를 넣고 자막은 별도 배열로, 없으면 `[]` | 한 회차에서 재생 경로 전환 |
+| [video](../templates/video/index.js) | 시즌, 회차, 재생 경로를 구분. `resolve`는 MP4·FLV·MKV·WebM·QuickTime·MPEG-TS·HLS·DASH를 지원하며 라이브/실시간 탄막과 세로 영상 메타데이터 추가 가능. 자막은 별도 배열, 없으면 `[]` | 한 회차나 라이브 방송에서 재생 경로 전환 |
 | [audio](../templates/audio/index.js) | 앨범, 재생 목록, 곡을 구분. `resolve`에 허가된 음원을 지정하고 `durationMs`는 밀리초 사용 | 한 곡 전체를 재생하거나 미리 듣기를 `trial:true`로 표시 |
 
 공통 진입점은 `search({query,page,filter})`, `detail({itemId})`, `chapters({itemId,page})`입니다. 목록과 목차는 `{items,nextPage}`를 반환합니다. 1페이지부터 시작하고 마지막은 `nextPage: null`로 지정합니다. 작품, 장, 회차, 곡에는 원본 서비스의 고정 ID를 쓰고 제목, 배열 인덱스, 임시 URL은 쓰지 않습니다. 목차는 페이지당 최대 1,000개, 전체 고유 ID는 최대 10,000개입니다. `browse`, `filters`, `lyrics` 등을 선언하면 해당 메서드도 구현합니다. 상세 정보 ID는 입력과 같아야 합니다. [타입 정의](../sdk/fanfan.d.ts)를 참고하세요.
@@ -75,6 +77,15 @@ TXT는 `format: 'txt'`와 해당 파일 주소를 씁니다. `filename`은 생�
 
 **검증.** `smoke`는 기본적으로 파일 앞부분을 확인합니다. `--skip-media`를 쓰면 반환 형식만 검증합니다. CLI는 휴대폰의 로그인 상태를 공유하지 않으므로 로그인이 필요한 도서관은 앱에서 같은 판본을 직접 열어 보세요.
 
+### 샌드박스 권한은 스토어 심사뿐 아니라 사용자 자산을 지킵니다
+
+Orbis는 iOS(JavaScriptCore)와 Android(QuickJS)에서 동일한 최소 권한 모델을 적용합니다. 이 제약은 개발을 까다롭게 하려는 것이 아니라 서드파티 커넥터를 설치할 때 계정, 가정용 네트워크, 개인 파일을 직접 보호하기 위한 장치입니다.
+
+- **출처 허용 목록(`network.origins`)으로 타 사이트 자격 증명 보호**: 모든 API 요청, 이미지, 자막, 재생 스트림과 검증 리디렉션은 승인된 출처 및 DNS 검사를 거칩니다. 악성 스크립트가 미승인 서버로 데이터를 몰래 빼돌리거나 다른 웹사이트의 쿠키·로그인 세션을 탈취할 수 없습니다.
+- **사설망 및 LAN 탐색 차단**: 기본적으로 공개 HTTPS를 강제하고 `localhost`, `*.local`, `*.lan`, 루프백, 사설 IP 대역과 IP 직접 입력을 차단해 가정용 라우터 관리 페이지, NAS, 스마트홈 게이트웨이나 사내망 스캔을 막습니다.
+- **플러그인별 독립 암호화 Vault 격리**: 각 커넥터의 계정 자격 증명과 쿠키는 OS가 보호하는 암호화 저장소에 출처 단위로 분리 보관됩니다. 플러그인 A는 플러그인 B의 토큰을 읽을 수 없으며 방어 쿠키(`cf_*` / `__cf*` / `_cfuvid`)도 영구 저장되지 않습니다.
+- **개인 로컬 서재 파일 읽기/쓰기 금지**: 샌드박스에는 `fs`, 환경 변수, 기기 파일 경로 접근 API가 없습니다. 기기에 보관한 EPUB/TXT 원본, 독서 메모, 하이라이트, 재생 기록과 사진은 커넥터가 볼 수도, 수정할 수도 없습니다.
+
 <a id="features"></a>
 
 ## 2. 선택 기능 목록: manifest.features
@@ -88,11 +99,11 @@ Orbis는 선언하고 구현한 기능만 표시합니다. 예를 들어 `"featu
 | `tags` | 작품에 `tags`와 이름을 고정 ID에 연결하는 `tagIds`를 포함합니다. |
 | `authorSearch` | `search({field:'author',authorId,query,page})`에서 작품의 `authorId`로 동명이인을 구분합니다. |
 | `tagSearch` | `search({field:'tag',tagId,query,page})`는 `tagIds`의 ID를 우선합니다. |
-| `account` | 기본 인증 양식이나 5장의 `loginUi`, `login`, `profile` / `account`를 사용합니다. |
-| `accountProfile` | `accountProfile()`은 `signedIn`, `displayName`, `handle`, `avatarUrl`, `tierLabel`, `vipActive`, `vipExpiresAt`, `quotaSummary`를 읽기 전용으로 제공합니다. |
-| `library` | `library({page})`로 원격 즐겨찾기를 읽습니다. 로그인하지 않았다면 `AUTH_REQUIRED`를 던집니다. |
-| `bookshelf` | `addToLibrary({itemId})`로 원격 서재에 추가합니다. |
-| `removeFromLibrary` | `removeFromLibrary({itemId})`로 원격 서재에서 삭제합니다. 읽기, 추가, 삭제는 따로 선언합니다. |
+| `account` | 기본 인증 양식이나 5장의 `loginUi`, `login`, `logout`, `profile` / `account` 및 기본 QR 로그인(`qrLoginStart` / `qrLoginPoll`)을 사용합니다. |
+| `accountProfile` | `accountProfile()`은 리치 프로필 카드(`signedIn`, `displayName`, `handle`, `avatarUrl`, `tierLabel`, `vipActive`, `vipExpiresAt`, `quotaSummary`)를 읽기 전용으로 제공합니다. |
+| `library` | `library({page})`로 원격 개인 라이브러리/즐겨찾기를 읽습니다. 로그인하지 않았다면 `AUTH_REQUIRED`를 던집니다. |
+| `bookshelf` | `addToLibrary({itemId})`로 원격 서재/개인 라이브러리에 추가합니다. |
+| `removeFromLibrary` | `removeFromLibrary({itemId})`로 원격 서재에서 삭제합니다. 읽기, 추가, 삭제를 따로 선언해 클라우드 서재를 양방향 관리합니다. |
 | `related` | `related({itemId,relation,page})`로 관련 작품을 페이지별로 읽습니다. 쓰기는 하지 않습니다. |
 | `recommend` | `recommend({itemId})`로 추천 한 건을 보냅니다. 관련 작품 조회용이 아닙니다. |
 | `reviews` | `reviews({itemId,page})`로 서평을 읽고 답글이 있으면 `threadId`를 반환해 같은 메서드에 다시 넘깁니다. |
@@ -103,10 +114,10 @@ Orbis는 선언하고 구현한 기능만 표시합니다. 예를 들어 `"featu
 | `likeReview` | `likeReview({itemId,reviewId,liked})`로 원하는 상태를 지정합니다. 필요한 경우 `chapterId`, `threadId`를 포함합니다. |
 | `checkIn` | `checkIn()`은 사용자가 요청할 때만 호출하며 프로필 조회 시 실행하지 않습니다. |
 | `lyrics` | `lyrics({itemId,chapterId})`가 가사와 형식을 반환합니다. |
-| `comments` | `comments({itemId,chapterId,page})`가 곡, 영상, 장의 짧은 댓글을 `{items,nextPage}`로 반환합니다. |
-| `danmaku` | `searchDanmaku({query,episode})`는 항목마다 `animeId,animeTitle,episodes`가 있는 `{animes}`를 반환합니다. `getDanmaku({episodeId})`의 예는 `{comments:[{timeMs:1200,text:'바닷바람'}]}`입니다. |
+| `comments` | `comments({itemId,chapterId,page})`가 곡, 영상, 장의 페이지네이션 댓글을 `{items,nextPage,hasMore}`로 반환합니다. |
+| `danmaku` | `searchDanmaku({query,episode})`는 항목마다 `animeId,animeTitle,episodes`가 있는 `{animes}`를 반환합니다. `getDanmaku({episodeId})`의 예는 `{comments:[{timeMs:1200,text:'바닷바람'}]}`입니다. VOD 탄막은 `VideoContent.danmaku` / `source.danmaku`로도 제공하며 실시간 탄막은 4장을 참고하세요. |
 
-서평 페이지는 `{items,nextPage}`입니다. 항목마다 `id,author,content`가 필요하며 `liked,likeCount,spoiler,sort`는 선택 사항입니다. 쓰기는 서버 확인 후에만 `{ok:true}`를 반환합니다. 다음 연동 필터를 팩토리가 반환하는 객체에 추가하세요. 서버에는 표시명 대신 옵션 키를 보내고 유형을 바꾸면 더 이상 유효하지 않은 선택은 무시합니다.
+서평 페이지는 `{items,nextPage}`입니다. 항목마다 `id,author,content`가 필요하며 `liked,likeCount,spoiler,sort`는 선택 사항입니다. 쓰기는 서버 확인 후에만 `{ok:true}`를 반환합니다. 별도 `features` 선언 없이 쓸 수 있는 선택 메서드로 `checkUpdate({itemId,url})`(가벼운 `{update}` 갱신 확인), `resolveShareUrl({url,shareUrl})`(승인된 영상 공유 링크 해석), `pollLiveDanmaku` / `parseLiveDanmaku`(실시간 탄막), `logout()`(원격 로그아웃)도 있습니다. 다음 연동 필터를 팩토리가 반환하는 객체에 추가하세요. 서버에는 표시명 대신 옵션 키를 보내고 유형을 바꾸면 더 이상 유효하지 않은 선택은 무시합니다.
 
 ```js
 async filters({filter = {}}) {
@@ -218,7 +229,7 @@ return {items:[
 ], nextPage:null};
 ```
 
-`resolve`는 `chapterId`로 스트림을 선택합니다. MP4는 `video/mp4`, HLS는 `application/vnd.apple.mpegurl`, DASH는 `application/dash+xml`입니다. 만료 시각은 Unix 밀리초, 모르면 `null`입니다. 자막이 없으면 빈 배열을 반환합니다. `resolveShareUrl`은 허가된 공유 링크만 처리하고 같은 영상 형식을 반환합니다.
+`resolve`는 `chapterId`로 스트림을 선택합니다(영상 최대 30개 경로, `id` ≤ 1,024자, `label` ≤ 100자). 8가지 영상 MIME을 지원합니다: `video/mp4`, `video/x-flv`, `video/x-matroska`, `video/webm`, `video/quicktime`, `video/mp2t`, `application/vnd.apple.mpegurl`(HLS), `application/dash+xml`(DASH). 오디오 분리 스트림은 각 `source`에 `audio`(`initRange`, `indexRange`, `codecs`)를 첨부할 수 있으며 경로별 `danmaku`, `quality`, `line`, `height`, `bandwidth`, `trial`도 지정할 수 있습니다. 만료 시각은 Unix 밀리초, 모르면 `null`입니다. 자막이 없으면 빈 배열을 반환합니다. `resolveShareUrl`은 허가된 공유 링크만 처리하고 같은 영상 형식을 반환합니다.
 
 ```js
 return {kind:'video', sources:[{id:'hd', label:'고화질', expiresAt:null,
@@ -234,6 +245,25 @@ return {kind:'video', sources:[{id:'hd', label:'고화질', expiresAt:null,
 return {kind:'audio', previewOnly:true, fallbackQuery:'바닷바람 린',
   sources:[{id:'clip', label:'미리 듣기', trial:true, expiresAt:null,
     url:'https://media.example.com/clip.mp3', mimeType:'audio/mpeg'}]};
+```
+
+### 라이브 스트림, 실시간 탄막과 세로 영상
+
+라이브 콘텐츠는 `Chapter.live`, `VideoContent.live` 또는 경로별 `source.live`에 `live: true`를 명시하고, 다중 화질·경로로 HLS(`application/vnd.apple.mpegurl`)와 FLV(`video/x-flv`)를 함께 제공할 수 있습니다. 영상 탐색 목록에서는 `filters` / `latest`로 라이브 채널을 제공하면 클라이언트의 `VideoCatalogChannel.live` 매칭과 연동됩니다. 실시간 탄막은 `VideoContent.liveDanmaku`(기본값) 또는 `source.liveDanmaku`(경로별 재정의)로 설정합니다. 기본 `mode: 'websocket'`(허가된 출처의 `wss://`, `framing: 'json' | 'length-prefixed-v1'`, `initMessages`, `heartbeat`, `usePluginParser: true` + `parseLiveDanmaku({frames})`)을 우선 사용하며, WebSocket이 없을 때는 `mode: 'poll'`로 폴백해 호스트가 `intervalMs`마다 `pollLiveDanmaku({itemId,chapterId,cursor})`를 호출합니다. 세로 영상·숏폼은 `Item.metadata` / `Detail.metadata`에 `orientation: 'portrait'`와 `aspectRatio: '9:16'`을 지정하면 몰입형 세로 극장 피드에 자동 최적화되며, 화질 선택 시 가로 고화질로 오인되지 않도록 세로 경로의 `source.height`에는 **짧은 변**(예: 720×1280은 `720`)을 넣는 것을 권장합니다.
+
+```js
+// 세로 작품 metadata: orientation:'portrait', aspectRatio:'9:16'
+return {
+  kind: 'video', live: true,
+  liveDanmaku: {
+    mode: 'websocket', url: 'wss://live.example.com/sub', framing: 'length-prefixed-v1',
+    initMessages: [{data: '00000010', encoding: 'hex'}],
+    heartbeat: {data: 'aGk=', encoding: 'base64', intervalMs: 30000}, usePluginParser: true,
+  }, // 폴링 폴백 시 {mode:'poll', intervalMs:4000}으로 두고 pollLiveDanmaku 내보내기
+  sources: [{id: 'live-hd', label: '고화질 720P', line: '기본', quality: '720p', height: 720,
+    live: true, url: 'https://live.example.com/room.flv', mimeType: 'video/x-flv', expiresAt: null}],
+  subtitles: [],
+};
 ```
 
 <a id="login"></a>
@@ -281,7 +311,7 @@ async profile() {
 },
 ```
 
-WebView는 승인된 HTTPS 범위 안에서 지정한 쿠키를 가져옵니다. 모든 로그인 및 확인 주소를 매니페스트에 포함하세요. 기본적으로 모든 쿠키가 필요하며 서비스가 어느 하나만 있어도 된다고 명시한 경우에만 `requireAnyCookie: true`를 설정합니다. 쿠키를 받은 후에도 `profile()`로 확인합니다. WebView가 닫히거나 쿠키가 생겼다고 해서 로그인이 완료된 것은 아닙니다. 다른 도메인이나 게이트웨이 인증용 쿠키, 사용자의 기본 계정 비밀번호를 수집하지 마세요.
+WebView는 승인된 HTTPS 범위 안에서 지정한 쿠키를 가져옵니다. 모든 로그인 및 확인 주소를 매니페스트에 포함하세요. 데스크톱 페이지용 UA가 필요하면 `webLoginDesktopUrl`과 함께 `webDesktopUserAgent`를 지정합니다. 기본적으로 모든 쿠키가 필요하며 서비스가 어느 하나만 있어도 된다고 명시한 경우에만 `requireAnyCookie: true`를 설정합니다. 쿠키를 받은 후에도 `profile()`로 확인합니다. WebView가 닫히거나 쿠키가 생겼다고 해서 로그인이 완료된 것은 아닙니다. `login()`의 불리언 상태는 `loggedIn`, `success`, `ok`를 모두 허용하며 로그아웃은 `logout()`으로 구현합니다. 아바타·등급·만료일 등 리치 프로필 카드를 표시하려면 `accountProfile`을 선언하고 읽기 전용 `SourceAccountProfile`을 반환하세요. 다른 도메인이나 게이트웨이 인증용 쿠키, 사용자의 기본 계정 비밀번호를 수집하지 마세요.
 
 ### 기본 QR 로그인: 시작, 대기, 승인
 
@@ -317,7 +347,7 @@ function qrMethods(host) {
 }
 ```
 
-호스트가 QR 코드를 표시하고 상태를 확인하므로 JS 타이머는 필요 없습니다. `expiresIn`은 초 단위로 최대 900이며 0 이하는 만료입니다. `scanned`는 스캔만 했다는 뜻입니다. 승인을 기다리고 만료되면 다시 시작합니다. 호출 간 상태는 전역 변수 대신 `context`로 전달합니다.
+호스트가 QR 코드를 표시하고 상태를 확인하므로 JS 타이머는 필요 없습니다. `expiresIn`은 초 단위로 최대 900이며 0 이하는 만료입니다. `scanned`는 스캔만 했다는 뜻입니다. 승인을 기다리고 만료되면 다시 시작합니다. 호출 간 상태는 전역 변수 대신 `context`로 전달합니다. **다중 하위 도메인 쿠키 배포 모범 사례:** 로그인 센터, 메인 API, 라이브·미디어 엔드포인트가 서로 다른 하위 도메인(예: `https://api.example.com`, `https://live.example.com`)에 나뉘어 있다면 `qrLoginPoll` 승인 결과에 `cookiesByOrigin`을 반환해 선언된 각 출처별 세션 쿠키(문자열 또는 키-값 맵)를 명시 배포하세요. `cookie`, `cookies`, `cookiesByOrigin`에 `cf_*`, `__cf*`, `_cfuvid` 같은 브라우저 방어 쿠키를 넣거나 `headers`에 `Host`, `Connection`, `Content-Length`, `Transfer-Encoding`, `Range`, `Accept-Encoding`, `Proxy-*` 예약 헤더를 쓰는 것은 금지됩니다.
 
 ### 양식, 이미지 인증과 제한된 인증 페이지
 
@@ -333,7 +363,7 @@ async loginUi() {
 },
 ```
 
-서버가 사람의 확인을 명시적으로 요구하면 다음 오류를 던져 사용자가 화면에 보이는 WebView에서 처리하게 합니다. 임의의 리디렉션 매개변수가 아닌 승인된 동일 출처 주소만 씁니다. 권한 부족은 `ACCESS_DENIED`로 처리하고 정상 인증 페이지가 없으면 `verifyUrl`을 생략합니다. 인증을 자동화하거나 반복 시도하지 마세요.
+서버가 사람의 확인을 요구하거나 봇 차단·Cloudflare 보안 검증이 발생하면 승인된 동일 출처 `verifyUrl`을 붙여 `ACCESS_DENIED`(또는 `CAPTCHA_REQUIRED`)를 던집니다. 호스트는 내장 **격리 WebView 보안 검증 서랍**을 열어 **사용자가 직접 수동으로 검증을 완료**하게 합니다. 통과 후 해당 메모리 세션 내 같은 출처의 공개 페이지 요청은 그 격리 WebView 세션을 재사용해 이어서 읽을 수 있으며, 방어 쿠키는 메모리 세션에만 유지되어 영구 저장되지 않고 자동 우회·해제는 하지 않습니다. 임의의 리디렉션 매개변수를 신뢰하지 마세요. 정당한 검증 페이지가 없는 일반 권한 부족에서는 `verifyUrl`을 생략하고 반복 재시도하지 마세요.
 
 ```js
 throw host.error('CAPTCHA_REQUIRED', '공식 사이트에서 인증하세요',
@@ -457,7 +487,7 @@ npm run pack -- plugins/my-books my-books.zip
 | `npm run smoke -- <dir> [--query=검색어] [--settings='{...}']` | 실제 연결 4단계: 매니페스트·구문·VM 검사 → `latest` / `search` → `detail`, 표지 HTTP 검사, `chapters` → `read` / `resolve` 및 전자책, 첫 이미지 또는 스트림 확인 | 구현이나 수정 후, 설치 전 |
 | `npm run pack -- <dir> [출력.zip]` | 매니페스트와 구문을 확인한 뒤 루트의 `manifest.json`과 `index.js`를 실행하지 않고 패키징 | 테스트 후 휴대폰으로 가져오기 전 |
 
-`smoke`는 `fetch`, `URL`, `Buffer`, `process`가 없는 Node VM에서 실행되며 Orbis의 요청 헤더 및 도메인 제한을 적용합니다. 사용자 지정 헤더에는 `manifest.features`의 `account`가 필요합니다. `--item=<id>`, `--chapter=<id>`, `--timeout=15000`, `--skip-media`, `--json`도 사용할 수 있습니다. 어떤 호스트에서도 검토하지 않은 스크립트는 실행하지 마세요.
+`smoke`는 `fetch`, `URL`, `Buffer`, `process`가 없는 Node VM에서 실행되며 Orbis의 요청 헤더 및 도메인 제한을 적용합니다. 사용자 지정 헤더에는 `manifest.features`의 `account`가 필요합니다. `--item=<id>`, `--chapter=<id>`, `--timeout=15000`, `--skip-media`, `--json`도 사용할 수 있으며, 로컬 서버나 사용자 지정 HTTP 프로토콜을 점검할 때는 `--unrestricted`(또는 `--no-sandbox`)와 `--header`·`--cookie`를 함께 사용하세요([11장](#unrestricted) 참고). 어떤 호스트에서도 검토하지 않은 스크립트는 실행하지 마세요.
 
 | 상황 | 설치 방법 |
 | --- | --- |
@@ -473,10 +503,12 @@ npm run pack -- plugins/my-books my-books.zip
 | `OUTPUT_INVALID` | 상세 ID, 페이지 처리, 비어 있지 않은 본문, MIME, 만료 시각을 확인합니다. |
 | `PARSE_ERROR` | 인코딩, 필드, 선택자를 예제와 비교하고 로그인 페이지가 반환되지 않았는지 봅니다. |
 | `AUTH_REQUIRED` | 세션이 없거나 만료됐으면 다시 로그인하고 `profile`을 호출합니다. |
-| `ACCESS_DENIED` | 계정 권한을 확인하고 서비스가 허용할 때만 인증 페이지를 엽니다. |
-| `CAPTCHA_REQUIRED` | 사용자가 원본 사이트에서 인증을 완료한 후 직접 재시도합니다. |
+| `ACCESS_DENIED` | 계정 권한을 확인합니다. 봇 차단·Cloudflare 검증 시 승인된 `verifyUrl`을 붙이면 격리 WebView 서랍이 열려 사용자가 수동 검증 후 메모리 세션에서 이어 읽을 수 있습니다. 정상 페이지가 없으면 생략합니다. |
+| `CAPTCHA_REQUIRED` | 격리 WebView 검증 서랍에서 사용자가 원본 사이트 인증을 완료한 후 직접 재시도합니다. |
 | `RATE_LIMITED` | 대기 시간을 지키고 초를 `retryAfterMs`로 변환합니다. 동시에 재시도하지 않습니다. |
-| `NETWORK_ERROR` / `TIMEOUT` | 네트워크, HTTPS 인증서, 서비스 접근 가능 여부를 확인합니다. |
+| `NETWORK_ERROR` / `TIMEOUT` | 네트워크, 공개 HTTPS 인증서(만료·불일치 및 HTTPS 다운그레이드 리디렉션 차단), 접근 가능 여부를 확인합니다. 구형 사이트 평문 HTTP는 확장 설정에서 사용자가 직접 켜야 합니다. |
+| `SOURCE_ERROR` / `UNSUPPORTED_MEDIA` | 원본 API 오류이거나 지원하지 않는 스트림 형식입니다. 응답과 8종 영상 / 12종 오디오 MIME 계약을 확인합니다. |
+| `PAYMENT_REQUIRED` / `VIP_REQUIRED` | 원본 사이트의 유료 또는 멤버십 권한이 필요합니다. 우회하지 말고 그대로 안내합니다. |
 | `UNSUPPORTED_METHOD` | 기능명, 내보낸 메서드, 호스트 버전을 확인합니다. |
 
 실제 휴대폰에서 가져오기, 도메인 승인, 검색, 본문 열기 또는 재생을 확인하세요. 테스트 데이터의 URL만으로는 실제 접속, 오디오 디코딩, 로그인이나 설치를 확인할 수 없습니다.
@@ -511,7 +543,7 @@ npm run docs:build -- --site-dir _site
 
 ## 9. 단일 파일 JavaScript 확장 호환성
 
-Orbis는 기본 `.zip` 패키지 외에도 아래 헤더가 있는 스크립트와 정적 JSON 배열 색인을 지원합니다. `fikushon`은 소설, `manga`는 만화, `bangumi`는 영상입니다. HTTPS 도메인 승인과 샌드박스 제한은 동일합니다. `@mirrors`는 쉼표 또는 공백으로 구분합니다. 전환 시 `this.webSite`는 기본 사이트 경로를 유지합니다.
+Orbis는 기본 `.zip` 패키지 외에도 아래 헤더가 있는 스크립트와 정적 JSON 배열 색인을 지원합니다. `fikushon`은 소설, `manga`는 만화, `bangumi`는 영상입니다. 도메인 승인과 동일한 샌드박스 규칙(기본 공개 HTTPS, 사용자 선택 기반 구형 평문 HTTP 호환, 격리 WebView 검증 서랍)이 적용됩니다. `@mirrors`는 쉼표 또는 공백으로 구분합니다. 전환 시 `this.webSite`는 기본 사이트 경로를 유지합니다.
 
 가상의 `coast.js`는 네트워크 요청을 하지 않습니다. `latest` / `search`는 목록을, `detail`의 `episodes[].urls`는 목차를 제공합니다. `watch`는 소설이면 `content`, 만화면 이미지 `urls`, 영상이면 재생 리소스를 반환합니다.
 
@@ -548,6 +580,307 @@ export default Coast;
   {"package":"org.example.coast","name":"Coast Example","version":"1.0.0",
    "author":"Example","type":"fikushon","url":"https://catalog.example.com/coast.js"}
 ]
+```
+
+<a id="cms-vod"></a>
+
+## 10. 표준 CMS VOD API(XML/JSON) 및 순수 데이터 미디어 매니페스트
+
+네이티브 `.zip` 플러그인과 단일 `.js` 확장 외에도 Orbis 호스트는 허가된 **표준 CMS VOD API**(`type: 0` XML / `type: 1` JSON, 보통 `/provide/vod/` 경로의 `ac=list`, `ac=detail`, `t`, `pg`, `wd`, `ids`)와 **순수 데이터 단일·다중 저장소 미디어 매니페스트**(최상위에 `sites` / `lives` / `urls` / `storeHouse`를 담은 JSON)의 직접 가져오기를 기본 지원합니다. 호스트에는 사전 설정된 매니페스트나 소스 주소가 없으며, 모든 외부 주소는 사용자가 직접 가져와 출처 권한을 확인합니다.
+
+아래는 순수 데이터 매니페스트의 최소 구조 예시입니다(예제 도메인에는 실제 서비스가 없습니다).
+
+```json
+{
+  "sites": [
+    {"key": "demo-vod", "name": "직접 운영하는 영상 아카이브", "type": 1, "api": "https://vod.example.com/api.php/provide/vod/"}
+  ],
+  "lives": [
+    {"name": "공개 채널 목록", "type": 0, "url": "https://vod.example.com/live/channels.m3u"}
+  ],
+  "urls": [
+    {"name": "단일 저장소 예시", "url": "https://manifest.example.com/single.json"}
+  ],
+  "storeHouse": [
+    {"sourceName": "다중 저장소 예시", "sourceUrl": "https://manifest.example.com/multi.json"}
+  ]
+}
+```
+
+### 표준 Orbis 영상 플러그인으로 커스텀 CMS API 감싸기
+
+상위 CMS에 자체 인증, 특수 필드 매핑, 필터나 업데이트 확인 로직이 필요하면 JS 샌드박스에서 표준 Orbis `video` 플러그인으로 감쌀 수도 있습니다. 아래 예제는 `filters`, `latest`, `search`, `detail`, `chapters`, `resolve`, `checkUpdate`와 표준 `$$$`(경로 구분) 및 `#` / `$`(회차 구분) 다중 경로 파싱을 구현합니다.
+
+```js
+const ORIGIN = 'https://vod.example.com';
+const API = ORIGIN + '/api.php/provide/vod/';
+const STREAM_ORIGINS = ['https://vod.example.com', 'https://cdn.example.com'];
+
+function parseLines(row) {
+  const names = String(row.vod_play_from || 'default').split('$$$');
+  const groups = String(row.vod_play_url || '').split('$$$');
+  return groups.map((group, gi) => {
+    const lineId = `line-${gi + 1}`;
+    const lineTitle = (names[gi] || `경로 ${gi + 1}`).trim() || lineId;
+    const episodes = group.split('#').map((entry, ei) => {
+      const idx = entry.indexOf('$');
+      const title = (idx >= 0 ? entry.slice(0, idx) : `${ei + 1}화`).trim();
+      const url = (idx >= 0 ? entry.slice(idx + 1) : entry).trim();
+      return url ? {key: `ep-${ei + 1}`, title: title || `${ei + 1}화`, url, episodeNumber: ei + 1} : null;
+    }).filter(Boolean);
+    return {lineId, lineTitle, episodes};
+  }).filter(line => line.episodes.length > 0);
+}
+
+function isAllowedStream(url) {
+  return STREAM_ORIGINS.some(origin => url.startsWith(origin + '/'));
+}
+
+function guessMime(url) {
+  return /\.m3u8(?:$|[?#])/i.test(url) ? 'application/vnd.apple.mpegurl' : 'video/mp4';
+}
+
+export default function createPlugin(host) {
+  async function getJson(query) {
+    const res = await host.request({url: API + '?' + query, headers: {Accept: 'application/json'}});
+    if (res.status === 404) throw host.error('NOT_FOUND', '항목을 찾을 수 없습니다');
+    if (res.status === 429) throw host.error('RATE_LIMITED', '요청이 너무 많습니다');
+    if (res.status < 200 || res.status >= 300) throw host.error('HTTP_ERROR', 'HTTP ' + res.status);
+    try { return JSON.parse(res.body); } catch { throw host.error('PARSE_ERROR', 'CMS JSON 파싱 실패'); }
+  }
+  const toItem = row => ({
+    id: String(row.vod_id),
+    title: String(row.vod_name || '').trim() || String(row.vod_id),
+    url: `${API}?ac=detail&ids=${encodeURIComponent(String(row.vod_id))}`,
+    ...(isAllowedStream(String(row.vod_pic || '')) ? {cover: {url: row.vod_pic}} : {}),
+    ...(row.vod_remarks ? {update: String(row.vod_remarks)} : {}),
+  });
+  const toPage = (data, page) => {
+    const rows = Array.isArray(data.list) ? data.list : [];
+    const total = Number(data.pagecount) || page;
+    return {items: rows.map(toItem), nextPage: page < total && rows.length > 0 ? page + 1 : null};
+  };
+
+  return {
+    async filters() {
+      const data = await getJson('ac=list');
+      const options = {'': '전체'};
+      for (const c of data.class || []) options[String(c.type_id)] = String(c.type_name);
+      return {items: {type: {title: '분류', options, default: ''}}};
+    },
+    async latest({page = 1, filter = {}} = {}) {
+      const t = filter.type ? `&t=${encodeURIComponent(String(filter.type))}` : '';
+      return toPage(await getJson(`ac=detail&pg=${page}${t}`), page);
+    },
+    async search({query, page = 1}) {
+      const wd = encodeURIComponent(String(query || '').trim());
+      return toPage(await getJson(`ac=detail&wd=${wd}&pg=${page}`), page);
+    },
+    async detail({itemId}) {
+      const row = (await getJson(`ac=detail&ids=${encodeURIComponent(itemId)}`)).list?.[0];
+      if (!row) throw host.error('NOT_FOUND', '항목을 찾을 수 없습니다');
+      return {
+        ...toItem(row),
+        id: itemId,
+        description: String(row.vod_content || row.vod_blurb || '').replace(/<[^>]+>/g, '').trim(),
+        authors: [row.vod_director, row.vod_actor].filter(Boolean).map(String),
+      };
+    },
+    async chapters({itemId, page = 1}) {
+      if (page > 1) return {items: [], nextPage: null};
+      const row = (await getJson(`ac=detail&ids=${encodeURIComponent(itemId)}`)).list?.[0];
+      if (!row) throw host.error('NOT_FOUND', '항목을 찾을 수 없습니다');
+      const items = [];
+      for (const line of parseLines(row)) {
+        for (const ep of line.episodes) {
+          items.push({
+            id: `${line.lineId}:${ep.key}`,
+            title: ep.title,
+            lineId: line.lineId,
+            lineTitle: line.lineTitle,
+            episodeNumber: ep.episodeNumber,
+          });
+        }
+      }
+      return {items: items.slice(0, 1000), nextPage: null};
+    },
+    async resolve({itemId, chapterId}) {
+      const row = (await getJson(`ac=detail&ids=${encodeURIComponent(itemId)}`)).list?.[0];
+      if (!row) throw host.error('NOT_FOUND', '항목을 찾을 수 없습니다');
+      const [wantLine, wantEp] = String(chapterId).split(':');
+      const lines = parseLines(row);
+      const ordered = [...lines.filter(l => l.lineId === wantLine), ...lines.filter(l => l.lineId !== wantLine)];
+      const sources = [];
+      for (const line of ordered) {
+        const ep = line.episodes.find(e => e.key === wantEp);
+        if (!ep || !isAllowedStream(ep.url)) continue;
+        sources.push({
+          id: `${line.lineId}-${ep.key}`,
+          label: `${line.lineTitle} · ${ep.title}`.slice(0, 100),
+          line: line.lineTitle.slice(0, 60),
+          url: ep.url,
+          mimeType: guessMime(ep.url),
+          expiresAt: null,
+        });
+        if (sources.length >= 30) break;
+      }
+      if (!sources.length) throw host.error('NOT_FOUND', '허용 도메인 내에 재생 가능한 스트림이 없습니다');
+      return {kind: 'video', sources, subtitles: []};
+    },
+    async checkUpdate({itemId}) {
+      const row = (await getJson(`ac=detail&ids=${encodeURIComponent(itemId)}`)).list?.[0];
+      return row?.vod_remarks ? {update: String(row.vod_remarks)} : {};
+    },
+  };
+}
+```
+
+### 보안 경계: 순수 데이터 표준 API와 격리된 JS 샌드박스만 지원
+
+Android와 iOS 간 크로스 플랫폼 일관성과 사용자 자산 보호를 위해 Orbis는 다음과 같은 실행 경계를 명확히 유지합니다.
+
+- **순수 데이터 API와 격리된 JS 플러그인만 실행**: 표준 CMS VOD(`type: 0` XML / `type: 1` JSON), 순수 데이터 매니페스트, Orbis JS 플러그인은 모두 두 OS에서 동일한 출처 허용 목록과 메모리 한도 아래 동작합니다.
+- **외부 `jar` / `spider` 네이티브 바이트코드 실행 금지**: 외부 JVM/DEX 바이트코드를 동적으로 불러오는 항목은 무시되거나 거부됩니다. 외부 네이티브 바이트코드는 iOS에서 실행할 수 없으며 네트워크·파일 격리를 우회해 기기 보안을 위협합니다.
+- **상용 영상 사이트 파서 미내장**: Orbis는 상용 영상 플랫폼용 내장 파서나 접근 우회 로직을 포함하지 않으며, 제3자 미디어 소스를 추천하거나 사전 설정하지 않습니다.
+
+<a id="unrestricted"></a>
+
+## 11. 비샌드박스 완화 모드 및 사용자 지정 요청 클라이언트 가이드
+
+Orbis는 두 가지 명확한 네트워크 계약을 함께 제공합니다. 신뢰하지 않은 모든 확장에 기본 적용되는 **기본 샌드박스 모드**와, 사용자가 개별 플러그인 신뢰 또는 소스 관리의 ‘네트워크 샌드박스 전역 해제’를 직접 켠 경우에만 활성화되는 **비샌드박스 / 완화 네트워크 모드**입니다. 공개 배포 확장의 보안을 유지하면서도 자체 호스팅 서비스와 커스텀 HTTP 프로토콜 커넥터를 온전히 구현·검증할 수 있습니다.
+
+### 세 가지 실행 모드 비교: 기본 샌드박스, 단일 플러그인 신뢰, 전역 샌드박스 해제
+
+| 항목 | 기본 샌드박스(미신뢰 확장 기본값) | 단일 플러그인 신뢰(확장 상세에서 개별 허용) | 전역 네트워크 샌드박스 해제(소스 관리) |
+| --- | --- | --- | --- |
+| 적용 범위 | 새로 설치되거나 개별 신뢰하지 않은 모든 플러그인 | 사용자가 명시적으로 신뢰한 단일 플러그인 | 설치된 전체 플러그인(자체 호스팅·개발 검증 전용 권장) |
+| 출처 및 프로토콜 | `manifest.permissions.network.origins`의 공개 HTTPS만 허용(구형 HTTP는 별도 허용 및 무인증) | 유효한 `http://` / `https://`(`127.0.0.1`, LAN, 동적 미러 포함) 허용, `file://`·`javascript:`·제어 문자 주입은 계속 차단 | 왼쪽과 동일, 동적 호스트 및 내부 서비스 허용, 위험 스킴·CRLF 주입 차단 |
+| HTTP 메서드 및 헤더 | `GET` / `POST`만 허용, 커스텀 헤더는 `account` 선언 필수 및 예약 헤더 차단 | `GET` / `POST` / `PUT` / `DELETE` / `PATCH` / `HEAD`와 사용자 지정 프로토콜 헤더 허용 | 왼쪽과 동일, 전체 응답 헤더와 `setCookies` 반환 |
+| 리디렉션 및 쿠키 | HTTPS 자동 추적, `cookieMode: 'isolated'` 독립 암호화 저장소 강제 | `followRedirects: false`로 3xx 직접 처리, `cookieMode: 'isolated' \| 'manual'` 지원 | 동일 세션 공유용 `cookieMode: 'shared'` 추가 지원 |
+| 바이너리 및 응답 한도 | UTF-8 / 지정 문자셋 텍스트, 표준 응답 크기 한도 | `bodyEncoding: 'base64'`, `responseEncoding: 'base64'`, `maxBytes` 최대 32 MB | 왼쪽과 동일, 최대 32 MB 스트리밍 한도 |
+| 적합한 용도 | 공개 카탈로그 배포, 스토어 심사 빌드 | 개인 NAS, LAN 서비스, 커스텀 REST/바이너리 프로토콜 플러그인 | 로컬 개발 디버깅, 내부 게이트웨이 다중 플러그인 세션 공유 |
+
+어느 모드에서도 JS 런타임은 로컬 파일 시스템(`fs`)에 접근할 수 없으며, 캡차 해제나 유료·인증 우회를 수행하지 않습니다.
+
+### 플러그인 내부에 사용자 지정 요청 클라이언트(Custom Request Client) 구성하기
+
+비샌드박스 / 완화 모드에서는 `host.http.request(...)`(`host.request(...)`와 동일)를 감싸 재사용 가능한 요청 클라이언트를 만들 수 있습니다. 커스텀 `method`·프로토콜 헤더·`base64` 바이너리 송수신·`followRedirects: false`로 302와 `headers.location`·`setCookies` 직접 제어·`cookieMode: 'manual'` 세션 관리가 가능하며, 사이트 검증이 필요할 때는 `verifyUrl`을 포함한 `CAPTCHA_REQUIRED` / `ACCESS_DENIED`를 던져 앱의 가시 WebView에서 사용자가 직접 검증하도록 넘깁니다.
+
+```js
+function createCustomClient(host, baseUrl) {
+  let manualCookie = '';
+
+  function mergeSetCookies(list = []) {
+    const bag = new Map(
+      manualCookie.split(';').map(s => s.trim()).filter(Boolean)
+        .map(pair => { const i = pair.indexOf('='); return i > 0 ? [pair.slice(0, i), pair.slice(i + 1)] : null; })
+        .filter(Boolean)
+    );
+    for (const line of list) {
+      const first = String(line).split(';')[0] || '';
+      const i = first.indexOf('=');
+      if (i > 0) bag.set(first.slice(0, i).trim(), first.slice(i + 1).trim());
+    }
+    manualCookie = [...bag.entries()].map(([k, v]) => `${k}=${v}`).join('; ');
+  }
+
+  return async function send(path, {method = 'GET', headers = {}, body, binary = false, maxBytes} = {}) {
+    let url = path.startsWith('http') ? path : baseUrl + path;
+    for (let hop = 0; hop < 3; hop++) {
+      const res = await host.http.request({
+        url,
+        method,
+        headers: {
+          'X-Client-Proto': '2.0',
+          ...(manualCookie ? {Cookie: manualCookie} : {}),
+          ...headers,
+        },
+        body,
+        bodyEncoding: binary && body ? 'base64' : 'utf8',
+        responseEncoding: binary ? 'base64' : 'utf8',
+        followRedirects: false,
+        cookieMode: 'manual',
+        ...(maxBytes ? {maxBytes} : {}),
+      });
+      if (res.setCookies?.length) mergeSetCookies(res.setCookies);
+      if ([301, 302, 303, 307, 308].includes(res.status) && res.headers.location) {
+        url = res.headers.location.startsWith('http') ? res.headers.location : baseUrl + res.headers.location;
+        if (res.status === 303) { method = 'GET'; body = undefined; }
+        continue;
+      }
+      if (res.status === 401) throw host.error('AUTH_REQUIRED', '로그인이 필요합니다');
+      if (res.status === 403 && res.headers['x-verify-path']) {
+        // 앱의 가시 WebView로 넘겨 사용자가 직접 검증(자동 우회 금지)
+        throw host.error('CAPTCHA_REQUIRED', '검증 페이지에서 직접 확인을 완료해 주세요', {
+          verifyUrl: baseUrl + res.headers['x-verify-path'],
+        });
+      }
+      if (res.status < 200 || res.status >= 300) throw host.error('HTTP_ERROR', 'HTTP ' + res.status);
+      return res;
+    }
+    throw host.error('HTTP_ERROR', '리디렉션 횟수가 너무 많습니다');
+  };
+}
+```
+
+### `--unrestricted`로 로컬 연동 점검 및 자동화 검증하기
+
+`scripts/smoke.mjs`는 비샌드박스 완화 모드로 4단계 점검을 실행하고 콘솔 및 `--json` 보고서에 실행 모드(`mode: "unrestricted"` 또는 `"sandbox"`)를 명확히 표시합니다. 로컬 `http://127.0.0.1:8080`이나 LAN 서버와 연동할 때 반복 지정 가능한 `--header`와 `--cookie`로 헤더·세션을 주입할 수 있습니다. 오프라인 단위 테스트에서는 `createTestHost({manifest, unrestricted: true, request})`와 `validateResult(method, res, manifest, input, {unrestricted: true})`를 사용하세요.
+
+```sh
+# 비샌드박스 완화 모드 점검(--no-sandbox와 동일)
+npm run smoke -- ./plugins/my-plugin --query="sea" --unrestricted \
+  --header "X-Client-Proto: 2.0" --header "X-Trace-Id: dev-1" \
+  --cookie "session=dev_fixture"
+
+# mode 필드가 포함된 JSON 보고서 출력
+npm run smoke -- ./plugins/my-plugin --query="sea" --no-sandbox --json
+```
+
+| 자주 겪는 문제 | 원인 및 해결 방법 |
+| --- | --- |
+| 옵션 없이 `smoke` 실행 시 `PERMISSION_DENIED` | 기본 엄격 `sandbox` 모드는 `http://`, 로컬 IP, `PUT`/`PATCH`/`DELETE`/`HEAD`, `base64` 페이로드, 미선언 헤더를 차단합니다. 로컬 연동에는 `--unrestricted`를 쓰고, 공개 배포 전에는 기본 모드도 통과하는지 확인하세요 |
+| `followRedirects: false`에서 `setCookies`가 비어 있음 | `--unrestricted`로 실행했는지 확인하고, 단일 문자열 헤더 대신 배열 `res.setCookies`를 읽으세요 |
+| `cookieMode: 'manual'`에서 이전 쿠키가 자동 첨부되지 않음 | `manual` 모드는 호스트 쿠키 저장소를 쓰지 않으므로 `res.setCookies`를 직접 저장해 `headers.Cookie`로 전달해야 합니다 |
+| `bodyEncoding: 'base64'`에서 `BAD_INPUT` | 줄바꿈이나 잘못된 문자가 없는 올바른 Base64 문자열인지 확인하세요 |
+| 큰 응답에서 `maxBytes` 초과 오류 | 비샌드박스 모드 최대치는 `33554432`(32 MB)이며, 더 큰 미디어는 네이티브 다운로더/플레이어 스트리밍에 맡겨야 합니다 |
+
+### 이번 릴리스 신규 프로토콜 요약: 라이브 상호작용, 중첩 답글, 만화 타일 복원, 대규모 필터
+
+| 기능 영역 | 추가된 타입 / 메서드 / 필드 | 용도 |
+| --- | --- | --- |
+| 라이브 상호작용 | `sendDanmaku`, `liveEmotes`, `PluginLiveEmote`, `PluginLiveEmoteGroup`, 확장 `DanmakuComment`(`sender` / `badge` / `emoteUrl` / `emoteText` / `emoteWidth` / `emoteHeight`), `liveDanmaku.emotes` | 라이브 방송 탄막·스티커 전송, 그룹별 이모티콘 패널 로드, 발신자·배지·이미지 이모티콘 실시간 렌더링 |
+| 리뷰 중첩 답글 | `postReview({itemId, parentId, replyToId, replyToAuthor, content})`, `Review`(`parentId` / `replyToAuthor` / `replies`) | 특정 리뷰·대댓글에 직접 답글을 작성하고 리뷰 목록에서 중첩 답글 트리를 인라인 반환 |
+| 만화 타일 재배열 | `Resource.imageTransform`(`horizontalReverse` / `verticalReverse` / `grid` / `slices` + `remainder: 'even' \| 'last' \| 'first'`) 및 `imageTransform` / `decodeImage` 훅 | 분할된 만화 띠·그리드 이미지를 선언적으로 복원. 크기 의존 규칙은 `imageTransform({url, width, height})` 또는 `decodeImage`로 동적 계산 |
+| 탐색 대규모 필터 | `FilterGroup.optionGroups` 및 `{keep: true}` | 수백~수천 개 필터 항목을 그룹으로 묶어 표시하고, 변경되지 않은 차원에는 `{keep: true}`를 반환해 호스트 캐시 재사용 |
+
+```js
+// 1) 라이브 이모티콘·리치 탄막  2) 중첩 답글  3) 만화 타일 복원  4) 그룹 필터·캐시 유지
+export const snippets = {
+  liveEmotes: async () => ({
+    groups: [{
+      id: 'basic', title: '기본',
+      emotes: [{id: 'wave', text: '[인사]', url: 'https://live.example.com/e/wave.png', width: 48, height: 48}],
+    }],
+  }),
+  sendDanmaku: async ({itemId, text, color = '#FFFFFF', emoteId}) => ({ok: true, message: `${itemId}:${emoteId || text}:${color}`}),
+  nestedReview: {
+    id: 'r1', author: '독자 A', content: '전개가 탄탄합니다',
+    replies: [{id: 'r1-1', parentId: 'r1', author: '독자 B', replyToAuthor: '독자 A', content: '공감해요'}],
+  },
+  mangaPage: {
+    url: 'https://img.example.com/ch1/01.jpg',
+    imageTransform: {type: 'verticalReverse', count: 10, remainder: 'last'},
+  },
+  filters: async ({filter = {}}) => ({
+    items: {
+      catalog: filter.catalog?.length ? {keep: true} : {
+        title: '목록',
+        optionGroups: [{title: '문학', options: {classic: '고전', essay: '수필'}}],
+      },
+    },
+  }),
+};
 ```
 
 이 저장소는 상호 운용 규격과 퍼블릭 도메인 예제를 제공합니다. 허가받지 않은 제3자 콘텐츠 저장소를 호스팅하거나 미러링하거나 추천하지 않습니다.

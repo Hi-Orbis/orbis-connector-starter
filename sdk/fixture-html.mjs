@@ -188,7 +188,7 @@ function xpath(source, expression, nodes) {
   return {text: texts[0] ?? '', texts, attr: attrs[0] ?? '', attrs, htmls: selected.map(n => source.slice(n.start, n.end))};
 }
 
-function blocks(nodes, selector, opts, allowed) {
+function blocks(nodes, selector, opts, allowed, unrestricted = false) {
   const root = selector ? nodes.find(matchesSelector(selector)) : nodes.find(n => n.tag === 'body') ?? nodes[0]?.parent;
   if (!root) return [];
   const result = [], remove = (opts.removeSelectors ?? []).map(matchesSelector);
@@ -207,7 +207,7 @@ function blocks(nodes, selector, opts, allowed) {
       for (const attr of opts.imageAttrs ?? ['data-src', 'data-original', 'data-echo', '_src', 'src']) {
         if (!n.attrs[attr]?.trim() || !URL.canParse(n.attrs[attr], opts.baseUrl)) continue;
         const url = new URL(n.attrs[attr], opts.baseUrl);
-        if (url.protocol === 'http:') url.protocol = 'https:';
+        if (!unrestricted && url.protocol === 'http:') url.protocol = 'https:';
         if (!allowed(url.href) || placeholders.includes(url.pathname.split('/').at(-1).toLowerCase())) continue;
         const referer = opts.referer && !/[\r\n]/.test(opts.referer) && allowed(opts.referer);
         flush();
@@ -226,7 +226,7 @@ function blocks(nodes, selector, opts, allowed) {
   return result;
 }
 
-export function createFixtureHtml(error, allowed) {
+export function createFixtureHtml(error, allowed, unrestricted = false) {
   const wrap = fn => async (content, ...args) => {
     try { return fn(content, parse(content), ...args); }
     catch (cause) { throw error('PARSE_ERROR', cause.message); }
@@ -235,6 +235,6 @@ export function createFixtureHtml(error, allowed) {
     select: wrap((s, nodes, q) => nodes.filter(matchesSelector(q)).map(n => snapshot(s, n))),
     first: wrap((s, nodes, q) => { const n = nodes.find(matchesSelector(q)); return n ? snapshot(s, n) : null; }),
     xpath: wrap((s, nodes, q) => xpath(s, q, nodes)),
-    blocks: wrap((_, nodes, q, opts = {}) => blocks(nodes, q, opts, allowed)),
+    blocks: wrap((_, nodes, q, opts = {}) => blocks(nodes, q, opts, allowed, unrestricted)),
   };
 }

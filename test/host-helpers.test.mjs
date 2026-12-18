@@ -173,4 +173,111 @@ test('native bridge preserves request markers, operation fields and typed failur
   await assert.rejects(host.request({url: api + '/private'}), {
     code: 'ACCESS_DENIED', message: 'Denied', retryAfterMs: 1000, verifyUrl: api + '/login',
   });
+  await assert.rejects(host.http.request({url: api + '/private'}), {
+    code: 'ACCESS_DENIED', message: 'Denied', retryAfterMs: 1000, verifyUrl: api + '/login',
+  });
+});
+
+test('createTestHost unrestricted mode supports custom HTTP methods, headers, base64, redirects and manual cookies while default sandbox stays strict', async () => {
+  const manifest = {permissions: {network: {origins: [api]}}};
+  const strict = createTestHost({manifest, request: async () => ({status: 200, body: 'ok'})});
+  for (const req of [
+    {url: 'http://127.0.0.1:8080/ping'},
+    {url: api, method: 'PUT', body: '{}'},
+    {url: api, method: 'PATCH', body: '{}'},
+    {url: api, method: 'DELETE'},
+    {url: api, method: 'HEAD'},
+    {url: api, method: 'POST', body: 'AQID', bodyEncoding: 'base64'},
+    {url: api, responseEncoding: 'base64'},
+    {url: api, followRedirects: false},
+    {url: api, cookieMode: 'manual'},
+    {url: api, cookieMode: 'shared'},
+    {url: api, maxBytes: 16 * 1024 * 1024},
+  ]) {
+    await assert.rejects(strict.http.request(req), {code: 'PERMISSION_DENIED'});
+  }
+
+  const seen = [];
+  const rawBytes = Uint8Array.of(0x00, 0x89, 0x50, 0x4e, 0x47, 0xff);
+  const relaxed = createTestHost({
+    manifest,
+    unrestricted: true,
+    async request(input) {
+      seen.push({method: input.method, url: input.url, headers: {...input.headers}, body: input.body, bodyEncoding: input.bodyEncoding});
+      if (input.url.endsWith('/redirect')) {
+        return {
+          status: 302,
+          headers: {Location: 'http://127.0.0.1:8080/final', 'X-Hop': '1'},
+          setCookies: ['sid=abc123; Path=/; HttpOnly', 'csrf=xyz; Path=/'],
+          body: '',
+        };
+      }
+      if (input.url.endsWith('/final')) {
+        return {status: 200, headers: {'Content-Type': 'application/json', 'X-Custom-Out': 'ok'}, body: '{"done":true}', protocol: 'h2'};
+      }
+      if (input.url.endsWith('/binary')) {
+        return {status: 200, headers: {'Content-Type': 'application/octet-stream'}, body: rawBytes};
+      }
+      return {status: 200, headers: {'X-Echo-Method': input.method}, body: input.method === 'HEAD' ? '' : 'ok'};
+    },
+  });
+
+  // Custom methods & custom headers
+  for (const method of ['PUT', 'PATCH', 'DELETE', 'HEAD']) {
+    const res = await relaxed.http.request({
+      url: 'http://127.0.0.1:8080/api',
+      method,
+      headers: {'X-Proto': 'v2', Authorization: 'Bearer tok'},
+      body: method === 'HEAD' ? undefined : '{"k":1}',
+    });
+    assert.equal(res.status, 200);
+    assert.equal(res.headers['x-echo-method'], method);
+    assert.equal(res.url, 'http://127.0.0.1:8080/api');
+  }
+
+  // followRedirects: false + cookieMode: 'manual' exposes raw 302, location and setCookies without writing jar
+  const redir = await relaxed.http.request({
+    url: 'http://127.0.0.1:8080/redirect',
+    followRedirects: false,
+    cookieMode: 'manual',
+    headers: {Cookie: 'manual_only=1'},
+  });
+  assert.equal(redir.status, 302);
+  assert.equal(redir.headers.location, 'http://127.0.0.1:8080/final');
+  assert.equal(redir.headers['x-hop'], '1');
+  assert.deepEqual(redir.setCookies, ['sid=abc123; Path=/; HttpOnly', 'csrf=xyz; Path=/']);
+  assert.equal(seen.at(-1).headers.Cookie, 'manual_only=1');
+
+  // followRedirects: true + isolated jar follows redirect and forwards Set-Cookie
+  const followed = await relaxed.http.request({url: 'http://127.0.0.1:8080/redirect'});
+  assert.equal(followed.status, 200);
+  assert.equal(followed.url, 'http://127.0.0.1:8080/final');
+  assert.equal(followed.protocol, 'h2');
+  assert.equal(followed.headers['x-custom-out'], 'ok');
+  assert.equal(seen.at(-1).headers.Cookie, 'sid=abc123; csrf=xyz');
+
+  // Subsequent manual request does not receive jar cookies
+  await relaxed.http.request({url: 'http://127.0.0.1:8080/api', cookieMode: 'manual'});
+  assert.equal(seen.at(-1).headers.Cookie, undefined);
+
+  // Base64 binary payload request & response + maxBytes
+  const binRes = await relaxed.http.request({
+    url: 'http://127.0.0.1:8080/binary',
+    method: 'POST',
+    body: Buffer.from(rawBytes).toString('base64'),
+    bodyEncoding: 'base64',
+    responseEncoding: 'base64',
+    maxBytes: 1024,
+  });
+  assert.deepEqual(Buffer.from(binRes.body, 'base64'), Buffer.from(rawBytes));
+  await assert.rejects(relaxed.http.request({url: 'http://127.0.0.1:8080/binary', maxBytes: 2}), {code: 'HTTP_ERROR'});
+  await assert.rejects(relaxed.http.request({url: 'http://127.0.0.1:8080/api', method: 'POST', body: '!!!', bodyEncoding: 'base64'}), {code: 'BAD_INPUT'});
+
+  // Still blocks dangerous schemes and header injection even in unrestricted mode
+  for (const bad of ['file:///etc/passwd', 'javascript:alert(1)', 'http://127.0.0.1:8080/a b']) {
+    await assert.rejects(relaxed.http.request({url: bad}), {code: 'PERMISSION_DENIED'});
+  }
+  await assert.rejects(relaxed.http.request({url: 'http://127.0.0.1:8080/api', headers: {'X-Bad': 'a\r\nb'}}), {code: 'PERMISSION_DENIED'});
+  assert.equal(relaxed.error('CAPTCHA_REQUIRED', '验证', {verifyUrl: 'http://127.0.0.1:8080/verify'}).code, 'CAPTCHA_REQUIRED');
+  assert.equal(relaxed.error('CAPTCHA_REQUIRED', '验证', {verifyUrl: 'javascript:alert(1)'}).code, 'PERMISSION_DENIED');
 });

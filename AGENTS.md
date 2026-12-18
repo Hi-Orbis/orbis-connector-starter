@@ -8,24 +8,51 @@ Node.js ≥ 20，仅标准库。开发宿主不是安全沙箱，运行前审阅
 
 1. 沙箱没有浏览器或 Node 环境。禁止 fetch、XMLHttpRequest、window、document、
    DOMParser、new URL()、Buffer、process、fs、setTimeout 轮询和第三方依赖。
-   仅使用标准 ECMAScript 与注入的 host.request、host.html.{select,first,xpath,blocks}、
-   host.charset.{encodeComponent,encodeForm}、host.crypto.*、host.random、host.error。
+   仅使用标准 ECMAScript 与注入的 host.request（或等价的 host.http.request）、
+   host.html.{select,first,xpath,blocks}、host.charset.{encodeComponent,encodeForm}、
+   host.crypto.*、host.random、host.error。
 2. 每个请求、图片、字幕、媒体流、登录页、verifyUrl、Referer 和 Origin 都须命中
-   manifest.permissions.network.origins 的公开 HTTPS 来源。使用精确 origin（无路径、无尾斜线）
-   或 https://*.sub.example.com（不含根域）；禁止 https://*、HTTP、localhost 和裸 IP。
+   manifest.permissions.network.origins。默认强制有效公网 HTTPS 域名：使用精确 origin
+   （无路径、无尾斜线）或 https://*.sub.example.com（不含根域）；严禁 https://*、
+   内网/私网/回环地址、localhost、裸 IP、过期/错配证书及 HTTPS 降级重定向。
+   旧站兼容：仅当用户在扩展设置中明确开启「允许明文 HTTP 连接（旧站点兼容）」后，
+   宿主才允许访问已授权公网域名的明文 HTTP（支持指定端口及无账号凭据的公开 GET/POST，
+   仍绝不发送账号 Cookie/Token）。
+   非沙箱 / 宽松网络模式：仅当用户开启单插件信任模式或在来源管理全局关闭网络沙箱后生效，
+   支持自定义 HTTP 方法（PUT/DELETE/PATCH/HEAD）、自定义协议头、bodyEncoding/responseEncoding:'base64'、
+   followRedirects:false、cookieMode:'manual'|'shared'、maxBytes（最高 32 MB）及返回完整响应头/setCookies；
+   本地联调可用 npm run smoke -- plugins/<dir> --unrestricted（或 --no-sandbox）。
 3. item.id、chapter.id 用来源稳定标识，不能用标题、数组下标或临时流地址。
    detail({itemId}) 必须返回 id === itemId。分页从 page: 1 开始，末页严格 nextPage: null，
    不得返回 0 或 undefined。目录每页至多 1000 条，总计至多 10000 个不同 ID。
 4. 可选能力须在 manifest.features 声明，并在工厂返回对象中导出对应函数。
-   browse → latest，filters → filters，lyrics → lyrics，标签检索由 search 处理。
-   不伪造授权，不绕过付费或验证码。使用 account + loginUi 的官网 WebView 或扫码流程，
-   或抛出 CAPTCHA_REQUIRED / ACCESS_DENIED，验证地址 verifyUrl 必须在白名单中。
+   browse → latest，filters → filters（支持 optionGroups 分组与 {keep:true} 增量维度缓存），
+   lyrics → lyrics，标签检索由 search 处理；
+   另有可选方法 accountProfile、library/addToLibrary/removeFromLibrary、related、
+   reviews/comments（postReview 支持 parentId/replyToId/replyToAuthor，Review 支持 parentId/replyToAuthor/replies）、
+   danmaku、pollLiveDanmaku/parseLiveDanmaku/sendDanmaku/liveEmotes（DanmakuComment 支持 sender/badge/emoteUrl/emoteText/emoteWidth/emoteHeight，liveDanmaku 支持 emotes）、
+   imageTransform/decodeImage（漫画 Resource.imageTransform 支持 horizontalReverse/verticalReverse/grid/slices + remainder:'even'|'last'|'first'）、
+   resolveShareUrl、checkUpdate、logout。
+   不伪造授权，不绕过付费或验证码。登录使用 account + loginUi 的官网 WebView 或扫码流程
+   （多子域凭据通过 cookiesByOrigin 显式分发，禁传 cf_*/__cf*/_cfuvid 防御 Cookie）；
+   遇到防刷或 Cloudflare 挑战时抛出 ACCESS_DENIED / CAPTCHA_REQUIRED 并附白名单内 verifyUrl，
+   由宿主弹出隔离 WebView 抽屉交用户手动完成验证，通过后本次内存会话内同域公开页面可续读
+   （不持久化防御 Cookie，不自动破解/绕过）。
 5. 连载章节用 novel 或 novel-html，read 返回 kind: 'novel' 和 blocks。整本 EPUB/TXT
    用 templates/novel-ebook，mediaType 仍为 novel；chapters 只列可读版本，过滤 PDF、
    MOBI 和 AZW3。read 返回 {kind:'ebook',format:'epub' 或 'txt',resource:{url}}，
    可附不含路径和控制字符的 filename（最多 255 字符）。由原生阅读器下载文件。
    镜像使用当前 baseUrl；登录用 account + loginUi 的 webLoginUrl 和 captureWebCookies:true。
    下载使用同源会话，不在 resource.headers 写 Cookie，不把临时链接当作版本 ID。
+6. 视频 resolve 支持 MP4/FLV/MKV/WebM/QuickTime/MPEG-TS/HLS/DASH（至多 30 条线路），
+   可选 live、liveDanmaku（wss json/length-prefixed-v1 或 poll 降级）、source.audio 与 source.danmaku；
+   竖屏视频在 metadata 标注 orientation:'portrait'、aspectRatio:'9:16'，清晰度 height 建议填短边。
+7. 沙箱权限同时保护用户资产与跨端安全：network.origins 白名单阻止外泄其他站点的 Cookie/凭据
+   并拦截局域网路由器/NAS 探测；每个插件使用独立加密 Vault 隔离会话，且无法读写本地私密书库文件。
+   标准 CMS VOD 接口（type: 0 XML / type: 1 JSON，/provide/vod/）与纯数据单仓/多仓清单
+   （sites / lives / urls / storeHouse）宿主已原生支持直接导入，也可用标准 Orbis video 插件
+   在沙箱内封装（解析 $$$ / # 多线路剧集并可选实现 checkUpdate）；宿主仅支持纯数据标准接口与
+   受控 JS 沙箱，不执行外部 jar/spider 原生字节码，也不内置商业视频站解析接口。
 
 ## 完成前按顺序验证
 

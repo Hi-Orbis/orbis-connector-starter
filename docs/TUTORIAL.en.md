@@ -11,6 +11,8 @@ Pick one item you have permission to use. Find it, open its details, then read a
 7. [Tests, live smoke checks and diagnostics](#test)
 8. [Publish a free subscription catalog](#publish)
 9. [Compatibility with single-file JavaScript extensions](#compat)
+10. [Standard CMS VOD APIs (XML/JSON) and pure-data media manifests](#cms-vod)
+11. [Unrestricted mode and custom request client guide](#unrestricted)
 
 <a id="start"></a>
 
@@ -25,7 +27,7 @@ npm run create -- --template novel --id org.example.books \
   --name "My library" --origin https://books.example.com --out plugins/my-books
 ```
 
-The `novel` template works with the offline test in chapter 7. Before going online, replace the example domain (there is no live API), author and license. Keep a reverse-domain ID, `apiVersion: "0.1"` and `entry: "index.js"`. Declare origins for the API, covers, subtitles and media CDNs, such as `https://img.example.com`. Use `https://*.img.example.com` only if needed. It matches subdomains, not the apex or nonstandard ports. Orbis requires reachable public HTTPS domains.
+The `novel` template works with the offline test in chapter 7. Before going online, replace the example domain (there is no live API), author and license. Keep a reverse-domain ID, `apiVersion: "0.1"` and `entry: "index.js"`. Declare origins for the API, covers, subtitles and media CDNs, such as `https://img.example.com`. Use `https://*.img.example.com` only if needed. It matches subdomains, not the apex or nonstandard ports. By default Orbis enforces valid public HTTPS domains (forbidding private/loopback/internal IPs, bare IP literals, expired/mismatched certificates and HTTPS downgrade redirects). **Legacy HTTP compatibility:** only when the user explicitly enables “Allow plaintext HTTP connections (legacy site compatibility)” in extension settings does the host permit plaintext HTTP to approved public domains (supporting custom ports and credential-free public GET/POST requests; account cookies and tokens are never sent over HTTP).
 
 | Time | Task |
 | --- | --- |
@@ -40,7 +42,7 @@ The `novel` template works with the offline test in chapter 7. Before going onli
 | [novel](../templates/novel/index.js) | Map API paths and JSON list, detail and chapter fields to stable IDs. | `read` returns `{kind:'novel',blocks:[{type:'paragraph',text:'A paragraph'}]}`. |
 | [novel-ebook](../templates/novel-ebook/index.js) | Map catalog search, download links on detail pages, mirrors and login URLs. | `read` returns `kind: 'ebook'`. The native reader opens a complete EPUB or TXT. |
 | [manga](../templates/manga/index.js) | Map images and any required Referer in page order. Declare the CDN. | `read` returns `{kind:'manga',pages:[{url:'https://img.example.com/page-1.jpg'}]}`. |
-| [video](../templates/video/index.js) | Separate seasons, episodes and streams. Return MP4, HLS or DASH from `resolve`, with subtitles listed separately or `[]`. | Switch streams for one episode. |
+| [video](../templates/video/index.js) | Separate seasons, episodes and streams. Return MP4, FLV, MKV, WebM, QuickTime, MPEG-TS, HLS or DASH from `resolve` (with optional live/danmaku and portrait metadata), and list subtitles separately or `[]`. | Switch streams for an episode or live room. |
 | [audio](../templates/audio/index.js) | Distinguish albums, playlists and tracks. Return authorized audio from `resolve` and use milliseconds for `durationMs`. | Play a full track or mark a preview `trial:true`. |
 
 All connectors use `search({query,page,filter})`, `detail({itemId})` and `chapters({itemId,page})`. Lists and contents return `{items,nextPage}`. Start at page 1; end with `nextPage: null`. Use stable source IDs for works, chapters, episodes and tracks, never titles, indexes or temporary URLs. Limit contents to 1,000 entries per page and 10,000 distinct IDs overall. Implement the methods behind declared features such as `browse`, `filters` and `lyrics`. The detail ID must match the input. See the [type definitions](../sdk/fanfan.d.ts).
@@ -75,6 +77,15 @@ For TXT use `format: 'txt'` and the text file URL. Optional `filename` is a bare
 
 **Verify.** By default `smoke` probes the start of the file. `--skip-media` checks only the contract. The CLI does not inherit mobile sessions. For private libraries, open the same edition in the app to verify access.
 
+### Why sandbox permissions protect user assets—not just store compliance
+
+Orbis enforces the same least-privilege boundary across iOS (JavaScriptCore) and Android (QuickJS). These rules exist to protect your accounts, home network and private files whenever you install a third-party connector:
+
+- **Origin allowlists (`network.origins`) protect other sites' credentials**: every API request, image, subtitle, stream and verification redirect is checked against approved origins and DNS rules. A malicious script cannot silently exfiltrate data to unlisted hosts or harvest cookies and sessions from unrelated websites.
+- **No LAN or private-network probing**: public HTTPS is required by default, and `localhost`, `*.local`, `*.lan`, loopback addresses, private IP ranges and bare IP literals are blocked—preventing scripts from scanning your home router admin panel, NAS, smart-home bridge or corporate intranet.
+- **Isolated encrypted Vault per plugin**: each connector's credentials and cookies live in an OS-protected encrypted Vault scoped to its declared origins. Plugin A can never read Plugin B's tokens, and anti-bot defense cookies (`cf_*` / `__cf*` / `_cfuvid`) are never persisted.
+- **Zero access to private local library files**: the sandbox exposes no `fs`, environment variables or filesystem paths. Your local EPUB/TXT originals, reading notes, highlights, playback progress and photos remain completely invisible to connectors.
+
 <a id="features"></a>
 
 ## 2. Optional features: manifest.features
@@ -88,11 +99,11 @@ Orbis exposes controls only for features you declare and implement. For example,
 | `tags` | Return `tags` and a `tagIds` map from names to stable IDs. |
 | `authorSearch` | `search({field:'author',authorId,query,page})` uses the work's stable `authorId` to distinguish namesakes. |
 | `tagSearch` | `search({field:'tag',tagId,query,page})` prefers IDs from `tagIds`. |
-| `account` | Use the host credential form or implement `loginUi`, `login` and `profile` / `account` as in chapter 5. |
-| `accountProfile` | `accountProfile()` reads `signedIn`, `displayName`, `handle`, `avatarUrl`, `tierLabel`, `vipActive`, `vipExpiresAt` and `quotaSummary`. |
-| `library` | `library({page})` lists remote favorites. Throw `AUTH_REQUIRED` when signed out. |
-| `bookshelf` | `addToLibrary({itemId})` adds to the remote shelf. |
-| `removeFromLibrary` | `removeFromLibrary({itemId})` removes from that shelf. Declare read, add and remove separately. |
+| `account` | Use the host credential form or implement `loginUi`, `login`, `logout`, `profile` / `account` and native QR sign-in (`qrLoginStart` / `qrLoginPoll`) as in chapter 5. |
+| `accountProfile` | `accountProfile()` reads a rich profile card: `signedIn`, `displayName`, `handle`, `avatarUrl`, `tierLabel`, `vipActive`, `vipExpiresAt` and `quotaSummary`. |
+| `library` | `library({page})` lists remote library/favorites. Throw `AUTH_REQUIRED` when signed out. |
+| `bookshelf` | `addToLibrary({itemId})` adds to the remote library/shelf. |
+| `removeFromLibrary` | `removeFromLibrary({itemId})` removes from that shelf. Declare read, add and remove separately for two-way cloud library management. |
 | `related` | `related({itemId,relation,page})` lists related works by page without writing. |
 | `recommend` | `recommend({itemId})` submits a recommendation, not a lookup. |
 | `reviews` | `reviews({itemId,page})` lists reviews. Return `threadId` for replies and pass it back to this method. |
@@ -103,10 +114,10 @@ Orbis exposes controls only for features you declare and implement. For example,
 | `likeReview` | `likeReview({itemId,reviewId,liked})` sets the intended state. Include `chapterId` or `threadId` when relevant. |
 | `checkIn` | Run `checkIn()` on user request, never while reading a profile. |
 | `lyrics` | `lyrics({itemId,chapterId})` returns lyrics and their format. |
-| `comments` | `comments({itemId,chapterId,page})` returns short track, video or chapter comments as `{items,nextPage}`. |
-| `danmaku` | `searchDanmaku({query,episode})` returns `{animes}` with `animeId,animeTitle,episodes` per item. `getDanmaku({episodeId})` returns e.g. `{comments:[{timeMs:1200,text:'Sea breeze'}]}`. |
+| `comments` | `comments({itemId,chapterId,page})` returns paginated track, video or chapter comments as `{items,nextPage,hasMore}`. |
+| `danmaku` | `searchDanmaku({query,episode})` returns `{animes}` with `animeId,animeTitle,episodes` per item. `getDanmaku({episodeId})` returns e.g. `{comments:[{timeMs:1200,text:'Sea breeze'}]}`. VOD tracks also work via `VideoContent.danmaku` / `source.danmaku`; see chapter 4 for live danmaku. |
 
-Return review pages as `{items,nextPage}`. Include at least `id,author,content` and optionally `liked,likeCount,spoiler,sort`. Return `{ok:true}` only after the service confirms a write. Add this linked filter to the object returned by your factory. Send option keys, not labels, upstream. Discard stale selections when the category changes.
+Return review pages as `{items,nextPage}`. Include at least `id,author,content` and optionally `liked,likeCount,spoiler,sort`. Return `{ok:true}` only after the service confirms a write. Optional methods that do not require a separate `features` flag include `checkUpdate({itemId,url})` (lightweight `{update}` freshness check), `resolveShareUrl({url,shareUrl})` (authorized video share links), `pollLiveDanmaku` / `parseLiveDanmaku` (live danmaku), and `logout()` (remote sign-out). Add this linked filter to the object returned by your factory. Send option keys, not labels, upstream. Discard stale selections when the category changes.
 
 ```js
 async filters({filter = {}}) {
@@ -218,7 +229,7 @@ return {items:[
 ], nextPage:null};
 ```
 
-In `resolve`, select by `chapterId`. Use `video/mp4` for MP4, `application/vnd.apple.mpegurl` for HLS and `application/dash+xml` for DASH. Expiration is Unix milliseconds or `null` if unknown. Return an empty subtitle array if none. An optional `resolveShareUrl` must handle only authorized links and return the same video structure.
+In `resolve`, select by `chapterId` (up to 30 video sources, `id` ≤ 1,024 chars, `label` ≤ 100 chars). Eight video MIME types are supported: `video/mp4`, `video/x-flv`, `video/x-matroska`, `video/webm`, `video/quicktime`, `video/mp2t`, `application/vnd.apple.mpegurl` (HLS) and `application/dash+xml` (DASH). Separate audio/video streams can attach `source.audio` (with `initRange`, `indexRange`, `codecs`), per-source `danmaku`, plus `quality`, `line`, `height`, `bandwidth` and `trial`. Expiration is Unix milliseconds or `null` if unknown. Return an empty subtitle array if none. An optional `resolveShareUrl` must handle only authorized links and return the same video structure.
 
 ```js
 return {kind:'video', sources:[{id:'hd', label:'HD', expiresAt:null,
@@ -234,6 +245,25 @@ Label licensed audio previews explicitly. For metadata alone, return `sources:[]
 return {kind:'audio', previewOnly:true, fallbackQuery:'Sea breeze Lin',
   sources:[{id:'clip', label:'Preview', trial:true, expiresAt:null,
     url:'https://media.example.com/clip.mp3', mimeType:'audio/mpeg'}]};
+```
+
+### Live streams, real-time danmaku and vertical video
+
+Mark live streams explicitly with `live: true` on `Chapter.live`, `VideoContent.live` or individual `source.live` entries, offering multi-quality HLS (`application/vnd.apple.mpegurl`) and FLV (`video/x-flv`) lines. In video discovery catalogs, expose live channels via `filters` / `latest` so the client can match live sections (`VideoCatalogChannel.live`). Configure real-time danmaku at `VideoContent.liveDanmaku` (top-level default) or `source.liveDanmaku` (per-source override): prefer native `mode: 'websocket'` (`wss://` must match an approved origin; supports `framing: 'json' | 'length-prefixed-v1'`, `initMessages`, `heartbeat`, and `usePluginParser: true` with `parseLiveDanmaku({frames})`), or fall back to `mode: 'poll'` where the host calls `pollLiveDanmaku({itemId,chapterId,cursor})` every `intervalMs`. For vertical/portrait videos, set `orientation: 'portrait'` and `aspectRatio: '9:16'` inside `Item.metadata` / `Detail.metadata` to activate the immersive vertical theater feed, and set `source.height` to the **short edge** (e.g. `720` for 720×1280) so quality selection does not misclassify it as high-bitrate landscape.
+
+```js
+// Portrait Item/Detail metadata: orientation:'portrait', aspectRatio:'9:16'
+return {
+  kind: 'video', live: true,
+  liveDanmaku: {
+    mode: 'websocket', url: 'wss://live.example.com/sub', framing: 'length-prefixed-v1',
+    initMessages: [{data: '00000010', encoding: 'hex'}],
+    heartbeat: {data: 'aGk=', encoding: 'base64', intervalMs: 30000}, usePluginParser: true,
+  }, // For polling fallback, use {mode:'poll', intervalMs:4000} and export pollLiveDanmaku
+  sources: [{id: 'live-hd', label: 'HD 720P', line: 'Primary', quality: '720p', height: 720,
+    live: true, url: 'https://live.example.com/room.flv', mimeType: 'video/x-flv', expiresAt: null}],
+  subtitles: [],
+};
 ```
 
 <a id="login"></a>
@@ -281,7 +311,7 @@ async profile() {
 },
 ```
 
-The WebView captures specified cookies within approved HTTPS origins. Declare every login and probe page. All listed cookies are required unless the service explicitly accepts any one of them; only then set `requireAnyCookie: true`. Check `profile()` after capture. Closing the WebView or receiving a cookie alone does not prove sign-in. Never collect unrelated cookies, gateway challenge cookies or a user's primary account password.
+The WebView captures specified cookies within approved HTTPS origins. Declare every login and probe page. Specify `webDesktopUserAgent` alongside `webLoginDesktopUrl` if the desktop flow requires a custom user agent. All listed cookies are required unless the service explicitly accepts any one of them; only then set `requireAnyCookie: true`. Check `profile()` after capture. Closing the WebView or receiving a cookie alone does not prove sign-in; `login()` accepts boolean `loggedIn`, `success` or `ok`, and `logout()` handles remote sign-out. To show a rich profile card (avatar, tier, expiry), declare `accountProfile` and return a read-only `SourceAccountProfile`. Never collect unrelated cookies, gateway challenge cookies or a user's primary account password.
 
 ### Native QR sign-in: start, wait and confirm
 
@@ -317,7 +347,7 @@ function qrMethods(host) {
 }
 ```
 
-The host displays the QR code and polls. Do not start timers in JS. `expiresIn` is in seconds, capped at 900; nonpositive values mean expired. `scanned` means scanned, not approved. Wait for confirmation or start over on expiry. Pass state in `context` rather than globals.
+The host displays the QR code and polls. Do not start timers in JS. `expiresIn` is in seconds, capped at 900; nonpositive values mean expired. `scanned` means scanned, not approved. Wait for confirmation or start over on expiry. Pass state in `context` rather than globals. **Multi-subdomain cookie distribution best practice:** when sign-in, main API and live/media endpoints live on separate subdomains (such as `https://api.example.com` and `https://live.example.com`), return `cookiesByOrigin` on confirmation in `qrLoginPoll` to assign each declared origin its own session cookie string or key/value map. Never include browser defense cookies (`cf_*`, `__cf*`, `_cfuvid`) in `cookie`, `cookies` or `cookiesByOrigin`, and never include reserved headers (`Host`, `Connection`, `Content-Length`, `Transfer-Encoding`, `Range`, `Accept-Encoding`, `Proxy-*`) in `headers`.
 
 ### Forms, image challenges and restricted verification pages
 
@@ -333,7 +363,7 @@ async loginUi() {
 },
 ```
 
-If the server explicitly requests human verification, throw the following error so the user can complete it in a visible WebView. Use only an approved same-origin URL, never arbitrary redirect parameters. Use `ACCESS_DENIED` for insufficient access. Omit `verifyUrl` without a legitimate page. Do not automate challenges or retry in a loop.
+When the server requires human verification or triggers an anti-bot / Cloudflare challenge, throw `ACCESS_DENIED` (or `CAPTCHA_REQUIRED`) with an approved same-origin `verifyUrl`: the host opens an **isolated WebView verification drawer** so the **user can complete the challenge manually**. Once verified, subsequent same-origin public page requests in that in-memory session can reuse that isolated WebView session to continue reading; defense cookies remain strictly in-memory for that session, are never persisted, and challenges are never bypassed automatically. Never trust arbitrary redirect parameters. Omit `verifyUrl` when access is simply denied without a legitimate verification page, and never retry in a loop.
 
 ```js
 throw host.error('CAPTCHA_REQUIRED', 'Complete verification on the official site',
@@ -457,7 +487,7 @@ Choose the right check:
 | `npm run smoke -- <dir> [--query=term] [--settings='{...}']` | Four live stages: manifest, syntax and VM checks; `latest` / `search`; `detail`, cover HTTP probe and `chapters`; `read` / `resolve` plus an ebook, first image or stream probe. | After implementation or repairs, before installation |
 | `npm run pack -- <dir> [output.zip]` | Checks manifest and JS syntax, then packages root `manifest.json` and `index.js` without execution. | After tests, before importing |
 
-`smoke` runs in an isolated Node VM without `fetch`, `URL`, `Buffer` or `process`. It enforces Orbis domain and header rules; custom headers require `account` in `manifest.features`. Options include `--item=<id>`, `--chapter=<id>`, `--timeout=15000`, `--skip-media` and `--json`. Neither host is safe for unreviewed scripts.
+`smoke` runs in an isolated Node VM without `fetch`, `URL`, `Buffer` or `process`. It enforces Orbis domain and header rules; custom headers require `account` in `manifest.features`. Options include `--item=<id>`, `--chapter=<id>`, `--timeout=15000`, `--skip-media` and `--json`. To test local services or custom HTTP stacks, pass `--unrestricted` (or `--no-sandbox`) with `--header` and `--cookie` (see [chapter 11](#unrestricted)). Neither host is safe for unreviewed scripts.
 
 | Scenario | Installation |
 | --- | --- |
@@ -473,10 +503,12 @@ Choose the right check:
 | `OUTPUT_INVALID` | Check detail ID, pagination, nonempty content, MIME types and expiry. |
 | `PARSE_ERROR` | Compare encoding, fields and selectors with sanitized responses. Check for a login page. |
 | `AUTH_REQUIRED` | Sign in again and call `profile` if the session is missing or stale. |
-| `ACCESS_DENIED` | Check account permissions. Open a verification page only when allowed. |
-| `CAPTCHA_REQUIRED` | Let the user complete the source's challenge and retry. |
+| `ACCESS_DENIED` | Check account permissions. For anti-bot/Cloudflare challenges, attach an approved `verifyUrl` to open the isolated WebView drawer for manual user verification and in-memory session continuation; omit without a legitimate page. |
+| `CAPTCHA_REQUIRED` | Let the user complete the challenge in the isolated WebView verification drawer and retry. |
 | `RATE_LIMITED` | Honor the wait, converting seconds to `retryAfterMs`. Avoid concurrent retries. |
-| `NETWORK_ERROR` / `TIMEOUT` | Check connectivity, HTTPS certificates and service availability. |
+| `NETWORK_ERROR` / `TIMEOUT` | Check connectivity, public HTTPS certificates (expired/mismatched certs and HTTPS downgrade redirects are blocked) and reachability. Plaintext HTTP for legacy sites requires the user opt-in toggle in extension settings. |
+| `SOURCE_ERROR` / `UNSUPPORTED_MEDIA` | Upstream service error or unsupported stream format; check the response and the 8 video / 12 audio MIME types. |
+| `PAYMENT_REQUIRED` / `VIP_REQUIRED` | Paid or member-only content at the source; surface honestly without bypassing entitlement. |
 | `UNSUPPORTED_METHOD` | Check feature names, exported methods and host version. |
 
 On a real phone, import, authorize domains, search and open the text or start playback. Fixture URLs cannot prove connectivity, audio decoding, login or installation.
@@ -511,7 +543,7 @@ Upload `_site` to your HTTPS site. For clients that resolve relative URLs, you c
 
 ## 9. Compatibility with single-file JavaScript extensions
 
-Alongside native `.zip` packages, Orbis accepts the script header below and a static JSON array index. `fikushon` means novels, `manga` comics and `bangumi` video. The same sandbox restrictions and user confirmation for HTTPS domains apply. Separate `@mirrors` entries with commas or spaces. When switching, `this.webSite` keeps the primary site's path.
+Alongside native `.zip` packages, Orbis accepts the script header below and a static JSON array index. `fikushon` means novels, `manga` comics and `bangumi` video. Domain approval and the same sandbox rules apply (public HTTPS by default, optional user-enabled legacy plaintext HTTP compatibility, and the isolated WebView verification drawer). Separate `@mirrors` entries with commas or spaces. When switching, `this.webSite` keeps the primary site's path.
 
 This fictional `coast.js` makes no network requests. `latest` / `search` list items, `detail` builds contents from `episodes[].urls`, and `watch` returns novel `content`, manga image `urls` or video resources.
 
@@ -548,6 +580,307 @@ The compatibility index is a top-level array. Fields match the header and `url` 
   {"package":"org.example.coast","name":"Coast Example","version":"1.0.0",
    "author":"Example","type":"fikushon","url":"https://catalog.example.com/coast.js"}
 ]
+```
+
+<a id="cms-vod"></a>
+
+## 10. Standard CMS VOD APIs (XML/JSON) and pure-data media manifests
+
+Alongside native `.zip` plugins and single-file `.js` extensions, Orbis natively supports importing authorized **standard CMS VOD endpoints** (`type: 0` XML / `type: 1` JSON, typically under `/provide/vod/` with `ac=list`, `ac=detail`, `t`, `pg`, `wd`, `ids`) and **pure-data single-repo or multi-repo media manifests** (JSON documents containing `sites` / `lives` / `urls` / `storeHouse`). Orbis ships zero preset manifests or source URLs; users import their own authorized endpoints and approve each origin.
+
+Below is a minimal pure-data manifest example (example domains have no live service):
+
+```json
+{
+  "sites": [
+    {"key": "demo-vod", "name": "Self-hosted Video Archive", "type": 1, "api": "https://vod.example.com/api.php/provide/vod/"}
+  ],
+  "lives": [
+    {"name": "Public Channels", "type": 0, "url": "https://vod.example.com/live/channels.m3u"}
+  ],
+  "urls": [
+    {"name": "Single Repo Example", "url": "https://manifest.example.com/single.json"}
+  ],
+  "storeHouse": [
+    {"sourceName": "Multi-Repo Example", "sourceUrl": "https://manifest.example.com/multi.json"}
+  ]
+}
+```
+
+### Wrapping a custom CMS endpoint as a standard Orbis video plugin
+
+When an upstream CMS requires custom authentication, field mapping, filters or update checks, you can also wrap it as a standard Orbis `video` plugin inside the JS sandbox. The concise example below implements `filters`, `latest`, `search`, `detail`, `chapters`, `resolve` and `checkUpdate`, parsing multi-line playlists delimited by `$$$` and episodes delimited by `#` and `$`:
+
+```js
+const ORIGIN = 'https://vod.example.com';
+const API = ORIGIN + '/api.php/provide/vod/';
+const STREAM_ORIGINS = ['https://vod.example.com', 'https://cdn.example.com'];
+
+function parseLines(row) {
+  const names = String(row.vod_play_from || 'default').split('$$$');
+  const groups = String(row.vod_play_url || '').split('$$$');
+  return groups.map((group, gi) => {
+    const lineId = `line-${gi + 1}`;
+    const lineTitle = (names[gi] || `Line ${gi + 1}`).trim() || lineId;
+    const episodes = group.split('#').map((entry, ei) => {
+      const idx = entry.indexOf('$');
+      const title = (idx >= 0 ? entry.slice(0, idx) : `EP ${ei + 1}`).trim();
+      const url = (idx >= 0 ? entry.slice(idx + 1) : entry).trim();
+      return url ? {key: `ep-${ei + 1}`, title: title || `EP ${ei + 1}`, url, episodeNumber: ei + 1} : null;
+    }).filter(Boolean);
+    return {lineId, lineTitle, episodes};
+  }).filter(line => line.episodes.length > 0);
+}
+
+function isAllowedStream(url) {
+  return STREAM_ORIGINS.some(origin => url.startsWith(origin + '/'));
+}
+
+function guessMime(url) {
+  return /\.m3u8(?:$|[?#])/i.test(url) ? 'application/vnd.apple.mpegurl' : 'video/mp4';
+}
+
+export default function createPlugin(host) {
+  async function getJson(query) {
+    const res = await host.request({url: API + '?' + query, headers: {Accept: 'application/json'}});
+    if (res.status === 404) throw host.error('NOT_FOUND', 'VOD item not found');
+    if (res.status === 429) throw host.error('RATE_LIMITED', 'Rate limited');
+    if (res.status < 200 || res.status >= 300) throw host.error('HTTP_ERROR', 'HTTP ' + res.status);
+    try { return JSON.parse(res.body); } catch { throw host.error('PARSE_ERROR', 'Invalid CMS JSON'); }
+  }
+  const toItem = row => ({
+    id: String(row.vod_id),
+    title: String(row.vod_name || '').trim() || String(row.vod_id),
+    url: `${API}?ac=detail&ids=${encodeURIComponent(String(row.vod_id))}`,
+    ...(isAllowedStream(String(row.vod_pic || '')) ? {cover: {url: row.vod_pic}} : {}),
+    ...(row.vod_remarks ? {update: String(row.vod_remarks)} : {}),
+  });
+  const toPage = (data, page) => {
+    const rows = Array.isArray(data.list) ? data.list : [];
+    const total = Number(data.pagecount) || page;
+    return {items: rows.map(toItem), nextPage: page < total && rows.length > 0 ? page + 1 : null};
+  };
+
+  return {
+    async filters() {
+      const data = await getJson('ac=list');
+      const options = {'': 'All'};
+      for (const c of data.class || []) options[String(c.type_id)] = String(c.type_name);
+      return {items: {type: {title: 'Category', options, default: ''}}};
+    },
+    async latest({page = 1, filter = {}} = {}) {
+      const t = filter.type ? `&t=${encodeURIComponent(String(filter.type))}` : '';
+      return toPage(await getJson(`ac=detail&pg=${page}${t}`), page);
+    },
+    async search({query, page = 1}) {
+      const wd = encodeURIComponent(String(query || '').trim());
+      return toPage(await getJson(`ac=detail&wd=${wd}&pg=${page}`), page);
+    },
+    async detail({itemId}) {
+      const row = (await getJson(`ac=detail&ids=${encodeURIComponent(itemId)}`)).list?.[0];
+      if (!row) throw host.error('NOT_FOUND', 'VOD item not found');
+      return {
+        ...toItem(row),
+        id: itemId,
+        description: String(row.vod_content || row.vod_blurb || '').replace(/<[^>]+>/g, '').trim(),
+        authors: [row.vod_director, row.vod_actor].filter(Boolean).map(String),
+      };
+    },
+    async chapters({itemId, page = 1}) {
+      if (page > 1) return {items: [], nextPage: null};
+      const row = (await getJson(`ac=detail&ids=${encodeURIComponent(itemId)}`)).list?.[0];
+      if (!row) throw host.error('NOT_FOUND', 'VOD item not found');
+      const items = [];
+      for (const line of parseLines(row)) {
+        for (const ep of line.episodes) {
+          items.push({
+            id: `${line.lineId}:${ep.key}`,
+            title: ep.title,
+            lineId: line.lineId,
+            lineTitle: line.lineTitle,
+            episodeNumber: ep.episodeNumber,
+          });
+        }
+      }
+      return {items: items.slice(0, 1000), nextPage: null};
+    },
+    async resolve({itemId, chapterId}) {
+      const row = (await getJson(`ac=detail&ids=${encodeURIComponent(itemId)}`)).list?.[0];
+      if (!row) throw host.error('NOT_FOUND', 'VOD item not found');
+      const [wantLine, wantEp] = String(chapterId).split(':');
+      const lines = parseLines(row);
+      const ordered = [...lines.filter(l => l.lineId === wantLine), ...lines.filter(l => l.lineId !== wantLine)];
+      const sources = [];
+      for (const line of ordered) {
+        const ep = line.episodes.find(e => e.key === wantEp);
+        if (!ep || !isAllowedStream(ep.url)) continue;
+        sources.push({
+          id: `${line.lineId}-${ep.key}`,
+          label: `${line.lineTitle} · ${ep.title}`.slice(0, 100),
+          line: line.lineTitle.slice(0, 60),
+          url: ep.url,
+          mimeType: guessMime(ep.url),
+          expiresAt: null,
+        });
+        if (sources.length >= 30) break;
+      }
+      if (!sources.length) throw host.error('NOT_FOUND', 'No playable stream in allowed origins');
+      return {kind: 'video', sources, subtitles: []};
+    },
+    async checkUpdate({itemId}) {
+      const row = (await getJson(`ac=detail&ids=${encodeURIComponent(itemId)}`)).list?.[0];
+      return row?.vod_remarks ? {update: String(row.vod_remarks)} : {};
+    },
+  };
+}
+```
+
+### Security boundary: pure-data endpoints and constrained JS sandbox only
+
+To guarantee cross-platform consistency between Android and iOS and keep user assets safe, Orbis draws a strict execution boundary:
+
+- **Pure-data APIs and sandboxed JS plugins only**: standard CMS VOD endpoints (`type: 0` XML / `type: 1` JSON), pure-data manifests and Orbis JS plugins all run under the same origin allowlists and memory caps on both platforms.
+- **No external `jar` / `spider` native bytecode**: entries that rely on loading external JVM/DEX bytecode are ignored or rejected. External native bytecode cannot run on iOS and would bypass network and filesystem isolation.
+- **No bundled commercial video parsers**: Orbis does not ship built-in parsers or access-bypass scripts for commercial video platforms, nor does it recommend or preset third-party media feeds.
+
+<a id="unrestricted"></a>
+
+## 11. Unrestricted mode and custom request client guide
+
+Orbis supports two explicit network contracts: **default sandbox mode** (active for all untrusted extensions by default to protect cross-site credentials and local networks) and **unrestricted / relaxed network mode** (active only after the user explicitly enables per-plugin trust or globally disables the network sandbox in Source Management). This keeps distributed extensions compliant while letting self-hosted services and custom connectors implement full HTTP protocol stacks and test locally.
+
+### Comparing the three modes: default sandbox, per-plugin trust, and global relaxed mode
+
+| Dimension | Default sandbox (untrusted default) | Per-plugin trust (enabled per extension) | Global network sandbox off (Source Management) |
+| --- | --- | --- | --- |
+| Scope | All newly installed or untrusted plugins | Only the specific plugin trusted by the user | All installed plugins (recommended only for self-hosted/dev setups) |
+| Origins & schemes | Public HTTPS origins in `manifest.permissions.network.origins` (legacy HTTP requires opt-in and never sends credentials) | Valid `http://` and `https://` URLs (including `127.0.0.1`, LAN, and dynamic mirrors); still blocks `file://`, `javascript:` and control-char injection | Same as left; allows dynamic hosts and private services while blocking dangerous schemes and CRLF injection |
+| HTTP methods & headers | `GET` / `POST` only; custom headers require `account` and reserved headers are blocked | `GET` / `POST` / `PUT` / `DELETE` / `PATCH` / `HEAD` and custom protocol headers | Same as left, with full response headers and `setCookies` exposed |
+| Redirects & cookies | Automatic HTTPS redirects; strict `cookieMode: 'isolated'` encrypted jar | `followRedirects: false` to handle 3xx manually; `cookieMode: 'isolated' \| 'manual'` | Additionally supports `cookieMode: 'shared'` across the session |
+| Binary payloads & cap | UTF-8 / declared charset text; standard response limit | `bodyEncoding: 'base64'`, `responseEncoding: 'base64'`, and `maxBytes` up to 32 MB | Same as left, up to 32 MB streaming cap |
+| Best for | Public catalogs, shared subscriptions, store review builds | Personal NAS, LAN services, custom REST or binary protocol plugins | Local development and multi-plugin LAN gateway sessions |
+
+In every mode, the JS runtime still has zero local filesystem (`fs`) access and never solves CAPTCHAs or bypasses site paywalls/auth.
+
+### Building a Custom Request Client inside a plugin
+
+In unrestricted / relaxed mode, wrap `host.http.request(...)` (an alias of `host.request(...)`) into a reusable client that controls `method`, custom protocol headers, binary `base64` payloads, manual `3xx` handling via `followRedirects: false` (reading `headers.location` and `setCookies`), manual session management via `cookieMode: 'manual'`, and standard `CAPTCHA_REQUIRED` / `ACCESS_DENIED` errors with `verifyUrl` so the app opens a visible WebView for the user to verify manually.
+
+```js
+function createCustomClient(host, baseUrl) {
+  let manualCookie = '';
+
+  function mergeSetCookies(list = []) {
+    const bag = new Map(
+      manualCookie.split(';').map(s => s.trim()).filter(Boolean)
+        .map(pair => { const i = pair.indexOf('='); return i > 0 ? [pair.slice(0, i), pair.slice(i + 1)] : null; })
+        .filter(Boolean)
+    );
+    for (const line of list) {
+      const first = String(line).split(';')[0] || '';
+      const i = first.indexOf('=');
+      if (i > 0) bag.set(first.slice(0, i).trim(), first.slice(i + 1).trim());
+    }
+    manualCookie = [...bag.entries()].map(([k, v]) => `${k}=${v}`).join('; ');
+  }
+
+  return async function send(path, {method = 'GET', headers = {}, body, binary = false, maxBytes} = {}) {
+    let url = path.startsWith('http') ? path : baseUrl + path;
+    for (let hop = 0; hop < 3; hop++) {
+      const res = await host.http.request({
+        url,
+        method,
+        headers: {
+          'X-Client-Proto': '2.0',
+          ...(manualCookie ? {Cookie: manualCookie} : {}),
+          ...headers,
+        },
+        body,
+        bodyEncoding: binary && body ? 'base64' : 'utf8',
+        responseEncoding: binary ? 'base64' : 'utf8',
+        followRedirects: false,
+        cookieMode: 'manual',
+        ...(maxBytes ? {maxBytes} : {}),
+      });
+      if (res.setCookies?.length) mergeSetCookies(res.setCookies);
+      if ([301, 302, 303, 307, 308].includes(res.status) && res.headers.location) {
+        url = res.headers.location.startsWith('http') ? res.headers.location : baseUrl + res.headers.location;
+        if (res.status === 303) { method = 'GET'; body = undefined; }
+        continue;
+      }
+      if (res.status === 401) throw host.error('AUTH_REQUIRED', 'Sign in required');
+      if (res.status === 403 && res.headers['x-verify-path']) {
+        // Hand off to the app's visible WebView for manual user verification; never bypass
+        throw host.error('CAPTCHA_REQUIRED', 'Complete verification in the web page', {
+          verifyUrl: baseUrl + res.headers['x-verify-path'],
+        });
+      }
+      if (res.status < 200 || res.status >= 300) throw host.error('HTTP_ERROR', 'HTTP ' + res.status);
+      return res;
+    }
+    throw host.error('HTTP_ERROR', 'Too many redirects');
+  };
+}
+```
+
+### Local debugging and automated checks with `--unrestricted`
+
+`scripts/smoke.mjs` runs the full four-stage check in unrestricted mode and clearly stamps the active mode (`mode: "unrestricted"` vs `"sandbox"`) in both console and `--json` reports. Point it at `http://127.0.0.1:8080` or a LAN endpoint and pass repeatable `--header` and `--cookie` flags for local integration. For offline unit tests, use `createTestHost({manifest, unrestricted: true, request})` and `validateResult(method, res, manifest, input, {unrestricted: true})`.
+
+```sh
+# Run 4-stage verification in unrestricted mode (--no-sandbox is an alias)
+npm run smoke -- ./plugins/my-plugin --query="sea" --unrestricted \
+  --header "X-Client-Proto: 2.0" --header "X-Trace-Id: dev-1" \
+  --cookie "session=dev_fixture"
+
+# Emit JSON report including the active mode field for CI assertions
+npm run smoke -- ./plugins/my-plugin --query="sea" --no-sandbox --json
+```
+
+| Symptom | Cause and fix |
+| --- | --- |
+| Default `smoke` fails with `PERMISSION_DENIED` | Strict `sandbox` mode blocks `http://`, loopback IPs, `PUT`/`PATCH`/`DELETE`/`HEAD`, `base64` payloads and undeclared headers. Pass `--unrestricted` for local dev, and still verify strict mode before publishing public connectors. |
+| Missing `setCookies` with `followRedirects: false` | Run with `--unrestricted` and read `res.setCookies` (string array) rather than a single joined header string. |
+| Cookies not sent automatically with `cookieMode: 'manual'` | `manual` mode bypasses the host cookie jar by design; store `res.setCookies` in your client and pass `headers.Cookie` explicitly. |
+| `BAD_INPUT` with `bodyEncoding: 'base64'` | Verify `body` is valid Base64 with no stray newlines or illegal characters. |
+| Large response hits `maxBytes` | Unrestricted requests accept `maxBytes` up to `33554432` (32 MB); stream larger media files via the native downloader or player. |
+
+### Quick reference for new capabilities: live interaction, nested replies, manga tile transforms, and large-scale filters
+
+| Area | New types / methods / fields | Purpose |
+| --- | --- | --- |
+| Live interaction | `sendDanmaku`, `liveEmotes`, `PluginLiveEmote`, `PluginLiveEmoteGroup`, extended `DanmakuComment` (`sender` / `badge` / `emoteUrl` / `emoteText` / `emoteWidth` / `emoteHeight`), `liveDanmaku.emotes` | Send live room messages/stickers, load grouped emote pickers, and render sender names, badges, and image emotes in live danmaku |
+| Nested review replies | `postReview({itemId, parentId, replyToId, replyToAuthor, content})`, `Review` (`parentId` / `replyToAuthor` / `replies`) | Post direct replies to specific reviews or nested comments and return inline nested reply trees |
+| Manga tile unscrambling | `Resource.imageTransform` (`horizontalReverse` / `verticalReverse` / `grid` / `slices` + `remainder: 'even' \| 'last' \| 'first'`) and `imageTransform` / `decodeImage` hooks | Declaratively reassemble sliced manga strips/grids; compute recipes dynamically once dimensions are known via `imageTransform({url, width, height})` or decode bytes via `decodeImage` |
+| Large-scale discovery filters | `FilterGroup.optionGroups` and `{keep: true}` | Group hundreds or thousands of discovery options into collapsible sub-sections and return `{keep: true}` for unchanged filter dimensions to reuse the host cache |
+
+```js
+// 1) Live emotes & rich danmaku  2) Nested replies  3) Manga imageTransform  4) Grouped filters + keep cache
+export const snippets = {
+  liveEmotes: async () => ({
+    groups: [{
+      id: 'basic', title: 'Basic',
+      emotes: [{id: 'wave', text: '[wave]', url: 'https://live.example.com/e/wave.png', width: 48, height: 48}],
+    }],
+  }),
+  sendDanmaku: async ({itemId, text, color = '#FFFFFF', emoteId}) => ({ok: true, message: `${itemId}:${emoteId || text}:${color}`}),
+  nestedReview: {
+    id: 'r1', author: 'Reader A', content: 'Well paced',
+    replies: [{id: 'r1-1', parentId: 'r1', author: 'Reader B', replyToAuthor: 'Reader A', content: 'Agreed'}],
+  },
+  mangaPage: {
+    url: 'https://img.example.com/ch1/01.jpg',
+    imageTransform: {type: 'verticalReverse', count: 10, remainder: 'last'},
+  },
+  filters: async ({filter = {}}) => ({
+    items: {
+      catalog: filter.catalog?.length ? {keep: true} : {
+        title: 'Catalog',
+        optionGroups: [{title: 'Literature', options: {classic: 'Classics', essay: 'Essays'}}],
+      },
+    },
+  }),
+};
 ```
 
 This repository provides interoperability specifications and public domain examples. It does not host, mirror or recommend unauthorized third-party content repositories.

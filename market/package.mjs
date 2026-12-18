@@ -7,9 +7,9 @@ import {zipStore, readStoredZip} from './zip.mjs';
 
 const decoder = new TextDecoder('utf-8', {fatal: true});
 
-export function validatePackageFiles(manifestBytes, source) {
+export function validatePackageFiles(manifestBytes, source, options = {}) {
   if (manifestBytes.length > 65536) throw new Error('manifest.json 超过 64 KiB');
-  const manifest = validateManifest(JSON.parse(decoder.decode(manifestBytes)));
+  const manifest = validateManifest(JSON.parse(decoder.decode(manifestBytes)), options);
   if (source.length > 2 * 1024 * 1024 || !decoder.decode(source).trim()) {
     throw new Error('index.js 不能为空或超过 2 MiB');
   }

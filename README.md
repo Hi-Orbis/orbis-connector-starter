@@ -26,7 +26,7 @@
 https://hi-orbis.github.io/orbis-connector-starter/index.json
 ```
 
-订阅只添加目录；安装时逐项核对域名。已有本地 `.zip`？在「我的 → 来源管理 → 安装插件」选择文件并确认权限即可。订阅目录免费，来源自身的账号和访问条件仍然适用。
+订阅只添加目录；安装时逐项核对域名。已有本地 `.zip`？在「我的 → 来源管理 → 安装插件」选择文件并确认权限即可。订阅目录免费，来源自身的账号和访问条件仍然适用。此外，Orbis 原生支持直接导入获授权的标准 CMS VOD 接口（`type: 0` XML / `type: 1` JSON，`/provide/vod/`）与纯数据单仓/多仓媒体清单（`sites` / `lives` / `urls` / `storeHouse`）；为保障跨端一致性与用户资产安全，宿主仅运行纯数据接口与受控 JS 沙箱，不执行外部 `jar`/`spider` 原生字节码。严格的域名白名单（`network.origins`）、独立加密 Vault 隔离与零本地文件访问，不仅为了应用商店合规，更是为了防止恶意脚本窃取其他站点 Cookie/凭据、扫描家庭路由器/NAS 或读取你的本地私密书库。
 
 ## 随包提供的三个连接器
 
@@ -44,8 +44,8 @@ https://hi-orbis.github.io/orbis-connector-starter/index.json
 | --- | --- |
 | 10 分钟跑通第一条内容 | [六种模板与快速上手](docs/TUTORIAL.md#start) · [按需能力表](docs/TUTORIAL.md#features) |
 | 读取网页或 API | [选择器、JSON、SSR 与 GBK](docs/TUTORIAL.md#data) |
-| 接入账号与播放 | [WebView、表单与扫码登录](docs/TUTORIAL.md#login) · [镜像、多线路与音频试听](docs/TUTORIAL.md#lines) · [加密与同步歌词](docs/TUTORIAL.md#lyrics) |
-| 验证和分发 | [测试与排错](docs/TUTORIAL.md#test) · [发布订阅](docs/TUTORIAL.md#publish) · [单文件 .js 兼容](docs/TUTORIAL.md#compat) |
+| 接入账号与播放 | [WebView、扫码与安全验证抽屉](docs/TUTORIAL.md#login) · [镜像、多线路、直播与竖屏视频](docs/TUTORIAL.md#lines) · [加密与同步歌词](docs/TUTORIAL.md#lyrics) |
+| 验证和分发 | [测试与排错](docs/TUTORIAL.md#test) · [发布订阅](docs/TUTORIAL.md#publish) · [单文件 .js 兼容](docs/TUTORIAL.md#compat) · [标准 CMS VOD 与纯数据清单](docs/TUTORIAL.md#cms-vod) · [非沙箱模式与自建请求规范](docs/TUTORIAL.md#unrestricted) |
 | 查字段和方法签名 | [Orbis 0.1 类型契约](sdk/fanfan.d.ts) · [离线测试宿主](sdk/host-helpers.mjs) · [MIT](LICENSE) |
 
 SDK 代码、模板与开发手册以 [MIT](LICENSE) 协议开源；Orbis 名称、徽标及客户端软件归 Orbis 所有，不在 MIT 商标授权范围内。
@@ -57,7 +57,7 @@ SDK 代码、模板与开发手册以 [MIT](LICENSE) 协议开源；Orbis 名称
 | 连载网页或分章 JSON | [novel-html](templates/novel-html/index.js) 或 [novel](templates/novel/index.js) | 按章节返回段落和插图 |
 | 整本 EPUB / TXT 书库 | [novel-ebook](templates/novel-ebook/index.js) | 每个版本一个目录项，`read` 返回 `kind: 'ebook'`，原生阅读器打开文件 |
 | 逐页图片 | [manga](templates/manga/index.js) | 按页阅读 |
-| 视频或音频流 | [video](templates/video/index.js) 或 [audio](templates/audio/index.js) | 按集或曲目播放 |
+| 视频、直播或音频流 | [video](templates/video/index.js) 或 [audio](templates/audio/index.js) | 按集、直播间或曲目播放，支持实时弹幕与竖屏剧场流 |
 
 在本目录用 Node.js 20 或更新版本执行，无需安装 npm 依赖。先换成获授权的 HTTPS 域名；示例地址没有线上服务。
 
@@ -71,7 +71,7 @@ npm run smoke -- plugins/my-books --query="关键词"
 npm run pack -- plugins/my-books my-books.zip
 ```
 
-`check` 验证官方模板，`test` 运行仓库测试。`smoke` 对指定目录做真网检测：清单与语法 → 列表/搜索 → 详情/封面/目录 → 阅读/解析。只运行审阅过的脚本。想先体验现成示例，可运行 `npm run smoke -- plugins/gutendex --query=Austen`。
+`check` 验证官方模板，`test` 运行仓库测试。`smoke` 对指定目录做真网检测：清单与语法 → 列表/搜索 → 详情/封面/目录 → 阅读/解析；联调本地服务或自建 HTTP 协议栈时可加 `--unrestricted`（或 `--no-sandbox`）、`--header` 与 `--cookie`（详见[第 11 章](docs/TUTORIAL.md#unrestricted)）。只运行审阅过的脚本。想先体验现成示例，可运行 `npm run smoke -- plugins/gutendex --query=Austen`。
 
 ## 用 AI 起草连接器
 

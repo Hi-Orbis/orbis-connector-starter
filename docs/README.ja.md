@@ -26,7 +26,7 @@
 https://hi-orbis.github.io/orbis-connector-starter/index.json
 ```
 
-購読するとカタログだけが追加されます。接続先はインストール時に個別に確認します。手元に `.zip` があれば「マイページ → ソース管理 → プラグインをインストール」でファイルを選び、権限を確認してください。カタログの購読は無料ですが、接続先のアカウント要件や利用条件は引き続き適用されます。
+購読するとカタログだけが追加されます。接続先はインストール時に個別に確認します。手元に `.zip` があれば「マイページ → ソース管理 → プラグインをインストール」でファイルを選び、権限を確認してください。カタログの購読は無料ですが、接続先のアカウント要件や利用条件は引き続き適用されます。また Orbis は、利用許可のある標準 CMS VOD API（`type: 0` XML / `type: 1` JSON、`/provide/vod/`）や純データの単一・複数リポジトリメディアマニフェスト（`sites` / `lives` / `urls` / `storeHouse`）の直接インポートにも対応しています。クロスプラットフォームの一貫性とユーザー資産保護のため、ホストは純データ API と制限付き JS サンドボックスのみを扱い、外部 `jar`/`spider` ネイティブバイトコードは実行しません。厳格なオリジン許可リスト（`network.origins`）、独立した暗号化 Vault 隔離、ローカルファイルへのアクセス禁止は、ストア審査のためだけでなく、他サイトの Cookie・認証情報の窃取や家庭内ルーター・NAS の探索、私的ローカル書庫の読み取りを防ぐための仕組みです。
 
 ## SDK に付属する 3 つのコネクター
 
@@ -44,8 +44,8 @@ https://hi-orbis.github.io/orbis-connector-starter/index.json
 | --- | --- |
 | 10 分で最初の作品を開く | [6 種類のテンプレートと手順](https://hi-orbis.github.io/orbis-connector-starter/?lang=ja#start) · [機能一覧](https://hi-orbis.github.io/orbis-connector-starter/?lang=ja#features) |
 | ページや API のデータを読む | [セレクター、JSON、SSR、GBK](https://hi-orbis.github.io/orbis-connector-starter/?lang=ja#data) |
-| ログインや再生に対応する | [WebView・フォーム・QR ログイン](https://hi-orbis.github.io/orbis-connector-starter/?lang=ja#login) · [ミラー・再生経路・試聴](https://hi-orbis.github.io/orbis-connector-starter/?lang=ja#lines) · [暗号処理と同期歌詞](https://hi-orbis.github.io/orbis-connector-starter/?lang=ja#lyrics) |
-| 動作を確認して配布する | [テストとトラブル対処](https://hi-orbis.github.io/orbis-connector-starter/?lang=ja#test) · [カタログの公開](https://hi-orbis.github.io/orbis-connector-starter/?lang=ja#publish) · [単一 .js ファイルとの互換性](https://hi-orbis.github.io/orbis-connector-starter/?lang=ja#compat) |
+| ログインや再生に対応する | [WebView・QR・確認ドロワー](https://hi-orbis.github.io/orbis-connector-starter/?lang=ja#login) · [ミラー・ライブ配信・縦長動画](https://hi-orbis.github.io/orbis-connector-starter/?lang=ja#lines) · [暗号処理と同期歌詞](https://hi-orbis.github.io/orbis-connector-starter/?lang=ja#lyrics) |
+| 動作を確認して配布する | [テストとトラブル対処](https://hi-orbis.github.io/orbis-connector-starter/?lang=ja#test) · [カタログの公開](https://hi-orbis.github.io/orbis-connector-starter/?lang=ja#publish) · [単一 .js ファイルとの互換性](https://hi-orbis.github.io/orbis-connector-starter/?lang=ja#compat) · [標準 CMS VOD と純データマニフェスト](https://hi-orbis.github.io/orbis-connector-starter/?lang=ja#cms-vod) · [非サンドボックスと独自リクエスト仕様](https://hi-orbis.github.io/orbis-connector-starter/?lang=ja#unrestricted) |
 | フィールドやメソッドを調べる | [Orbis 0.1 型定義](../sdk/fanfan.d.ts) · [テスト用ホスト](../sdk/host-helpers.mjs) · [MIT](../LICENSE) |
 
 SDK のコード、テンプレート、開発者ガイドは [MIT ライセンス](../LICENSE) で公開されています。Orbis の名称、ロゴ、およびクライアントソフトウェアは Orbis に帰属し、MIT ライセンスによる商標権の許諾は含まれません。
@@ -57,7 +57,7 @@ SDK のコード、テンプレート、開発者ガイドは [MIT ライセン�
 | 連載の HTML や章ごとの JSON | [novel-html](../templates/novel-html/index.js) または [novel](../templates/novel/index.js) | 章ごとに段落と挿絵を順番に表示 |
 | 1 冊分の EPUB / TXT | [novel-ebook](../templates/novel-ebook/index.js) | 版ごとに目次を作成。`read` が `kind: 'ebook'` を返し、ネイティブリーダーで開く |
 | ページごとの画像 | [manga](../templates/manga/index.js) | ページ順に読む |
-| 映像や音声のストリーム | [video](../templates/video/index.js) または [audio](../templates/audio/index.js) | 話や曲を選んで再生 |
+| 映像・ライブ配信・音声ストリーム | [video](../templates/video/index.js) または [audio](../templates/audio/index.js) | 話・ライブ配信（リアルタイム弾幕・縦動画対応）や曲を選んで再生 |
 
 リポジトリのルートで Node.js 20 以上を使います。npm の依存パッケージは不要です。例の URL にサービスはないため、許可された HTTPS オリジンに置き換えます。
 
@@ -71,7 +71,7 @@ npm run smoke -- plugins/my-books --query="海"
 npm run pack -- plugins/my-books my-books.zip
 ```
 
-`check` は公式テンプレートを検証し、`test` はリポジトリのテストを実行します。`smoke` は指定したコネクターを実際の接続先で検証します。順序はマニフェストと構文 → 一覧・検索 → 詳細・表紙・目次 → 閲覧・再生先の解決です。実行前に必ずコードを確認してください。既存の例は `npm run smoke -- plugins/gutendex --query=Austen` で試せます。
+`check` は公式テンプレートを検証し、`test` はリポジトリのテストを実行します。`smoke` は指定したコネクターを実際の接続先で検証します。順序はマニフェストと構文 → 一覧・検索 → 詳細・表紙・目次 → 閲覧・再生先の解決です。ローカルサービスや独自 HTTP プロトコルの結合確認には `--unrestricted`（または `--no-sandbox`）・`--header`・`--cookie` を併用できます（[第 11 章](https://hi-orbis.github.io/orbis-connector-starter/?lang=ja#unrestricted)参照）。実行前に必ずコードを確認してください。既存の例は `npm run smoke -- plugins/gutendex --query=Austen` で試せます。
 
 ## AI で下書きを作る
 

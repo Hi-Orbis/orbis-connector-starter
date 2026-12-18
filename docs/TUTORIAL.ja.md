@@ -11,6 +11,8 @@
 7. [テスト、実接続の確認とトラブル対処](#test)
 8. [無料の購読カタログを公開する](#publish)
 9. [単一ファイルの JavaScript 拡張との互換性](#compat)
+10. [標準 CMS VOD API（XML/JSON）と純データメディアマニフェスト](#cms-vod)
+11. [非サンドボックス緩和モードと独自リクエスト仕様ガイド](#unrestricted)
 
 <a id="start"></a>
 
@@ -25,7 +27,7 @@ npm run create -- --template novel --id org.example.books \
   --name "私の書庫" --origin https://books.example.com --out plugins/my-books
 ```
 
-ここでは第 7 章のオフラインテストを使える `novel` を選びます。例のドメインに API はないので、接続前に HTTPS ドメイン、作者、ライセンスを差し替えます。逆ドメイン形式の ID、`apiVersion: "0.1"`、`entry: "index.js"` は維持します。API、表紙、字幕、メディア CDN のオリジンを `https://img.example.com` のように宣言します。必要な場合のみ `https://*.img.example.com` を使います。サブドメインのみが対象で、親ドメインや既定以外のポートには一致しません。アプリでは公開されている到達可能な HTTPS ドメインが必要です。
+ここでは第 7 章のオフラインテストを使える `novel` を選びます。例のドメインに API はないので、接続前に HTTPS ドメイン、作者、ライセンスを差し替えます。逆ドメイン形式の ID、`apiVersion: "0.1"`、`entry: "index.js"` は維持します。API、表紙、字幕、メディア CDN のオリジンを `https://img.example.com` のように宣言します。必要な場合のみ `https://*.img.example.com` を使います。サブドメインのみが対象で、親ドメインや既定以外のポートには一致しません。ホストは既定で有効な公開 HTTPS ドメインを強制します（プライベート/ループバック IP、裸の IP、期限切れ・不一致の証明書、HTTPS からのダウングレード転送は厳禁）。**旧サイトの平文 HTTP 互換**：拡張機能設定でユーザーが「平文 HTTP 接続を許可（旧サイト互換）」を明示的に有効にした場合のみ、承認済み公開ドメインへの平文 HTTP（ポート指定や認証情報なしの公開 GET/POST を含む）が許可されます。アカウントの Cookie やトークンは引き続き送信されません。
 
 | 目安 | 作業 |
 | --- | --- |
@@ -40,7 +42,7 @@ npm run create -- --template novel --id org.example.books \
 | [novel](../templates/novel/index.js) | JSON の一覧、詳細、章フィールドと API パスを安定した ID に対応付ける | `read` が `{kind:'novel',blocks:[{type:'paragraph',text:'本文'}]}` を返す |
 | [novel-ebook](../templates/novel-ebook/index.js) | 書誌検索、詳細ページのダウンロードリンク、ミラー、ログイン先 | `read` が `kind: 'ebook'` を返し、ネイティブリーダーで 1 冊分の EPUB または TXT を開く |
 | [manga](../templates/manga/index.js) | 各話の画像と必要な Referer をページ順に並べ、CDN を宣言 | `read` が `{kind:'manga',pages:[{url:'https://img.example.com/page-1.jpg'}]}` を返す |
-| [video](../templates/video/index.js) | シーズン、話、再生経路を分ける。`resolve` に MP4、HLS または DASH、字幕は別配列で、なければ `[]` | 同じ話で再生経路を切り替えられる |
+| [video](../templates/video/index.js) | シーズン、話、再生経路を分ける。`resolve` は MP4・FLV・MKV・WebM・QuickTime・MPEG-TS・HLS・DASH に対応し、ライブ/リアルタイム弾幕や縦動画メタデータも指定可。字幕は別配列で、なければ `[]` | 同じ話やライブ配信で再生経路を切り替えられる |
 | [audio](../templates/audio/index.js) | アルバム、プレイリスト、曲を分け、`resolve` に許可された音源を指定。`durationMs` はミリ秒 | 1 曲再生できる。試聴は `trial:true` と明記 |
 
 共通の入口は `search({query,page,filter})`、`detail({itemId})`、`chapters({itemId,page})` です。一覧と目次は `{items,nextPage}` を返し、1 ページ目から始め、最終ページは `nextPage: null` にします。作品、章、話、曲の ID は提供元の安定した値を使い、タイトル、配列の添字、一時 URL は避けます。目次は 1 ページ 1,000 件、全体で異なる ID が 10,000 件までです。`browse`、`filters`、`lyrics` などを宣言したら対応するメソッドを実装します。詳細の ID は入力と一致させます。[型定義](../sdk/fanfan.d.ts)も参照してください。
@@ -75,6 +77,15 @@ TXT では `format: 'txt'` と対応する URL を指定します。任意の `f
 
 **確認方法。** `smoke` は既定でファイルの先頭を確認します。`--skip-media` なら戻り値の検証のみです。CLI はスマートフォンのログインを引き継がないので、認証が必要な書庫ではアプリでも同じ版を開きます。
 
+### サンドボックス権限はストア審査だけでなくユーザー資産を守るため
+
+Orbis は iOS（JavaScriptCore）と Android（QuickJS）で共通の最小権限モデルを適用しています。これらの制約は開発を難しくするためではなく、第三者コネクターを導入した際にあなたのアカウント・家庭内ネットワーク・私的ファイルを守るためのものです。
+
+- **オリジン許可リスト（`network.origins`）で他サイトの資格情報を保護**：すべてのリクエスト、画像、字幕、動画ストリーム、確認ページ遷移は許可済みオリジンと DNS 検証を通過する必要があります。悪意あるスクリプトが未許可サーバーへデータを送信したり、他サイトの Cookie やログイン状態を窃取したりできません。
+- **LAN・プライベートネットワーク探索の遮断**：既定で公開 HTTPS を強制し、`localhost`、`*.local`、`*.lan`、ループバック、プライベート IP 帯、IP アドレス直書きを拒否します。家庭内ルーター管理画面、NAS、スマートホーム機器や社内ネットワークの走査を防ぎます。
+- **プラグインごとに独立した暗号化 Vault**：認証情報やセッションは OS 保護の暗号化ストレージにオリジン単位で隔離されます。あるプラグインが別プラグインのトークンを読むことはできず、防御 Cookie（`cf_*` / `__cf*` / `_cfuvid`）も永続化されません。
+- **ローカル私的ライブラリへの読み書き禁止**：サンドボックスに `fs` や環境変数、端末ファイルパスへのアクセス手段はありません。端末内の EPUB/TXT 原ファイル、読書メモ、ハイライト、再生履歴や写真には一切触れられません。
+
 <a id="features"></a>
 
 ## 2. 選択できる機能：manifest.features
@@ -88,11 +99,11 @@ TXT では `format: 'txt'` と対応する URL を指定します。任意の `f
 | `tags` | 作品に `tags` と、名前から固定 ID への対応表 `tagIds` を含めます。 |
 | `authorSearch` | `search({field:'author',authorId,query,page})` は作品の `authorId` で同名の著者を区別します。 |
 | `tagSearch` | `search({field:'tag',tagId,query,page})` で `tagIds` の ID を優先します。 |
-| `account` | 標準の認証フォーム、または第 5 章の `loginUi`、`login`、`profile` / `account` を使います。 |
-| `accountProfile` | `accountProfile()` で `signedIn`、`displayName`、`handle`、`avatarUrl`、`tierLabel`、`vipActive`、`vipExpiresAt`、`quotaSummary` を読み取ります。 |
-| `library` | `library({page})` はリモートのお気に入りを返します。未ログインなら `AUTH_REQUIRED`。 |
-| `bookshelf` | `addToLibrary({itemId})` でリモートの本棚に追加します。 |
-| `removeFromLibrary` | `removeFromLibrary({itemId})` で本棚から削除します。取得・追加・削除は個別に宣言します。 |
+| `account` | 標準の認証フォーム、または第 5 章の `loginUi`、`login`、`logout`、`profile` / `account` およびネイティブ QR ログイン（`qrLoginStart` / `qrLoginPoll`）を使います。 |
+| `accountProfile` | `accountProfile()` でリッチなプロフィールカード（`signedIn`、`displayName`、`handle`、`avatarUrl`、`tierLabel`、`vipActive`、`vipExpiresAt`、`quotaSummary`）を読み取ります。 |
+| `library` | `library({page})` はリモートの個人ライブラリ/お気に入りを返します。未ログインなら `AUTH_REQUIRED`。 |
+| `bookshelf` | `addToLibrary({itemId})` でリモートの本棚/個人ライブラリに追加します。 |
+| `removeFromLibrary` | `removeFromLibrary({itemId})` で本棚から削除します。取得・追加・削除を個別に宣言し、クラウド本棚を双方向管理できます。 |
 | `related` | `related({itemId,relation,page})` は関連作品をページ単位で取得し、書き込みません。 |
 | `recommend` | `recommend({itemId})` は推薦を 1 件送ります。関連作品の取得には使いません。 |
 | `reviews` | `reviews({itemId,page})` で書評を読みます。返信は `threadId` を返し、同じメソッドに渡します。 |
@@ -103,10 +114,10 @@ TXT では `format: 'txt'` と対応する URL を指定します。任意の `f
 | `likeReview` | `likeReview({itemId,reviewId,liked})` で目的の状態に設定します。必要に応じて `chapterId`、`threadId` を渡します。 |
 | `checkIn` | `checkIn()` はユーザー操作で呼び出し、プロフィール取得時には実行しません。 |
 | `lyrics` | `lyrics({itemId,chapterId})` が歌詞と形式を返します。 |
-| `comments` | `comments({itemId,chapterId,page})` は曲、映像、章への短いコメントを `{items,nextPage}` で返します。 |
-| `danmaku` | `searchDanmaku({query,episode})` は各項目に `animeId,animeTitle,episodes` を持つ `{animes}` を返します。`getDanmaku({episodeId})` の例は `{comments:[{timeMs:1200,text:'海風'}]}` です。 |
+| `comments` | `comments({itemId,chapterId,page})` は曲、映像、章へのページ付きコメントを `{items,nextPage,hasMore}` で返します。 |
+| `danmaku` | `searchDanmaku({query,episode})` は各項目に `animeId,animeTitle,episodes` を持つ `{animes}` を返します。`getDanmaku({episodeId})` の例は `{comments:[{timeMs:1200,text:'海風'}]}` です。VOD 弾幕は `VideoContent.danmaku` / `source.danmaku` でも渡せ、ライブ弾幕は第 4 章を参照してください。 |
 
-書評ページは `{items,nextPage}` です。各項目に `id,author,content` が必須で、`liked,likeCount,spoiler,sort` は任意です。書き込みはサーバーの確認を待って `{ok:true}` を返します。次の連動フィルターをファクトリーの戻り値に追加します。送るのは表示名ではなくキーで、種類の変更後は無効な選択肢を除きます。
+書評ページは `{items,nextPage}` です。各項目に `id,author,content` が必須で、`liked,likeCount,spoiler,sort` は任意です。書き込みはサーバーの確認を待って `{ok:true}` を返します。`features` に個別宣言せず使える任意メソッドとして、`checkUpdate({itemId,url})`（軽量な `{update}` 更新確認）、`resolveShareUrl({url,shareUrl})`（許可された映像共有リンク解決）、`pollLiveDanmaku` / `parseLiveDanmaku`（ライブ弾幕）、`logout()`（リモートログアウト）もあります。次の連動フィルターをファクトリーの戻り値に追加します。送るのは表示名ではなくキーで、種類の変更後は無効な選択肢を除きます。
 
 ```js
 async filters({filter = {}}) {
@@ -218,7 +229,7 @@ return {items:[
 ], nextPage:null};
 ```
 
-`resolve` は `chapterId` で配信先を選びます。MP4 は `video/mp4`、HLS は `application/vnd.apple.mpegurl`、DASH は `application/dash+xml` です。有効期限は Unix ミリ秒、不明なら `null`。字幕がなければ空配列です。`resolveShareUrl` は許可された共有リンクだけを扱い、同じ映像形式を返します。
+`resolve` は `chapterId` で配信先を選びます（映像は最大 30 系統、`id` ≤ 1,024 文字、`label` ≤ 100 文字）。8 種類の MIME に対応しています：`video/mp4`、`video/x-flv`、`video/x-matroska`、`video/webm`、`video/quicktime`、`video/mp2t`、`application/vnd.apple.mpegurl`（HLS）、`application/dash+xml`（DASH）。映像・音声分離ストリームは各 `source` に `audio`（`initRange`、`indexRange`、`codecs`）を付けられ、系統別 `danmaku` や `quality`、`line`、`height`、`bandwidth`、`trial` も指定できます。有効期限は Unix ミリ秒、不明なら `null`。字幕がなければ空配列です。`resolveShareUrl` は許可された共有リンクだけを扱い、同じ映像形式を返します。
 
 ```js
 return {kind:'video', sources:[{id:'hd', label:'高画質', expiresAt:null,
@@ -234,6 +245,25 @@ return {kind:'video', sources:[{id:'hd', label:'高画質', expiresAt:null,
 return {kind:'audio', previewOnly:true, fallbackQuery:'海風 林',
   sources:[{id:'clip', label:'試聴', trial:true, expiresAt:null,
     url:'https://media.example.com/clip.mp3', mimeType:'audio/mpeg'}]};
+```
+
+### ライブ配信、リアルタイム弾幕と縦長動画
+
+ライブ配信では章と再生結果に `live: true`（`Chapter.live`、`VideoContent.live`、系統別 `source.live`）を明示し、複数画質・経路として HLS（`application/vnd.apple.mpegurl`）や FLV（`video/x-flv`）を提供できます。映像の発見カタログでは `filters` / `latest` からライブチャンネルを提示すると、クライアントの `VideoCatalogChannel.live` と一致します。リアルタイム弾幕は `VideoContent.liveDanmaku`（既定）または `source.liveDanmaku`（系統別上書き）で設定します。ネイティブの `mode: 'websocket'`（許可済みオリジンの `wss://`、`framing: 'json' | 'length-prefixed-v1'`、`initMessages`、`heartbeat`、`usePluginParser: true` と `parseLiveDanmaku({frames})`）を優先し、WebSocket が使えない場合は `mode: 'poll'` で `intervalMs` ごとに `pollLiveDanmaku({itemId,chapterId,cursor})` へフォールバックできます。縦長ショート動画は `Item.metadata` / `Detail.metadata` に `orientation: 'portrait'` と `aspectRatio: '9:16'` を指定すると没入型の縦動画シアター表示に最適化されます。縦動画の `source.height` には**短辺**（例：720×1280 なら `720`）を設定し、横長高画質と誤認されないようにします。
+
+```js
+// 縦動画の Item/Detail metadata：orientation:'portrait', aspectRatio:'9:16'
+return {
+  kind: 'video', live: true,
+  liveDanmaku: {
+    mode: 'websocket', url: 'wss://live.example.com/sub', framing: 'length-prefixed-v1',
+    initMessages: [{data: '00000010', encoding: 'hex'}],
+    heartbeat: {data: 'aGk=', encoding: 'base64', intervalMs: 30000}, usePluginParser: true,
+  }, // ポーリング代替時は {mode:'poll', intervalMs:4000} とし pollLiveDanmaku を公開
+  sources: [{id: 'live-hd', label: '高画質 720P', line: 'メイン', quality: '720p', height: 720,
+    live: true, url: 'https://live.example.com/room.flv', mimeType: 'video/x-flv', expiresAt: null}],
+  subtitles: [],
+};
 ```
 
 <a id="login"></a>
@@ -281,7 +311,7 @@ async profile() {
 },
 ```
 
-WebView は許可された HTTPS の範囲で指定の Cookie を取得します。ログイン先と確認先をすべてマニフェストに含めます。原則として全 Cookie が必要です。どれか 1 つでよいとサービスが明示する場合のみ `requireAnyCookie: true` を使います。取得後は `profile()` で確認します。WebView を閉じたり Cookie を受け取ったりしただけではログイン成功ではありません。他のドメインやゲートウェイの認証用 Cookie、ユーザーのメインアカウントのパスワードは収集しません。
+WebView は許可された HTTPS の範囲で指定の Cookie を取得します。ログイン先と確認先をすべてマニフェストに含めます。デスクトップ版ページに専用 UA が必要な場合は `webLoginDesktopUrl` と合わせて `webDesktopUserAgent` を指定します。原則として全 Cookie が必要です。どれか 1 つでよいとサービスが明示する場合のみ `requireAnyCookie: true` を使います。取得後は `profile()` で確認します。WebView を閉じたり Cookie を受け取ったりしただけではログイン成功ではありません。`login()` の真偽値ステータスは `loggedIn`、`success`、`ok` に対応し、ログアウト時は `logout()` を実装できます。アバターや会員等級などのリッチなプロフィール表示には `accountProfile` を宣言して読み取り専用の `SourceAccountProfile` を返します。他のドメインやゲートウェイの認証用 Cookie、ユーザーのメインアカウントのパスワードは収集しません。
 
 ### ネイティブ QR ログイン：開始・待機・承認
 
@@ -317,7 +347,7 @@ function qrMethods(host) {
 }
 ```
 
-表示とポーリングはホストが行うためタイマーは不要です。`expiresIn` は秒単位で上限 900、0 以下は期限切れです。`scanned` は読み取り済みの意味です。承認を待ち、期限切れならやり直します。状態はグローバル変数でなく `context` で引き継げます。
+表示とポーリングはホストが行うためタイマーは不要です。`expiresIn` は秒単位で上限 900、0 以下は期限切れです。`scanned` は読み取り済みの意味です。承認を待ち、期限切れならやり直します。状態はグローバル変数でなく `context` で引き継げます。**複数サブドメインへの Cookie 配布の推奨方法**：ログイン基盤、主 API、ライブ・メディア配信が異なるサブドメイン（例：`https://api.example.com` と `https://live.example.com`）に分かれる場合は、`qrLoginPoll` の承認結果で `cookiesByOrigin` を返し、宣言済みの各オリジンごとにセッション Cookie（文字列またはキー値マップ）を明示配布します。`cookie`、`cookies`、`cookiesByOrigin` に `cf_*`、`__cf*`、`_cfuvid` などのブラウザー防御 Cookie を含めず、`headers` に `Host`、`Connection`、`Content-Length`、`Transfer-Encoding`、`Range`、`Accept-Encoding`、`Proxy-*` の予約ヘッダーを書かないでください。
 
 ### フォーム、画像認証と確認ページ
 
@@ -333,7 +363,7 @@ async loginUi() {
 },
 ```
 
-手動の確認を明示的に要求されたら次のエラーを返し、画面上の WebView でユーザーに操作してもらいます。任意の転送パラメーターは使わず、許可済みの同一オリジンだけを指定します。権限不足なら `ACCESS_DENIED`、正規のページがなければ `verifyUrl` を省略します。自動解決や繰り返しの再試行はしません。
+サーバーが手動の確認を要求したり Bot 対策・Cloudflare チャレンジが発生した場合は、承認済みの同一オリジン `verifyUrl` を付けて `ACCESS_DENIED`（または `CAPTCHA_REQUIRED`）を投げます。ホストは内蔵の**隔離 WebView 安全確認ドロワー**を開き、**ユーザー本人が手動で確認を完了**できるようにします。通過後は、そのメモリ内セッションに限り同一オリジンの公開ページ取得で隔離 WebView セッションを再利用して継続できます。防御 Cookie はメモリ内のみに留めて永続化せず、自動解除や回避は一切行いません。任意の転送パラメーターは使わず、正規の確認ページがない通常の権限不足では `verifyUrl` を省略し、繰り返しの再試行はしません。
 
 ```js
 throw host.error('CAPTCHA_REQUIRED', '公式サイトで認証してください',
@@ -457,7 +487,7 @@ npm run pack -- plugins/my-books my-books.zip
 | `npm run smoke -- <dir> [--query=語句] [--settings='{...}']` | 実接続の 4 段階：マニフェスト、構文、VM → `latest` / `search` → `detail`、表紙の HTTP 確認、`chapters` → `read` / `resolve` と書籍、先頭画像、配信先の確認 | 実装・修正後、インストール前 |
 | `npm run pack -- <dir> [出力.zip]` | マニフェストと構文を確認し、直下の `manifest.json` と `index.js` を実行せずに梱包 | テスト後、端末への取り込み前 |
 
-`smoke` は `fetch`、`URL`、`Buffer`、`process` のない Node VM で実行し、Orbis のヘッダーとドメイン制限を適用します。独自ヘッダーには `manifest.features` の `account` が必要です。`--item=<id>`、`--chapter=<id>`、`--timeout=15000`、`--skip-media`、`--json` も使えます。どのホストでも未確認のスクリプトは実行しないでください。
+`smoke` は `fetch`、`URL`、`Buffer`、`process` のない Node VM で実行し、Orbis のヘッダーとドメイン制限を適用します。独自ヘッダーには `manifest.features` の `account` が必要です。`--item=<id>`、`--chapter=<id>`、`--timeout=15000`、`--skip-media`、`--json` も使えます。ローカルサービスや独自 HTTP プロトコルを検証する場合は `--unrestricted`（または `--no-sandbox`）と `--header` / `--cookie` を併用してください（詳細は[第 11 章](#unrestricted)）。どのホストでも未確認のスクリプトは実行しないでください。
 
 | 用途 | インストール方法 |
 | --- | --- |
@@ -473,10 +503,12 @@ npm run pack -- plugins/my-books my-books.zip
 | `OUTPUT_INVALID` | 詳細 ID、ページ分割、空でない本文、MIME、有効期限を確認します。 |
 | `PARSE_ERROR` | 文字コード、フィールド、セレクターをサンプルと比較し、ログイン画面が返っていないか確認します。 |
 | `AUTH_REQUIRED` | セッション切れなら再ログインし `profile` を呼びます。 |
-| `ACCESS_DENIED` | アカウント権限を確認し、許可時だけ確認ページを開きます。 |
-| `CAPTCHA_REQUIRED` | ユーザーが提供元の確認を済ませてから再試行します。 |
+| `ACCESS_DENIED` | アカウント権限を確認します。Bot 対策・Cloudflare 確認時は承認済み `verifyUrl` を付けて隔離 WebView ドロワーでユーザー手動確認とメモリ内継続読込を行います。正規ページがなければ省略します。 |
+| `CAPTCHA_REQUIRED` | 隔離 WebView 確認ドロワーでユーザーが提供元の確認を済ませてから再試行します。 |
 | `RATE_LIMITED` | 指定の待ち時間を守り、秒を `retryAfterMs` に変換します。同時に再試行しません。 |
-| `NETWORK_ERROR` / `TIMEOUT` | 通信、HTTPS 証明書、サービスへの到達性を確認します。 |
+| `NETWORK_ERROR` / `TIMEOUT` | 通信、公開 HTTPS 証明書（期限切れ・不一致や HTTPS ダウングレード転送は拒否）、到達性を確認します。旧サイトの平文 HTTP には拡張機能設定でのユーザー有効化が必要です。 |
+| `SOURCE_ERROR` / `UNSUPPORTED_MEDIA` | 上流 API 障害または未対応のストリーム形式です。応答と 8 種の映像 / 12 種の音声 MIME 契約を確認します。 |
+| `PAYMENT_REQUIRED` / `VIP_REQUIRED` | 提供元での課金または会員権限が必要です。回避せずそのまま案内します。 |
 | `UNSUPPORTED_METHOD` | 機能名、公開したメソッド、ホストのバージョンを確認します。 |
 
 実機でも取り込み、ドメイン許可、検索、閲覧や再生を確認します。テストデータの URL だけでは通信、音声のデコード、ログインやインストールは検証できません。
@@ -511,7 +543,7 @@ npm run docs:build -- --site-dir _site
 
 ## 9. 単一ファイルの JavaScript 拡張との互換性
 
-Orbis はネイティブの `.zip` に加え、次のヘッダーを持つスクリプトと静的な JSON 配列のインデックスを扱えます。`fikushon` は小説、`manga` は漫画、`bangumi` は映像です。HTTPS ドメインの承認とサンドボックスの制限は共通です。`@mirrors` はカンマか空白で区切ります。切り替えても `this.webSite` は主サイトのパスを維持します。
+Orbis はネイティブの `.zip` に加え、次のヘッダーを持つスクリプトと静的な JSON 配列のインデックスを扱えます。`fikushon` は小説、`manga` は漫画、`bangumi` は映像です。ドメインの承認とサンドボックス規則（既定の公開 HTTPS、ユーザー任意有効化による旧サイト平文 HTTP 互換、隔離 WebView 確認ドロワー）は共通です。`@mirrors` はカンマか空白で区切ります。切り替えても `this.webSite` は主サイトのパスを維持します。
 
 架空の `coast.js` は通信しません。`latest` / `search` が一覧を返し、`detail` の `episodes[].urls` が目次となります。`watch` は小説なら `content`、漫画なら画像の `urls`、映像なら再生リソースを返します。
 
@@ -548,6 +580,307 @@ export default Coast;
   {"package":"org.example.coast","name":"Coast Example","version":"1.0.0",
    "author":"Example","type":"fikushon","url":"https://catalog.example.com/coast.js"}
 ]
+```
+
+<a id="cms-vod"></a>
+
+## 10. 標準 CMS VOD API（XML/JSON）と純データメディアマニフェスト
+
+ネイティブ `.zip` プラグインや単一 `.js` 拡張に加え、Orbis ホストは利用許可のある**標準 CMS VOD API**（`type: 0` XML / `type: 1` JSON、一般的に `/provide/vod/` で `ac=list`・`ac=detail`・`t`・`pg`・`wd`・`ids` に対応）および**純データの単一・複数リポジトリメディアマニフェスト**（最上位に `sites` / `lives` / `urls` / `storeHouse` を持つ JSON）の直接インポートに対応しています。ホストはマニフェストやソース URL を一切プリセットせず、すべての外部 URL はユーザーが自らインポートしてオリジン権限を確認します。
+
+以下は純データマニフェストの最小構成例です（例のドメインに実サービスはありません）。
+
+```json
+{
+  "sites": [
+    {"key": "demo-vod", "name": "自前映像アーカイブ", "type": 1, "api": "https://vod.example.com/api.php/provide/vod/"}
+  ],
+  "lives": [
+    {"name": "公開チャンネル一覧", "type": 0, "url": "https://vod.example.com/live/channels.m3u"}
+  ],
+  "urls": [
+    {"name": "単一リポジトリ例", "url": "https://manifest.example.com/single.json"}
+  ],
+  "storeHouse": [
+    {"sourceName": "複数リポジトリ例", "sourceUrl": "https://manifest.example.com/multi.json"}
+  ]
+}
+```
+
+### 標準 Orbis 映像プラグインとして独自 CMS API をラップする
+
+上流 CMS に独自認証や特殊なフィールド変換、絞り込み・更新確認ロジックが必要な場合は、JS サンドボックス上で標準 Orbis `video` プラグインとしてラップすることもできます。以下の例は `filters`、`latest`、`search`、`detail`、`chapters`、`resolve`、`checkUpdate` と、標準の `$$$`（系統区切り）・`#` / `$`（話数区切り）の複数系統解析を実装しています。
+
+```js
+const ORIGIN = 'https://vod.example.com';
+const API = ORIGIN + '/api.php/provide/vod/';
+const STREAM_ORIGINS = ['https://vod.example.com', 'https://cdn.example.com'];
+
+function parseLines(row) {
+  const names = String(row.vod_play_from || 'default').split('$$$');
+  const groups = String(row.vod_play_url || '').split('$$$');
+  return groups.map((group, gi) => {
+    const lineId = `line-${gi + 1}`;
+    const lineTitle = (names[gi] || `系統 ${gi + 1}`).trim() || lineId;
+    const episodes = group.split('#').map((entry, ei) => {
+      const idx = entry.indexOf('$');
+      const title = (idx >= 0 ? entry.slice(0, idx) : `第 ${ei + 1} 話`).trim();
+      const url = (idx >= 0 ? entry.slice(idx + 1) : entry).trim();
+      return url ? {key: `ep-${ei + 1}`, title: title || `第 ${ei + 1} 話`, url, episodeNumber: ei + 1} : null;
+    }).filter(Boolean);
+    return {lineId, lineTitle, episodes};
+  }).filter(line => line.episodes.length > 0);
+}
+
+function isAllowedStream(url) {
+  return STREAM_ORIGINS.some(origin => url.startsWith(origin + '/'));
+}
+
+function guessMime(url) {
+  return /\.m3u8(?:$|[?#])/i.test(url) ? 'application/vnd.apple.mpegurl' : 'video/mp4';
+}
+
+export default function createPlugin(host) {
+  async function getJson(query) {
+    const res = await host.request({url: API + '?' + query, headers: {Accept: 'application/json'}});
+    if (res.status === 404) throw host.error('NOT_FOUND', '項目が見つかりません');
+    if (res.status === 429) throw host.error('RATE_LIMITED', 'リクエストが多すぎます');
+    if (res.status < 200 || res.status >= 300) throw host.error('HTTP_ERROR', 'HTTP ' + res.status);
+    try { return JSON.parse(res.body); } catch { throw host.error('PARSE_ERROR', 'CMS JSON の解析に失敗しました'); }
+  }
+  const toItem = row => ({
+    id: String(row.vod_id),
+    title: String(row.vod_name || '').trim() || String(row.vod_id),
+    url: `${API}?ac=detail&ids=${encodeURIComponent(String(row.vod_id))}`,
+    ...(isAllowedStream(String(row.vod_pic || '')) ? {cover: {url: row.vod_pic}} : {}),
+    ...(row.vod_remarks ? {update: String(row.vod_remarks)} : {}),
+  });
+  const toPage = (data, page) => {
+    const rows = Array.isArray(data.list) ? data.list : [];
+    const total = Number(data.pagecount) || page;
+    return {items: rows.map(toItem), nextPage: page < total && rows.length > 0 ? page + 1 : null};
+  };
+
+  return {
+    async filters() {
+      const data = await getJson('ac=list');
+      const options = {'': 'すべて'};
+      for (const c of data.class || []) options[String(c.type_id)] = String(c.type_name);
+      return {items: {type: {title: 'カテゴリ', options, default: ''}}};
+    },
+    async latest({page = 1, filter = {}} = {}) {
+      const t = filter.type ? `&t=${encodeURIComponent(String(filter.type))}` : '';
+      return toPage(await getJson(`ac=detail&pg=${page}${t}`), page);
+    },
+    async search({query, page = 1}) {
+      const wd = encodeURIComponent(String(query || '').trim());
+      return toPage(await getJson(`ac=detail&wd=${wd}&pg=${page}`), page);
+    },
+    async detail({itemId}) {
+      const row = (await getJson(`ac=detail&ids=${encodeURIComponent(itemId)}`)).list?.[0];
+      if (!row) throw host.error('NOT_FOUND', '項目が見つかりません');
+      return {
+        ...toItem(row),
+        id: itemId,
+        description: String(row.vod_content || row.vod_blurb || '').replace(/<[^>]+>/g, '').trim(),
+        authors: [row.vod_director, row.vod_actor].filter(Boolean).map(String),
+      };
+    },
+    async chapters({itemId, page = 1}) {
+      if (page > 1) return {items: [], nextPage: null};
+      const row = (await getJson(`ac=detail&ids=${encodeURIComponent(itemId)}`)).list?.[0];
+      if (!row) throw host.error('NOT_FOUND', '項目が見つかりません');
+      const items = [];
+      for (const line of parseLines(row)) {
+        for (const ep of line.episodes) {
+          items.push({
+            id: `${line.lineId}:${ep.key}`,
+            title: ep.title,
+            lineId: line.lineId,
+            lineTitle: line.lineTitle,
+            episodeNumber: ep.episodeNumber,
+          });
+        }
+      }
+      return {items: items.slice(0, 1000), nextPage: null};
+    },
+    async resolve({itemId, chapterId}) {
+      const row = (await getJson(`ac=detail&ids=${encodeURIComponent(itemId)}`)).list?.[0];
+      if (!row) throw host.error('NOT_FOUND', '項目が見つかりません');
+      const [wantLine, wantEp] = String(chapterId).split(':');
+      const lines = parseLines(row);
+      const ordered = [...lines.filter(l => l.lineId === wantLine), ...lines.filter(l => l.lineId !== wantLine)];
+      const sources = [];
+      for (const line of ordered) {
+        const ep = line.episodes.find(e => e.key === wantEp);
+        if (!ep || !isAllowedStream(ep.url)) continue;
+        sources.push({
+          id: `${line.lineId}-${ep.key}`,
+          label: `${line.lineTitle} · ${ep.title}`.slice(0, 100),
+          line: line.lineTitle.slice(0, 60),
+          url: ep.url,
+          mimeType: guessMime(ep.url),
+          expiresAt: null,
+        });
+        if (sources.length >= 30) break;
+      }
+      if (!sources.length) throw host.error('NOT_FOUND', '許可ドメイン内に再生可能なストリームがありません');
+      return {kind: 'video', sources, subtitles: []};
+    },
+    async checkUpdate({itemId}) {
+      const row = (await getJson(`ac=detail&ids=${encodeURIComponent(itemId)}`)).list?.[0];
+      return row?.vod_remarks ? {update: String(row.vod_remarks)} : {};
+    },
+  };
+}
+```
+
+### セキュリティ境界：純データ標準 API と制限付き JS サンドボックスのみ対応
+
+Android と iOS のクロスプラットフォーム一貫性およびユーザー資産保護のため、Orbis は次の実行境界を設けています。
+
+- **純データ API とサンドボックス内 JS プラグインのみ実行**：標準 CMS VOD（`type: 0` XML / `type: 1` JSON）、純データマニフェスト、Orbis JS プラグインはいずれも同一のオリジン許可リストとメモリ制限のもとで両 OS 共通に動作します。
+- **外部 `jar` / `spider` ネイティブバイトコードは非実行**：外部の JVM/DEX バイトコードを動的に読み込む項目は無視または拒否されます。ネイティブバイトコードは iOS で実行できず、ネットワーク・ファイル隔離を迂回して端末の安全性を脅かします。
+- **商用動画サイト向けの解析器は内蔵しない**：Orbis は商用動画プラットフォーム向けの解析器や認可回避ロジックを含まず、第三者メディアソースの推奨やプリセットも行いません。
+
+<a id="unrestricted"></a>
+
+## 11. 非サンドボックス緩和モードと独自リクエスト仕様ガイド
+
+Orbis は 2 つのネットワーク契約を明確に使い分けます。すべての未信頼拡張に既定で適用される**既定サンドボックスモード**と、ユーザーが単一プラグインの信頼設定またはソース管理の「ネットワークサンドボックスを全体オフ」を明示的に有効にした場合のみ適用される**非サンドボックス / 緩和ネットワークモード**です。公開配布の安全性を保ちつつ、自前サーバーや独自 HTTP プロトコルを持つコネクターの開発と検証を完結できます。
+
+### 3 つの動作モード比較：既定サンドボックス・単一プラグイン信頼・全体オフ
+
+| 項目 | 既定サンドボックス（未信頼時の既定） | 単一プラグイン信頼（拡張詳細で個別有効化） | ネットワークサンドボックス全体オフ（ソース管理） |
+| --- | --- | --- | --- |
+| 適用範囲 | 新規インストールまたは未信頼のプラグイン全般 | ユーザーが明示的に信頼した 1 つのプラグインのみ | インストール済みプラグイン全体（自前環境・検証向け） |
+| オリジン・プロトコル | `manifest.permissions.network.origins` の公開 HTTPS のみ（旧サイト HTTP は個別有効化かつ無認証） | 有効な `http://` / `https://`（`127.0.0.1`・LAN・動的ミラー含む）を許可、`file://`・`javascript:`・制御文字注入は引き続き遮断 | 左と同様、動的ホストや私設サーバーを許可し危険スキームと CRLF 注入を遮断 |
+| HTTP メソッド・ヘッダー | `GET` / `POST` のみ、独自ヘッダーは `account` 宣言必須かつ予約ヘッダー禁止 | `GET` / `POST` / `PUT` / `DELETE` / `PATCH` / `HEAD` と独自プロトコルヘッダー対応 | 左と同様、全レスポンスヘッダーと `setCookies` を返却 |
+| リダイレクト・Cookie | HTTPS 自動追従、`cookieMode: 'isolated'` の独立暗号化ジャー固定 | `followRedirects: false` で 3xx を手動処理、`cookieMode: 'isolated' \| 'manual'` 対応 | さらに同一セッション内で共有する `cookieMode: 'shared'` に対応 |
+| バイナリ・サイズ上限 | UTF-8 / 指定文字コードのテキスト、標準サイズ上限 | `bodyEncoding: 'base64'`、`responseEncoding: 'base64'`、`maxBytes` 最大 32 MB | 左と同様、最大 32 MB |
+| 主な用途 | 公開カタログ配布、ストア審査ビルド | 個人 NAS、LAN サービス、独自 REST / バイナリ API コネクター | ローカル開発検証、複数プラグイン間の社内ゲートウェイ共有 |
+
+いずれのモードでも JS 実行環境にローカルファイル（`fs`）へのアクセス権はなく、認証や課金を自動回避しません。
+
+### プラグイン内に独自リクエストクライアント（Custom Request Client）を実装する
+
+非サンドボックス / 緩和モードでは `host.http.request(...)`（`host.request(...)` と同一）をラップし、任意の `method`・独自ヘッダー・`base64` バイナリ送受信・`followRedirects: false` による 302 と `headers.location` / `setCookies` の自前処理・`cookieMode: 'manual'` によるセッション管理を統一できます。サイト側が本人確認を求めた場合は `verifyUrl` を添えて `CAPTCHA_REQUIRED` / `ACCESS_DENIED` を投げ、アプリの可視 WebView でユーザーに手動確認を委ねます。
+
+```js
+function createCustomClient(host, baseUrl) {
+  let manualCookie = '';
+
+  function mergeSetCookies(list = []) {
+    const bag = new Map(
+      manualCookie.split(';').map(s => s.trim()).filter(Boolean)
+        .map(pair => { const i = pair.indexOf('='); return i > 0 ? [pair.slice(0, i), pair.slice(i + 1)] : null; })
+        .filter(Boolean)
+    );
+    for (const line of list) {
+      const first = String(line).split(';')[0] || '';
+      const i = first.indexOf('=');
+      if (i > 0) bag.set(first.slice(0, i).trim(), first.slice(i + 1).trim());
+    }
+    manualCookie = [...bag.entries()].map(([k, v]) => `${k}=${v}`).join('; ');
+  }
+
+  return async function send(path, {method = 'GET', headers = {}, body, binary = false, maxBytes} = {}) {
+    let url = path.startsWith('http') ? path : baseUrl + path;
+    for (let hop = 0; hop < 3; hop++) {
+      const res = await host.http.request({
+        url,
+        method,
+        headers: {
+          'X-Client-Proto': '2.0',
+          ...(manualCookie ? {Cookie: manualCookie} : {}),
+          ...headers,
+        },
+        body,
+        bodyEncoding: binary && body ? 'base64' : 'utf8',
+        responseEncoding: binary ? 'base64' : 'utf8',
+        followRedirects: false,
+        cookieMode: 'manual',
+        ...(maxBytes ? {maxBytes} : {}),
+      });
+      if (res.setCookies?.length) mergeSetCookies(res.setCookies);
+      if ([301, 302, 303, 307, 308].includes(res.status) && res.headers.location) {
+        url = res.headers.location.startsWith('http') ? res.headers.location : baseUrl + res.headers.location;
+        if (res.status === 303) { method = 'GET'; body = undefined; }
+        continue;
+      }
+      if (res.status === 401) throw host.error('AUTH_REQUIRED', 'ログインが必要です');
+      if (res.status === 403 && res.headers['x-verify-path']) {
+        // アプリの可視 WebView でユーザー本人の手動確認へ引き渡す（自動回避しない）
+        throw host.error('CAPTCHA_REQUIRED', '確認ページで手動認証を完了してください', {
+          verifyUrl: baseUrl + res.headers['x-verify-path'],
+        });
+      }
+      if (res.status < 200 || res.status >= 300) throw host.error('HTTP_ERROR', 'HTTP ' + res.status);
+      return res;
+    }
+    throw host.error('HTTP_ERROR', 'リダイレクト回数が上限を超えました');
+  };
+}
+```
+
+### `--unrestricted` を使ったローカル結合検証と自動化テスト
+
+`scripts/smoke.mjs` は非サンドボックス緩和モードでの 4 段階テストに対応し、コンソール出力と `--json` レポートの両方に実行モード（`mode: "unrestricted"` または `"sandbox"`）を明示します。ローカルの `http://127.0.0.1:8080` 等と連携し、複数指定可能な `--header` と `--cookie` でプロトコルヘッダーやセッションを注入できます。オフライン単体テストでは `createTestHost({manifest, unrestricted: true, request})` と `validateResult(method, res, manifest, input, {unrestricted: true})` を利用します。
+
+```sh
+# 非サンドボックス緩和モードで検証（--no-sandbox も同義）
+npm run smoke -- ./plugins/my-plugin --query="sea" --unrestricted \
+  --header "X-Client-Proto: 2.0" --header "X-Trace-Id: dev-1" \
+  --cookie "session=dev_fixture"
+
+# mode フィールド付きの JSON レポートを出力
+npm run smoke -- ./plugins/my-plugin --query="sea" --no-sandbox --json
+```
+
+| よくある症状 | 原因と対処 |
+| --- | --- |
+| 引数なしの `smoke` で `PERMISSION_DENIED` | 既定の厳格な `sandbox` モードでは `http://`・ローカル IP・`PUT`/`PATCH`/`DELETE`/`HEAD`・`base64`・未宣言ヘッダーが拒否されます。開発時は `--unrestricted` を付け、公開前には既定モードでも確認してください |
+| `followRedirects: false` で `setCookies` が見えない | `--unrestricted` を有効にし、単一ヘッダー文字列ではなく配列 `res.setCookies` を参照してください |
+| `cookieMode: 'manual'` で Cookie が自動送信されない | `manual` モードはホストの Cookie ジャーを使わない設計です。`res.setCookies` を自前で保持して `headers.Cookie` に渡します |
+| `bodyEncoding: 'base64'` で `BAD_INPUT` | 改行や不正文字を含まない有効な Base64 文字列か確認してください |
+| 大きな応答で `maxBytes` エラー | 非サンドボックスモードの上限は `33554432`（32 MB）です。より大きいメディアはネイティブのダウンローダー／プレーヤーに委ねてください |
+
+### 新規プロトコル早見表：ライブ対話・ネスト返信・漫画タイル復元・大規模フィルター
+
+| 領域 | 追加された型・メソッド・フィールド | 概要 |
+| --- | --- | --- |
+| ライブ対話 | `sendDanmaku`、`liveEmotes`、`PluginLiveEmote`、`PluginLiveEmoteGroup`、拡張 `DanmakuComment`（`sender` / `badge` / `emoteUrl` / `emoteText` / `emoteWidth` / `emoteHeight`）、`liveDanmaku.emotes` | ライブ配信への弾幕・スタンプ送信、グループ別スタンプ一覧の取得、送信者・バッジ・画像スタンプ付きリアルタイム弾幕の表示 |
+| レビューのネスト返信 | `postReview({itemId, parentId, replyToId, replyToAuthor, content})`、`Review`（`parentId` / `replyToAuthor` / `replies`） | 特定のレビューや返信への直接リプライ投稿、およびインラインのネスト返信ツリーの返却 |
+| 漫画タイル復元 | `Resource.imageTransform`（`horizontalReverse` / `verticalReverse` / `grid` / `slices` + `remainder: 'even' \| 'last' \| 'first'`）および `imageTransform` / `decodeImage` フック | 分割された漫画画像の帯・グリッドを宣言的に並び替え。画像サイズ依存の規則は `imageTransform({url, width, height})` や `decodeImage` で動的計算 |
+| 発見ページの大規模フィルター | `FilterGroup.optionGroups` と `{keep: true}` | 数百〜数千件のフィルター選択肢をグループ分けして表示し、変更のない次元には `{keep: true}` を返してホストキャッシュを再利用 |
+
+```js
+// 1) ライブスタンプとリッチ弾幕  2) ネスト返信  3) 漫画タイル復元  4) グループ化フィルターとキャッシュ維持
+export const snippets = {
+  liveEmotes: async () => ({
+    groups: [{
+      id: 'basic', title: '基本',
+      emotes: [{id: 'wave', text: '[手を振る]', url: 'https://live.example.com/e/wave.png', width: 48, height: 48}],
+    }],
+  }),
+  sendDanmaku: async ({itemId, text, color = '#FFFFFF', emoteId}) => ({ok: true, message: `${itemId}:${emoteId || text}:${color}`}),
+  nestedReview: {
+    id: 'r1', author: '読者A', content: 'テンポが良い',
+    replies: [{id: 'r1-1', parentId: 'r1', author: '読者B', replyToAuthor: '読者A', content: '同感です'}],
+  },
+  mangaPage: {
+    url: 'https://img.example.com/ch1/01.jpg',
+    imageTransform: {type: 'verticalReverse', count: 10, remainder: 'last'},
+  },
+  filters: async ({filter = {}}) => ({
+    items: {
+      catalog: filter.catalog?.length ? {keep: true} : {
+        title: 'カタログ',
+        optionGroups: [{title: '文学', options: {classic: '古典', essay: '随筆'}}],
+      },
+    },
+  }),
+};
 ```
 
 このリポジトリは相互運用仕様とパブリックドメインの例を提供します。無許可の第三者コンテンツリポジトリをホスト、複製、推奨するものではありません。

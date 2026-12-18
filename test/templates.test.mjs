@@ -427,6 +427,237 @@ test('discovery roles and QR opt-in accept only contract values', async () => {
   const setting = role => validateResult('settings', {items: [{key: 'site', title: '站点', role}]}, manifest);
   for (const role of ['mirror', 'line', 'domain', 'baseUrl']) setting(role);
   assert.throws(() => setting('url'), /role/);
-  validateResult('loginUi', {qrLogin: true}, manifest);
+  validateResult('loginUi', {qrLogin: true, webDesktopUserAgent: 'OrbisDesktop/1.0'}, manifest);
   assert.throws(() => validateResult('loginUi', {qrLogin: 'yes'}, manifest), /qrLogin/);
+  assert.throws(() => validateResult('loginUi', {webDesktopUserAgent: 'bad\nua'}, manifest), /webDesktopUserAgent/);
+});
+
+test('live video, liveDanmaku, split audio tracks, QR defense cookies and optional methods follow the 0.1 contract', async () => {
+  const f = await loadFixture('video');
+  const manifest = validateManifest({...f.manifest, features: ['account', 'comments', 'danmaku']});
+  const fullPlugin = {
+    ...f.plugin,
+    comments() {}, searchDanmaku() {}, getDanmaku() {},
+    pollLiveDanmaku() {}, parseLiveDanmaku() {}, checkUpdate() {}, logout() {},
+  };
+  validateMethods(fullPlugin, manifest);
+  assert.throws(() => validateMethods({...fullPlugin, pollLiveDanmaku: 'no'}, manifest), /pollLiveDanmaku/);
+
+  validateResult('chapters', {items: [{id: chapterId, title: '直播间', live: true}], nextPage: null}, manifest, {page: 1});
+  assert.throws(() => validateResult('chapters', {items: [{id: chapterId, title: '直播间', live: 'yes'}], nextPage: null}, manifest, {page: 1}), /live/);
+
+  const wsUrl = media.replace(/^https:/, 'wss:') + '/danmaku';
+  const baseSource = {id: 'flv-hd', label: '高清 1080P', url: media + '/live.flv', mimeType: 'video/x-flv', expiresAt: null};
+  for (const mimeType of ['video/mp4', 'video/x-flv', 'video/x-matroska', 'video/webm', 'video/quicktime', 'video/mp2t',
+    'application/vnd.apple.mpegurl', 'application/dash+xml']) {
+    validateResult('resolve', {kind: 'video', sources: [{...baseSource, mimeType}], subtitles: []}, manifest);
+  }
+  validateResult('resolve', {
+    kind: 'video',
+    live: true,
+    liveDanmaku: {
+      mode: 'websocket',
+      url: wsUrl,
+      framing: 'length-prefixed-v1',
+      initMessages: [{data: '00000010', encoding: 'hex'}],
+      heartbeat: {data: 'aGk=', encoding: 'base64', intervalMs: 30000},
+      usePluginParser: true,
+    },
+    sources: [{
+      ...baseSource,
+      live: true,
+      trial: false,
+      quality: '1080p',
+      line: '主线',
+      height: 720,
+      bandwidth: 2400000,
+      codecs: 'avc1.64001f',
+      initRange: '0-740',
+      indexRange: '741-1200',
+      audio: {url: media + '/audio.m4s', initRange: '0-620', indexRange: '621-980', codecs: 'mp4a.40.2'},
+      danmaku: [{url: media + '/dm.xml', label: '默认弹幕', mimeType: 'application/xml'}],
+      liveDanmaku: {mode: 'poll', intervalMs: 4000, cursor: 'c1'},
+    }],
+    subtitles: [],
+  }, manifest);
+
+  assert.throws(() => validateResult('resolve', {kind: 'video', sources: [{...baseSource, id: 'x'.repeat(1025)}], subtitles: []}, manifest), /stream id/);
+  assert.throws(() => validateResult('resolve', {kind: 'video', sources: [{...baseSource, label: 'x'.repeat(101)}], subtitles: []}, manifest), /stream label/);
+  assert.throws(() => validateResult('resolve', {
+    kind: 'video',
+    sources: Array.from({length: 31}, (_, i) => ({...baseSource, id: 's' + i})),
+    subtitles: [],
+  }, manifest), /sources required/);
+  assert.throws(() => validateResult('resolve', {
+    kind: 'video', live: true, liveDanmaku: {mode: 'websocket', url: 'ws://media.example.invalid/dm'},
+    sources: [baseSource], subtitles: [],
+  }, manifest), /wss/);
+
+  validateResult('pollLiveDanmaku', {comments: [{text: '欢迎来到直播间', mode: 1, color: '#FFFFFF'}], cursor: 'c2'}, manifest);
+  validateResult('parseLiveDanmaku', {comments: [{text: '海风很轻'}]}, manifest);
+  validateResult('checkUpdate', {update: '第 12 集'}, manifest);
+  validateResult('logout', {ok: true}, manifest);
+  validateResult('login', {loggedIn: true}, manifest);
+  validateResult('login', {ok: false}, manifest);
+  validateResult('login', {loggedIn: true, session: {cookie: 'sid=ok', cookies: {uid: '42'}, token: 'tok'}}, manifest);
+  assert.throws(() => validateResult('login', {loggedIn: true, session: {cookie: 'cf_clearance=abc'}}, manifest), /defense cookie/);
+  assert.throws(() => validateResult('login', {loggedIn: true, session: {cookie: 'sid=ok; _cfuvid=xyz'}}, manifest), /defense cookie/);
+  assert.throws(() => validateResult('login', {loggedIn: true, session: {cookies: {__cf_bm: 'x'}}}, manifest), /defense cookie/);
+  assert.throws(() => validateResult('login', {loggedIn: true, session: {cookies: {_cfuvid: 'x'}}}, manifest), /defense cookie/);
+
+  validateResult('resolve', {
+    kind: 'video', live: true,
+    liveDanmaku: {mode: 'poll', intervalMs: 250},
+    sources: [baseSource], subtitles: [],
+  }, manifest);
+  for (const intervalMs of [0, -100, 249]) {
+    assert.throws(() => validateResult('resolve', {
+      kind: 'video', live: true,
+      liveDanmaku: {mode: 'poll', intervalMs},
+      sources: [baseSource], subtitles: [],
+    }, manifest), /intervalMs/);
+    assert.throws(() => validateResult('resolve', {
+      kind: 'video', live: true,
+      liveDanmaku: {mode: 'websocket', url: wsUrl, heartbeat: {data: 'ping', intervalMs}},
+      sources: [baseSource], subtitles: [],
+    }, manifest), /heartbeat intervalMs/);
+  }
+  validateResult('resolve', {
+    kind: 'video', live: true,
+    liveDanmaku: {mode: 'websocket', url: wsUrl, heartbeat: {data: 'ping', intervalMs: 250}},
+    sources: [baseSource], subtitles: [],
+  }, manifest);
+
+  validateResult('comments', {items: [{id: 'c1', content: '好听'}], nextPage: 2, hasMore: true}, manifest, {page: 1});
+  assert.throws(() => validateResult('comments', {items: [{id: 'c1', content: '好听'}], nextPage: 1}, manifest, {page: 1}), /nextPage/);
+
+  assert.throws(() => validateResult('qrLoginPoll', {status: 'confirmed', cookie: 'cf_clearance=abc'}, manifest), /defense cookie/);
+  assert.throws(() => validateResult('qrLoginPoll', {status: 'confirmed', cookiesByOrigin: {[api]: {__cf_bm: 'x'}}}, manifest), /defense cookie/);
+  assert.throws(() => validateResult('qrLoginPoll', {status: 'confirmed', headers: {Host: 'evil.example'}}, manifest), /reserved header/);
+});
+
+test('new capabilities validate live interaction, nested reviews, manga imageTransform, discovery optionGroups/keep and unrestricted resources', async () => {
+  const f = await loadFixture('video');
+  const manifest = validateManifest({...f.manifest, features: ['danmaku', 'sendDanmaku', 'liveEmotes', 'reviews', 'postReview', 'filters']});
+  const plugin = {
+    ...f.plugin,
+    searchDanmaku() {}, getDanmaku() {}, sendDanmaku() {}, liveEmotes() {},
+    reviews() {}, postReview() {}, filters() {}, imageTransform() {}, decodeImage() {},
+  };
+  validateMethods(plugin, manifest);
+  assert.throws(() => validateMethods({...plugin, sendDanmaku: undefined}, manifest), /Missing method: sendDanmaku/);
+  assert.throws(() => validateMethods({...plugin, liveEmotes: undefined}, manifest), /Missing method: liveEmotes/);
+
+  // Live interaction: sendDanmaku, liveEmotes, liveDanmaku.emotes & extended DanmakuComment
+  validateResult('sendDanmaku', {ok: true, message: '已发送'}, manifest);
+  const emoteGroup = {
+    id: 'basic',
+    title: '常用表情',
+    iconUrl: media + '/emotes/icon.png',
+    emotes: [{id: 'wave', text: '[挥手]', label: '挥手', url: media + '/emotes/wave.png', width: 48, height: 48}],
+  };
+  validateResult('liveEmotes', {groups: [emoteGroup]}, manifest);
+  validateResult('liveEmotes', {emotes: emoteGroup.emotes}, manifest);
+  assert.throws(() => validateResult('liveEmotes', {}, manifest), /required/);
+  assert.throws(() => validateResult('liveEmotes', {emotes: [{...emoteGroup.emotes[0], url: 'https://outside.invalid/e.png'}]}, manifest), /origin/);
+
+  validateResult('resolve', {
+    kind: 'video',
+    live: true,
+    liveDanmaku: {mode: 'poll', intervalMs: 2000, emotes: [emoteGroup]},
+    sources: [{id: 's1', label: '标清', url: media + '/live.flv', mimeType: 'video/x-flv', expiresAt: null}],
+    subtitles: [],
+  }, manifest);
+  validateResult('pollLiveDanmaku', {
+    comments: [{
+      text: '[挥手]',
+      mode: 1,
+      color: '#FFFFFF',
+      sender: '海风听众',
+      badge: '主播',
+      emoteUrl: media + '/emotes/wave.png',
+      emoteText: '[挥手]',
+      emoteWidth: 48,
+      emoteHeight: 48,
+    }],
+    cursor: 'c3',
+  }, manifest);
+  assert.throws(() => validateResult('pollLiveDanmaku', {
+    comments: [{text: 'hi', emoteWidth: -1}],
+  }, manifest), /emoteWidth/);
+
+  // Nested reviews
+  validateResult('reviews', {
+    items: [{
+      id: 'r1',
+      author: '读者甲',
+      content: '开篇很有氛围',
+      replies: [{
+        id: 'r1-1',
+        parentId: 'r1',
+        author: '读者乙',
+        replyToAuthor: '读者甲',
+        content: '同感',
+      }],
+    }],
+    nextPage: null,
+  }, manifest, {page: 1});
+  assert.throws(() => validateResult('reviews', {
+    items: [{id: 'r1', author: '甲', content: '好', replies: [{id: 'dup', author: '乙', content: '1'}, {id: 'dup', author: '丙', content: '2'}]}],
+    nextPage: null,
+  }, manifest, {page: 1}), /duplicate/);
+
+  // Manga imageTransform on Resource & dynamic hooks
+  const manga = await loadFixture('manga');
+  for (const imageTransform of [
+    {type: 'horizontalReverse', count: 8, remainder: 'even'},
+    {type: 'verticalReverse', count: 10, remainder: 'last'},
+    {type: 'grid', cols: 4, rows: 4, order: [3, 2, 1, 0], remainder: 'first'},
+    {type: 'slices', direction: 'vertical', count: 5, order: [4, 3, 2, 1, 0], remainder: 'last'},
+    {type: 'slices', slices: [{sx: 0, sy: 0, sw: 100, sh: 100, dx: 0, dy: 100}]},
+  ]) {
+    validateResult('read', {kind: 'manga', pages: [{url: media + '/p1.jpg', imageTransform}]}, manga.manifest);
+    validateResult('imageTransform', imageTransform, manga.manifest);
+  }
+  assert.equal(validateResult('imageTransform', null, manga.manifest), null);
+  validateResult('decodeImage', {dataBase64: 'AQID', mimeType: 'image/png'}, manga.manifest);
+  validateResult('decodeImage', {imageTransform: {type: 'verticalReverse', count: 6, remainder: 'last'}}, manga.manifest);
+  assert.equal(validateResult('decodeImage', null, manga.manifest), null);
+  assert.throws(() => validateResult('imageTransform', {type: 'rotate90'}, manga.manifest), /type/);
+  assert.throws(() => validateResult('imageTransform', {type: 'verticalReverse', remainder: 'middle'}, manga.manifest), /remainder/);
+  assert.throws(() => validateResult('imageTransform', {type: 'grid', cols: 4}, manga.manifest), /cols and rows/);
+  assert.throws(() => validateResult('imageTransform', {type: 'slices', order: [0, 0]}, manga.manifest), /duplicate/);
+
+  // Discovery large-scale filtering: optionGroups & {keep: true}
+  validateResult('filters', {
+    items: {
+      site: {keep: true},
+      category: {
+        title: '分类',
+        default: 'scifi',
+        optionGroups: [
+          {title: '虚构', options: {scifi: '科幻', mystery: '推理'}},
+          {title: '纪实', options: {history: '历史'}},
+        ],
+      },
+    },
+  }, manifest);
+  assert.throws(() => validateResult('filters', {items: {site: {keep: 'yes'}}}, manifest), /keep/);
+  assert.throws(() => validateResult('filters', {
+    items: {category: {title: '分类', default: 'missing', optionGroups: [{title: '组', options: {a: '甲'}}]}},
+  }, manifest), /default/);
+
+  // Unrestricted resource / result validation permits http://, loopback, LAN, dynamic mirrors & custom headers while blocking file://, javascript: & CRLF
+  const localPage = {
+    url: 'http://127.0.0.1:8080/pages/1.png',
+    headers: {'X-Proto-Token': 'abc', Authorization: 'Bearer dev', Referer: 'http://127.0.0.1:8080/read'},
+    imageTransform: {type: 'verticalReverse', count: 10, remainder: 'last'},
+  };
+  assert.throws(() => validateResource(localPage, manga.manifest), /origin/);
+  validateResource(localPage, manga.manifest, {unrestricted: true});
+  validateResult('read', {kind: 'manga', pages: [localPage]}, manga.manifest, {}, {unrestricted: true});
+  for (const dangerous of ['file:///etc/passwd', 'javascript:alert(1)', 'http://127.0.0.1:8080/a\nb']) {
+    assert.throws(() => validateResource({url: dangerous}, manga.manifest, {unrestricted: true}), /http\(s\)/);
+  }
+  assert.throws(() => validateResource({url: 'http://127.0.0.1:8080/a.png', headers: {'X-Bad': 'v\r\nX-Inject: 1'}}, manga.manifest, {unrestricted: true}), /invalid header/);
 });

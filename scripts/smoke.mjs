@@ -8,27 +8,76 @@ import {parseArgs} from 'node:util';
 import vm from 'node:vm';
 import {validatePackageFiles} from '../market/package.mjs';
 import {createTestHost} from '../sdk/host-helpers.mjs';
-import {originMatches, validateMethods, validateResource, validateResult} from '../sdk/validate.mjs';
+import {originMatches, unrestrictedUrlMatches, validateMethods, validateResource, validateResult} from '../sdk/validate.mjs';
 
 const USAGE = [
   '用法：',
   '  npm run smoke -- <plugin-dir> [选项]',
-  '  node scripts/smoke.mjs <plugin-dir> [--query=关键词] [--settings=\'{"key":"val"}\']',
+  '  node scripts/smoke.mjs <plugin-dir> [--query=关键词] [--settings=\'{"key":"val"}\'] [--unrestricted]',
   '',
   '选项：',
-  '  --query <文本>      搜索关键词（仅支持搜索的连接器必填；支持 browse 时会同时测 latest 与 search）',
-  '  --settings <JSON>   传入插件设置的 JSON 对象，例如 \'{"region":"0","imageFormat":"1"}\'',
-  '  --item <itemId>     指定第 3 步详情与目录使用的作品 ID（默认取列表第一项）',
-  '  --chapter <id>      指定第 4 步阅读或解析使用的章节 ID（默认取目录第一项）',
-  '  --timeout <毫秒>    单次网络请求超时时间（默认 15000）',
-  '  --skip-media        跳过封面、插图、整本电子书与音视频流的可达性探测',
-  '  --json              以 JSON 格式输出完整检测报告',
-  '  --help              显示帮助',
+  '  --query <文本>          搜索关键词（仅支持搜索的连接器必填；支持 browse 时会同时测 latest 与 search）',
+  '  --settings <JSON>       传入插件设置的 JSON 对象，例如 \'{"region":"0","imageFormat":"1"}\'',
+  '  --item <itemId>         指定第 3 步详情与目录使用的作品 ID（默认取列表第一项）',
+  '  --chapter <id>          指定第 4 步阅读或解析使用的章节 ID（默认取目录第一项）',
+  '  --timeout <毫秒>        单次网络请求超时时间（默认 15000）',
+  '  --unrestricted          非沙箱宽松网络模式（允许 http://、本机/局域网、自定义方法/请求头、',
+  '  --no-sandbox            followRedirects:false、base64 载荷、cookieMode:"manual" 及完整响应头）',
+  '  -H, --header <Key:Val>  附加默认请求头，可重复指定（用于本地联调自定义协议头）',
+  '  --cookie <Cookie串>     附加默认会话 Cookie（用于本地带会话联调）',
+  '  --skip-media            跳过封面、插图、整本电子书与音视频流的可达性探测',
+  '  --json                  以 JSON 格式输出完整检测报告',
+  '  --help                  显示帮助',
 ].join('\n');
 
 const PUBLIC_HEADERS = new Set(['referer', 'accept', 'accept-language', 'user-agent', 'origin']);
 const FORBIDDEN_HEADERS = new Set(['host', 'connection', 'content-length', 'transfer-encoding', 'range', 'accept-encoding']);
+const FORBIDDEN_UNRESTRICTED_HEADERS = new Set(['host', 'connection', 'content-length', 'transfer-encoding']);
+const UNRESTRICTED_METHODS = new Set(['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'HEAD']);
+const BODY_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 const TOKEN_HEADER = /^[a-z0-9!#$%&'*+.^_`|~-]+$/;
+
+function parseHeaderEntries(entries = []) {
+  const parsed = {};
+  for (const raw of entries) {
+    const idx = String(raw).indexOf(':');
+    if (idx <= 0) throw new Error(`无效的 --header 参数（格式需为 Key:Value）：${raw}`);
+    const key = raw.slice(0, idx).trim();
+    const val = raw.slice(idx + 1).trim();
+    if (!key || !TOKEN_HEADER.test(key.toLowerCase()) || /[\r\n\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(val)) {
+      throw new Error(`无效的 --header 参数：${raw}`);
+    }
+    parsed[key] = val;
+  }
+  return parsed;
+}
+
+function mergeDefaultHeaders(defaults, explicit) {
+  const out = {...explicit};
+  const existingLower = new Set(Object.keys(out).map(k => k.toLowerCase()));
+  for (const [k, v] of Object.entries(defaults ?? {})) {
+    if (!existingLower.has(k.toLowerCase())) {
+      out[k] = v;
+      existingLower.add(k.toLowerCase());
+    }
+  }
+  return out;
+}
+
+function combineCookieStrings(baseCookie, jarCookie) {
+  if (!baseCookie) return jarCookie;
+  if (!jarCookie) return baseCookie;
+  const merged = new Map();
+  for (const raw of [baseCookie, jarCookie]) {
+    for (const part of String(raw).split(';')) {
+      const trimmed = part.trim();
+      const eq = trimmed.indexOf('=');
+      if (eq <= 0) continue;
+      merged.set(trimmed.slice(0, eq).trim(), trimmed.slice(eq + 1).trim());
+    }
+  }
+  return [...merged.entries()].map(([k, v]) => `${k}=${v}`).join('; ');
+}
 
 function allowedRequestHeader(key, accountHeaders) {
   const lower = key.toLowerCase();
@@ -120,7 +169,16 @@ function rewriteDefaultExport(source) {
   return null;
 }
 
-function createLiveHost({manifest, extraOrigins = [], settings = {}, timeoutMs = 15000, fetchImpl = fetch}) {
+function createLiveHost({
+  manifest,
+  extraOrigins = [],
+  settings = {},
+  timeoutMs = 15000,
+  fetchImpl = fetch,
+  unrestricted = false,
+  defaultHeaders = {},
+  defaultCookie = '',
+}) {
   const effectiveManifest = {
     ...manifest,
     permissions: {
@@ -130,30 +188,33 @@ function createLiveHost({manifest, extraOrigins = [], settings = {}, timeoutMs =
     },
   };
   const accountHeaders = Boolean(manifest.features?.includes('account'));
-  const cookieJar = new Map(); // origin -> Map<name, value>
+  const cookieJar = new Map(); // scopeKey -> Map<name, value>
   const storageMap = new Map();
   let requestCount = 0;
 
-  function loadCookies(origin) {
-    const bag = cookieJar.get(origin);
+  function loadCookies(scopeKey) {
+    const bag = cookieJar.get(scopeKey);
     if (!bag || bag.size === 0) return '';
     return [...bag.entries()].map(([k, v]) => `${k}=${v}`).join('; ');
   }
 
-  function saveCookies(origin, res) {
-    const rawList = typeof res.headers.getSetCookie === 'function'
+  function extractSetCookies(res) {
+    return typeof res.headers.getSetCookie === 'function'
       ? res.headers.getSetCookie()
       : (res.headers.get('set-cookie') ? [res.headers.get('set-cookie')] : []);
+  }
+
+  function saveCookies(scopeKey, rawList) {
     if (!rawList.length) return;
-    let bag = cookieJar.get(origin);
-    if (!bag) { bag = new Map(); cookieJar.set(origin, bag); }
+    let bag = cookieJar.get(scopeKey);
+    if (!bag) { bag = new Map(); cookieJar.set(scopeKey, bag); }
     for (const line of rawList) {
       const first = String(line).split(';')[0] || '';
       const eq = first.indexOf('=');
       if (eq <= 0) continue;
       const name = first.slice(0, eq).trim();
       const val = first.slice(eq + 1).trim();
-      if (!name || /^(__cf|cf_|_cfuvid)/i.test(name)) continue;
+      if (!name || (!unrestricted && /^(__cf|cf_|_cfuvid)/i.test(name))) continue;
       if (!val) bag.delete(name);
       else bag.set(name, val);
     }
@@ -177,37 +238,115 @@ function createLiveHost({manifest, extraOrigins = [], settings = {}, timeoutMs =
     throw lastErr;
   }
 
-  async function performHttp(input, {sampleBytes = 0, extraHeaders = {}} = {}) {
-    if (++requestCount > 64) {
-      throw baseHost.error('REQUEST_LIMIT', '单次调用的网络请求超过 64 次限制');
+  async function readResponseBytes(res, {sampleBytes = 0, maxBytes = 0} = {}) {
+    if (sampleBytes && res.body) {
+      const buf = new Uint8Array(sampleBytes);
+      let offset = 0;
+      for await (const chunk of res.body) {
+        const part = chunk.subarray(0, sampleBytes - offset);
+        buf.set(part, offset);
+        offset += part.length;
+        if (offset === sampleBytes) break;
+      }
+      return buf.subarray(0, offset);
     }
-    const method = input.method ?? 'GET';
+    if (maxBytes && res.body) {
+      const chunks = [];
+      let total = 0;
+      for await (const chunk of res.body) {
+        total += chunk.byteLength;
+        if (total > maxBytes) {
+          throw baseHost.error('HTTP_ERROR', `响应体超出 maxBytes (${maxBytes}) 限制`);
+        }
+        chunks.push(chunk);
+      }
+      const out = new Uint8Array(total);
+      let offset = 0;
+      for (const chunk of chunks) {
+        out.set(chunk, offset);
+        offset += chunk.byteLength;
+      }
+      return out;
+    }
+    const buf = new Uint8Array(await res.arrayBuffer());
+    if (maxBytes && buf.byteLength > maxBytes) {
+      throw baseHost.error('HTTP_ERROR', `响应体超出 maxBytes (${maxBytes}) 限制`);
+    }
+    return buf;
+  }
+
+  async function performHttp(input, {sampleBytes = 0, extraHeaders = {}} = {}) {
+    const requestLimit = unrestricted ? 128 : 64;
+    if (++requestCount > requestLimit) {
+      throw baseHost.error('REQUEST_LIMIT', `单次调用的网络请求超过 ${requestLimit} 次限制`);
+    }
+    let method = unrestricted ? String(input.method ?? 'GET').toUpperCase() : (input.method ?? 'GET');
+    if (unrestricted) {
+      if (!UNRESTRICTED_METHODS.has(method)) {
+        throw baseHost.error('PERMISSION_DENIED', `不支持的 HTTP 方法：${method}`);
+      }
+    } else if (!['GET', 'POST'].includes(method)) {
+      throw baseHost.error('PERMISSION_DENIED', '仅支持 GET 或 POST');
+    }
+
+    const followRedirects = input.followRedirects ?? true;
+    const cookieMode = input.cookieMode ?? 'isolated';
+    const bodyEncoding = input.bodyEncoding ?? 'utf8';
+    const maxBytes = input.maxBytes ?? (unrestricted ? 32 * 1024 * 1024 : 8 * 1024 * 1024);
+
     let currentUrl = input.url;
-    const reqHeaders = {};
+    const pluginHeaders = {};
     for (const [k, v] of Object.entries(input.headers ?? {})) {
-      if (!allowedRequestHeader(k, accountHeaders)) {
+      const lower = k.toLowerCase();
+      if (unrestricted) {
+        if (!TOKEN_HEADER.test(lower) || FORBIDDEN_UNRESTRICTED_HEADERS.has(lower) || lower.startsWith('proxy-')) {
+          throw baseHost.error('PERMISSION_DENIED', `请求头 "${k}" 不受允许`);
+        }
+      } else if (!allowedRequestHeader(k, accountHeaders)) {
         throw baseHost.error(
           'PERMISSION_DENIED',
-          `请求头 "${k}" 不受 Orbis 支持（非公共请求头需在 manifest.features 中声明 "account"）`
+          `请求头 "${k}" 不受 Orbis 支持（非公共请求头需在 manifest.features 中声明 "account"；本地自定义协议头联调可使用 --unrestricted）`
         );
       }
-      reqHeaders[k] = v;
+      pluginHeaders[k] = v;
     }
-    Object.assign(reqHeaders, extraHeaders);
+    const reqHeaders = Object.assign(mergeDefaultHeaders(defaultHeaders, pluginHeaders), extraHeaders);
     const initialOrigin = new URL(currentUrl).origin;
+    let bodyPayload = BODY_METHODS.has(method) && input.body !== undefined
+      ? (bodyEncoding === 'base64' ? Buffer.from(input.body, 'base64') : input.body)
+      : undefined;
 
-    for (let hop = 0; hop < 5; hop++) {
-      if (!originMatches(effectiveManifest.permissions.network.origins, currentUrl)) {
+    for (let hop = 0; hop < 6; hop++) {
+      if (unrestricted) {
+        if (!unrestrictedUrlMatches(currentUrl)) {
+          throw baseHost.error('PERMISSION_DENIED', '拒绝访问非法地址：' + currentUrl);
+        }
+      } else if (!originMatches(effectiveManifest.permissions.network.origins, currentUrl)) {
         throw baseHost.error('PERMISSION_DENIED', '域名未在 manifest.permissions.network.origins 中授权：' + currentUrl);
       }
       const origin = new URL(currentUrl).origin;
-      const hdrs = origin === initialOrigin ? {...reqHeaders} : {};
+      const scopeKey = cookieMode === 'shared' ? '__shared__' : origin;
+      let hdrs;
+      if (origin === initialOrigin) {
+        hdrs = {...reqHeaders};
+      } else if (unrestricted) {
+        hdrs = Object.fromEntries(Object.entries(reqHeaders).filter(([k]) => {
+          const lower = k.toLowerCase();
+          if (cookieMode === 'shared') return lower !== 'authorization';
+          return lower !== 'authorization' && lower !== 'cookie';
+        }));
+      } else {
+        hdrs = {};
+      }
       if (!Object.keys(hdrs).some(k => k.toLowerCase() === 'connection')) {
         hdrs['Connection'] = 'close';
       }
-      const jarCookie = loadCookies(origin);
-      if (jarCookie && !Object.keys(hdrs).some(k => k.toLowerCase() === 'cookie')) {
-        hdrs['Cookie'] = jarCookie;
+      if (cookieMode !== 'manual') {
+        const hasCookie = Object.keys(hdrs).some(k => k.toLowerCase() === 'cookie');
+        const combined = combineCookieStrings(defaultCookie, loadCookies(scopeKey));
+        if (combined && !hasCookie) {
+          hdrs['Cookie'] = combined;
+        }
       }
 
       let res;
@@ -215,7 +354,7 @@ function createLiveHost({manifest, extraOrigins = [], settings = {}, timeoutMs =
         res = await doFetch(currentUrl, {
           method,
           headers: hdrs,
-          body: method === 'POST' ? (input.body ?? undefined) : undefined,
+          body: BODY_METHODS.has(method) ? bodyPayload : undefined,
           redirect: 'manual',
         });
       } catch (err) {
@@ -225,46 +364,47 @@ function createLiveHost({manifest, extraOrigins = [], settings = {}, timeoutMs =
         throw baseHost.error('HTTP_ERROR', `网络连接失败（${err?.cause?.code || err?.message || 'unknown'}）：${currentUrl}`);
       }
 
-      saveCookies(origin, res);
+      const setCookies = extractSetCookies(res);
+      if (cookieMode !== 'manual') {
+        saveCookies(scopeKey, setCookies);
+      }
 
-      if ([301, 302, 303, 307, 308].includes(res.status)) {
-        if (method !== 'GET') {
+      if ([301, 302, 303, 307, 308].includes(res.status) && followRedirects) {
+        if (hop === 5) break;
+        if (!unrestricted && method !== 'GET') {
           throw baseHost.error('ACCESS_DENIED', 'POST 请求重定向未被重放');
         }
         const location = res.headers.get('location');
         if (!location) throw baseHost.error('HTTP_ERROR', '重定向响应缺少 Location');
         const nextUrl = new URL(location, currentUrl);
-        if (nextUrl.protocol !== 'https:') {
+        if (!unrestricted && nextUrl.protocol !== 'https:') {
           throw baseHost.error('PERMISSION_DENIED', '拒绝跳转到非 HTTPS 地址：' + nextUrl.href);
+        }
+        if (unrestricted && !unrestrictedUrlMatches(nextUrl.href)) {
+          throw baseHost.error('PERMISSION_DENIED', '拒绝跳转到非法地址：' + nextUrl.href);
+        }
+        if (unrestricted && (res.status === 303 || ((res.status === 301 || res.status === 302) && method === 'POST'))) {
+          method = 'GET';
+          bodyPayload = undefined;
         }
         currentUrl = nextUrl.href;
         continue;
       }
 
-      // A file server may ignore Range. Stop reading after the sample even on HTTP 200.
-      let buf;
-      if (sampleBytes && res.body) {
-        buf = new Uint8Array(sampleBytes);
-        let offset = 0;
-        for await (const chunk of res.body) {
-          const part = chunk.subarray(0, sampleBytes - offset);
-          buf.set(part, offset);
-          offset += part.length;
-          if (offset === sampleBytes) break;
-        }
-        buf = buf.subarray(0, offset);
-      } else {
-        buf = new Uint8Array(await res.arrayBuffer());
-      }
+      const buf = method === 'HEAD'
+        ? new Uint8Array(0)
+        : await readResponseBytes(res, {sampleBytes, maxBytes});
       const headers = {};
       res.headers.forEach((v, k) => { headers[k.toLowerCase()] = v; });
-      return {status: res.status, headers, body: buf, finalUrl: currentUrl};
+      return {status: res.status, headers, setCookies, body: buf, url: currentUrl, finalUrl: currentUrl, protocol: 'http/1.1'};
     }
     throw baseHost.error('HTTP_ERROR', '重定向次数超过 5 次限制');
   }
 
   const baseHost = createTestHost({
     manifest: effectiveManifest,
+    unrestricted,
+    manageCookies: false,
     async request(input) {
       return performHttp(input);
     },
@@ -286,7 +426,7 @@ function createLiveHost({manifest, extraOrigins = [], settings = {}, timeoutMs =
     effectiveManifest,
     resetCounter() { requestCount = 0; },
     async probeResource(resource, {mediaKind = 'image', hls = false} = {}) {
-      validateResource(resource, effectiveManifest, {stream: mediaKind === 'stream'});
+      validateResource(resource, effectiveManifest, {stream: mediaKind === 'stream', unrestricted});
       const ebook = mediaKind === 'epub' || mediaKind === 'txt';
       const extraHeaders = ebook || (mediaKind === 'stream' && !hls) ? {Range: 'bytes=0-16383'} : {};
       const t0 = Date.now();
@@ -334,7 +474,12 @@ export async function smokePlugin(pluginDir, options = {}) {
   const userSettings = options.settings && typeof options.settings === 'object' ? options.settings : {};
   const timeoutMs = Number.isFinite(options.timeoutMs) && options.timeoutMs > 0 ? options.timeoutMs : 15000;
   const skipMedia = Boolean(options.skipMedia);
+  const unrestricted = Boolean(options.unrestricted);
+  const mode = unrestricted ? 'unrestricted' : 'sandbox';
+  const defaultHeaders = options.headers && typeof options.headers === 'object' ? options.headers : {};
+  const defaultCookie = typeof options.cookie === 'string' ? options.cookie.trim() : '';
   const fetchImpl = options.fetchImpl ?? fetch;
+  const validateOpts = {unrestricted};
 
   const stages = [];
   const totalStart = Date.now();
@@ -379,18 +524,21 @@ export async function smokePlugin(pluginDir, options = {}) {
       readFile(join(dir, 'manifest.json')),
       readFile(join(dir, 'index.js')),
     ]);
-    manifest = validatePackageFiles(manifestBytes, sourceBytes);
+    manifest = validatePackageFiles(manifestBytes, sourceBytes, validateOpts);
     const sourceText = sourceBytes.toString('utf8');
 
     const extraOrigins = extractOriginsFromSettings(userSettings);
-    runtime = createLiveHost({manifest, extraOrigins, settings: userSettings, timeoutMs, fetchImpl});
+    runtime = createLiveHost({
+      manifest, extraOrigins, settings: userSettings, timeoutMs, fetchImpl,
+      unrestricted, defaultHeaders, defaultCookie,
+    });
     plugin = validateMethods(await instantiateInSandbox(sourceText, join(dir, 'index.js'), runtime.host), manifest);
 
     let settingsCount = 0;
     if (typeof plugin.settings === 'function') {
       runtime.resetCounter();
       const input = methodInput();
-      const settingsRes = validateResult('settings', await plugin.settings(input), runtime.effectiveManifest, input);
+      const settingsRes = validateResult('settings', await plugin.settings(input), runtime.effectiveManifest, input, validateOpts);
       settingsCount = settingsRes.items.length;
       const defaults = {};
       for (const field of settingsRes.items) {
@@ -400,7 +548,10 @@ export async function smokePlugin(pluginDir, options = {}) {
       // Rebuild host if default/user settings introduced any HTTPS origin
       const mergedOrigins = extractOriginsFromSettings(effectiveSettings);
       if (mergedOrigins.length > extraOrigins.length) {
-        runtime = createLiveHost({manifest, extraOrigins: mergedOrigins, settings: effectiveSettings, timeoutMs, fetchImpl});
+        runtime = createLiveHost({
+          manifest, extraOrigins: mergedOrigins, settings: effectiveSettings, timeoutMs, fetchImpl,
+          unrestricted, defaultHeaders, defaultCookie,
+        });
         plugin = validateMethods(await instantiateInSandbox(sourceText, join(dir, 'index.js'), runtime.host), manifest);
       }
     }
@@ -409,13 +560,14 @@ export async function smokePlugin(pluginDir, options = {}) {
     if (manifest.features?.includes('filters')) {
       runtime.resetCounter();
       const input = methodInput({filter: {}});
-      const fRes = validateResult('filters', await plugin.filters(input), runtime.effectiveManifest, input);
+      const fRes = validateResult('filters', await plugin.filters(input), runtime.effectiveManifest, input, validateOpts);
       filterGroups = Object.keys(fRes.items);
     }
 
     return {
-      summary: `${manifest.id} v${manifest.version} (${manifest.mediaType}) · ${manifest.permissions.network.origins.length} origins · ${settingsCount} settings` +
+      summary: `${manifest.id} v${manifest.version} (${manifest.mediaType}) · mode=${mode} · ${manifest.permissions.network.origins.length} origins · ${settingsCount} settings` +
         (filterGroups.length ? ` · filters=[${filterGroups.join(',')}]` : ''),
+      mode,
       plugin: {
         id: manifest.id,
         name: manifest.name,
@@ -430,7 +582,7 @@ export async function smokePlugin(pluginDir, options = {}) {
   });
 
   if (s1.status !== 'passed') {
-    return {passed: false, totalLatencyMs: Date.now() - totalStart, manifest, stages};
+    return {passed: false, mode, totalLatencyMs: Date.now() - totalStart, manifest, stages};
   }
 
   // Stage 2: browse (latest) &/or search
@@ -447,13 +599,13 @@ export async function smokePlugin(pluginDir, options = {}) {
     if (canBrowse) {
       runtime.resetCounter();
       const input = methodInput({page: 1});
-      browseResult = validateResult('latest', await plugin.latest(input), runtime.effectiveManifest, input);
+      browseResult = validateResult('latest', await plugin.latest(input), runtime.effectiveManifest, input, validateOpts);
       notes.push(`latest=${browseResult.items.length}项`);
     }
     if (query) {
       runtime.resetCounter();
       const input = methodInput({query, page: 1});
-      searchResult = validateResult('search', await plugin.search(input), runtime.effectiveManifest, input);
+      searchResult = validateResult('search', await plugin.search(input), runtime.effectiveManifest, input, validateOpts);
       notes.push(`search("${query}")=${searchResult.items.length}项`);
     }
 
@@ -475,7 +627,7 @@ export async function smokePlugin(pluginDir, options = {}) {
   });
 
   if (s2.status !== 'passed') {
-    return {passed: false, totalLatencyMs: Date.now() - totalStart, manifest, stages};
+    return {passed: false, mode, totalLatencyMs: Date.now() - totalStart, manifest, stages};
   }
 
   // Stage 3: detail, cover verification & chapters
@@ -484,11 +636,11 @@ export async function smokePlugin(pluginDir, options = {}) {
   const s3 = await runStage(3, 'detail & chapters', async () => {
     runtime.resetCounter();
     const detailInput = methodInput({itemId: targetItemId});
-    const detailRes = validateResult('detail', await plugin.detail(detailInput), runtime.effectiveManifest, detailInput);
+    const detailRes = validateResult('detail', await plugin.detail(detailInput), runtime.effectiveManifest, detailInput, validateOpts);
 
     runtime.resetCounter();
     const chapInput = methodInput({itemId: targetItemId, page: 1});
-    const chapRes = validateResult('chapters', await plugin.chapters(chapInput), runtime.effectiveManifest, chapInput);
+    const chapRes = validateResult('chapters', await plugin.chapters(chapInput), runtime.effectiveManifest, chapInput, validateOpts);
     if (!chapRes.items.length) {
       throw runtime.host.error('EMPTY_RESULT', '详情可读，但章节/曲目列表为空');
     }
@@ -524,7 +676,7 @@ export async function smokePlugin(pluginDir, options = {}) {
   });
 
   if (s3.status !== 'passed') {
-    return {passed: false, totalLatencyMs: Date.now() - totalStart, manifest, stages};
+    return {passed: false, mode, totalLatencyMs: Date.now() - totalStart, manifest, stages};
   }
 
   // Stage 4: read (novel / manga) or resolve (video / audio)
@@ -534,7 +686,7 @@ export async function smokePlugin(pluginDir, options = {}) {
     runtime.resetCounter();
     if (isBook) {
       const readInput = methodInput({itemId: targetItemId, chapterId: targetChapterId});
-      const content = validateResult('read', await plugin.read(readInput), runtime.effectiveManifest, readInput);
+      const content = validateResult('read', await plugin.read(readInput), runtime.effectiveManifest, readInput, validateOpts);
       if (content.kind === 'ebook') {
         runtime.resetCounter();
         const file = skipMedia ? null : await runtime.probeResource(content.resource, {mediaKind: content.format});
@@ -581,7 +733,7 @@ export async function smokePlugin(pluginDir, options = {}) {
 
     // video / audio
     const resolveInput = methodInput({itemId: targetItemId, chapterId: targetChapterId});
-    const resolved = validateResult('resolve', await plugin.resolve(resolveInput), runtime.effectiveManifest, resolveInput);
+    const resolved = validateResult('resolve', await plugin.resolve(resolveInput), runtime.effectiveManifest, resolveInput, validateOpts);
     if (manifest.mediaType === 'audio' && resolved.sources.length === 0) {
       return {
         summary: `目录/元信息模式（sources=0，fallbackQuery=${resolved.fallbackQuery ?? '无'}）`,
@@ -609,14 +761,15 @@ export async function smokePlugin(pluginDir, options = {}) {
   });
 
   const passed = stages.length === 4 && stages.every(s => s.status === 'passed');
-  return {passed, totalLatencyMs: Date.now() - totalStart, manifest, stages};
+  return {passed, mode, totalLatencyMs: Date.now() - totalStart, manifest, stages};
 }
 
 function printReport(report) {
   const title = report.manifest
     ? `${report.manifest.name} (${report.manifest.id} v${report.manifest.version})`
     : 'Orbis 连接器冒烟测试';
-  console.log(`\n=== Orbis Smoke Test: ${title} ===`);
+  const mode = report.mode || 'sandbox';
+  console.log(`\n=== Orbis Smoke Test [${mode}]: ${title} ===`);
   for (const stage of report.stages) {
     const icon = stage.status === 'passed' ? 'PASS' : 'FAIL';
     const body = stage.status === 'passed'
@@ -633,7 +786,7 @@ function printReport(report) {
       console.log(`        stream: ${stage.primarySource.url}`);
     }
   }
-  console.log(`\n结果: ${report.passed ? 'ALL PASSED (4/4)' : 'FAILED'} · 总耗时 ${report.totalLatencyMs}ms\n`);
+  console.log(`\n结果: ${report.passed ? 'ALL PASSED (4/4)' : 'FAILED'} · 模式 ${mode} · 总耗时 ${report.totalLatencyMs}ms\n`);
 }
 
 async function main(argv) {
@@ -646,6 +799,10 @@ async function main(argv) {
       item: {type: 'string'},
       chapter: {type: 'string'},
       timeout: {type: 'string'},
+      unrestricted: {type: 'boolean'},
+      'no-sandbox': {type: 'boolean'},
+      header: {type: 'string', short: 'H', multiple: true},
+      cookie: {type: 'string'},
       'skip-media': {type: 'boolean'},
       json: {type: 'boolean'},
       help: {type: 'boolean', short: 'h'},
@@ -669,6 +826,12 @@ async function main(argv) {
   if (!Number.isFinite(timeoutMs) || timeoutMs < 1000) {
     throw new Error('--timeout 必须是 >= 1000 的毫秒数');
   }
+  const headers = parseHeaderEntries(values.header ?? []);
+  const cookie = values.cookie ?? '';
+  if (/[\r\n]/.test(cookie)) {
+    throw new Error('--cookie 不能包含换行符');
+  }
+  const unrestricted = Boolean(values.unrestricted || values['no-sandbox']);
 
   const report = await smokePlugin(positionals[0], {
     query: values.query ?? '',
@@ -676,6 +839,9 @@ async function main(argv) {
     itemId: values.item,
     chapterId: values.chapter,
     timeoutMs,
+    unrestricted,
+    headers,
+    cookie,
     skipMedia: Boolean(values['skip-media']),
   });
 

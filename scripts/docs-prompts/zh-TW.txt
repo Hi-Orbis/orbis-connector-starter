@@ -18,21 +18,39 @@ Node.js ≥ 20，僅標準庫。開發宿主不是安全沙箱，執行前審閱
    僅使用標準 ECMAScript 與注入的 host.request、host.html.{select,first,xpath,blocks}、
    host.charset.{encodeComponent,encodeForm}、host.crypto.*、host.random、host.error。
 2. 每個請求、圖片、字幕、媒體串流、登入頁、verifyUrl、Referer 和 Origin 都須命中
-   manifest.permissions.network.origins 的公開 HTTPS 來源。使用精確 origin（無路徑、無尾斜線）
-   或 https://*.sub.example.com（不含根域）；禁止 https://*、HTTP、localhost 和裸 IP。
+   manifest.permissions.network.origins。預設強制有效公網 HTTPS 網域：使用精確 origin
+   （無路徑、無尾斜線）或 https://*.sub.example.com（不含根域）；嚴禁 https://*、
+   內網/私網/回環位址、localhost、裸 IP、過期/錯配憑證及 HTTPS 降級重新導向。
+   舊站相容：僅當使用者在擴充設定中明確開啟「允許明文 HTTP 連線（舊站相容）」後，
+   宿主才允許存取已授權公網網域的明文 HTTP（支援指定連接埠及無帳號憑證的公開 GET/POST，
+   仍絕不傳送帳號 Cookie/Token）。
 3. item.id、chapter.id 用來源穩定標識，不能用標題、陣列下標或臨時流網址。
    detail({itemId}) 必須回傳 id === itemId。分頁從 page: 1 開始，末頁嚴格 nextPage: null，
    不得回傳 0 或 undefined。目錄每頁至多 1000 條，總計至多 10000 個不同 ID。
 4. 可選功能須在 manifest.features 宣告，並在工廠回傳物件中匯出對應函式。
-   browse → latest，filters → filters，lyrics → lyrics，標籤檢索由 search 處理。
-   不偽造授權，不繞過付費或驗證碼。使用 account + loginUi 的官網 WebView 或掃描 QR 碼流程，
-   或拋出 CAPTCHA_REQUIRED / ACCESS_DENIED，驗證網址 verifyUrl 必須在白名單中。
+   browse → latest，filters → filters，lyrics → lyrics，標籤檢索由 search 處理；
+   另有可選方法 accountProfile、library/addToLibrary/removeFromLibrary、related、
+   reviews/comments、danmaku、pollLiveDanmaku/parseLiveDanmaku、resolveShareUrl、checkUpdate、logout。
+   不偽造授權，不繞過付費或驗證碼。登入使用 account + loginUi 的官網 WebView 或掃描 QR 碼流程
+   （多子域憑證透過 cookiesByOrigin 明確分發，禁傳 cf_*/__cf*/_cfuvid 防禦 Cookie）；
+   遇到防刷或 Cloudflare 挑戰時拋出 ACCESS_DENIED / CAPTCHA_REQUIRED 並附白名單內 verifyUrl，
+   由宿主彈出隔離 WebView 抽屜交使用者手動完成驗證，通過後本次記憶體工作階段內同域公開頁面可續讀
+   （不持久化防禦 Cookie，不自動破解/繞過）。
 5. 連載章節用 novel 或 novel-html，read 回傳 kind: 'novel' 和 blocks。整本 EPUB/TXT
    用 templates/novel-ebook，mediaType 仍為 novel；chapters 只列可讀版本，過濾 PDF、
    MOBI 和 AZW3。read 回傳 {kind:'ebook',format:'epub' 或 'txt',resource:{url}}，
    可附不含路徑和控制字元的 filename（最多 255 字元）。由原生閱讀器下載檔案。
    鏡像站使用目前 baseUrl；登入用 account + loginUi 的 webLoginUrl 和 captureWebCookies:true。
    下載使用同源工作階段，不在 resource.headers 寫 Cookie，不把臨時連結當作版本 ID。
+6. 影片 resolve 支援 MP4/FLV/MKV/WebM/QuickTime/MPEG-TS/HLS/DASH（至多 30 條線路），
+   可選 live、liveDanmaku（wss json/length-prefixed-v1 或 poll 降級）、source.audio 與 source.danmaku；
+   直式影片在 metadata 標注 orientation:'portrait'、aspectRatio:'9:16'，清晰度 height 建議填短邊。
+7. 沙箱權限同時保護使用者資產與跨端安全：network.origins 白名單防止外洩其他站點的 Cookie/憑證
+   並阻擋區域網路路由器/NAS 探測；每個外掛使用獨立加密 Vault 隔離工作階段，且無法讀寫本機私密書庫檔案。
+   標準 CMS VOD 介面（type: 0 XML / type: 1 JSON，/provide/vod/）與純資料單倉/多倉清單
+   （sites / lives / urls / storeHouse）宿主已原生支援直接匯入，也可用標準 Orbis video 外掛
+   在沙箱內封裝（解析 $$$ / # 多線路劇集並可選實作 checkUpdate）；宿主僅支援純資料標準介面與
+   受控 JS 沙箱，不執行外部 jar/spider 原生位元組碼，也不內建商業影音站解析介面。
 
 ## 完成前按順序驗證
 
@@ -76,15 +94,23 @@ languages 非空。permissions 僅 network；baseUrl 及 mirrors 如有也要匹
 - 切換鏡像站時以目前 baseUrl 解析詳細資料、登入和下載網址。需要登入時宣告 account，
   用 loginUi 回傳 webLoginUrl 和 captureWebCookies:true，由宿主為同源下載攜帶工作階段。
 - resolve({itemId,chapterId}) → {kind:'video',sources,subtitles:[]} 或 {kind:'audio',sources}。
-- 每條流含 id、label、url、mimeType、expiresAt（Unix 毫秒或 null）。
-- 影片範例 video/mp4，音訊 audio/mpeg，HLS application/vnd.apple.mpegurl；試聽標 trial:true。
-- 401 → AUTH_REQUIRED，403 → ACCESS_DENIED，404 → NOT_FOUND，429 → RATE_LIMITED。
+- 每條流含 id、label、url、mimeType、expiresAt（Unix 毫秒或 null）；影片至多 30 條線路（id ≤ 1024、label ≤ 100）。
+- 影片支援 video/mp4、video/x-flv、video/x-matroska、video/webm、video/quicktime、video/mp2t、application/vnd.apple.mpegurl、application/dash+xml；
+  可附 live、liveDanmaku（wss json/length-prefixed-v1 或 poll）、source.audio（音畫分離）與 source.danmaku；
+  直式影片在 Item/Detail.metadata 標注 orientation:'portrait'、aspectRatio:'9:16'，清晰度 height 建議填短邊（如 720）。
+- 音訊範例 audio/mpeg、HLS application/vnd.apple.mpegurl；試聽標 trial:true。
+- 掃碼登入多子域憑證用 qrLoginPoll.cookiesByOrigin 按已宣告 origin 明確分發；禁傳 cf_*/__cf*/_cfuvid 防禦 Cookie 或保留請求頭。
+- 封裝標準 CMS VOD 介面（/provide/vod/）時，按 $$$ 拆分線路、按 # 與 $ 拆分劇集，校驗播放串流網域命中 origins，可配合 checkUpdate 回傳更新備註；不依賴 jar/spider 位元組碼。
+- 非沙箱 / 寬鬆網路模式（僅單外掛信任或全域關閉網路沙箱後生效）支援 host.http.request 自訂方法（PUT/DELETE/PATCH/HEAD）、自訂協定頭、base64 載荷、followRedirects:false、cookieMode:'manual'|'shared' 與 maxBytes（最高 32 MB）；本機聯調可用 npm run smoke -- plugins/<dir> --unrestricted。
+- 新能力速查：直播互動用 sendDanmaku / liveEmotes / liveDanmaku.emotes 與擴展 DanmakuComment；評論巢狀回覆用 postReview(parentId/replyToId/replyToAuthor) 與 Review.replies；漫畫重排用 Resource.imageTransform 與 imageTransform/decodeImage；大規模篩選用 FilterGroup.optionGroups 與 {keep:true}。
+- 401 → AUTH_REQUIRED，403 → ACCESS_DENIED（防刷/Cloudflare 挑戰可附白名單 verifyUrl），404 → NOT_FOUND，429 → RATE_LIMITED。
 
 ## 診斷
 BAD_INPUT 檢查輸入；UNSUPPORTED_METHOD 核對功能；OUTPUT_INVALID 核對回傳結構。
-PERMISSION_DENIED 核對網域；NETWORK_ERROR 檢查網路；HTTP_ERROR 檢查狀態碼。
+PERMISSION_DENIED 核對網域（舊站 HTTP 需使用者手動開啟相容開關）；NETWORK_ERROR 檢查網路；HTTP_ERROR 檢查狀態碼。
 TIMEOUT 檢查回應時間；CANCELLED 停止請求；RATE_LIMITED 遵守 retryAfterMs。
-AUTH_REQUIRED 請登入；CAPTCHA_REQUIRED 交由使用者驗證；ACCESS_DENIED 停止存取。
+AUTH_REQUIRED 請登入；CAPTCHA_REQUIRED 交由使用者驗證；ACCESS_DENIED 停止存取或觸發隔離 WebView 驗證抽屜。
+SOURCE_ERROR 上游異常；UNSUPPORTED_MEDIA 格式不支援；PAYMENT_REQUIRED / VIP_REQUIRED 需來源權益。
 NOT_FOUND 核對來源 ID；PARSE_ERROR 更新去識別化樣本與欄位映射。
 
 輸出：依次給出 manifest.json 和 index.js 兩個完整程式碼塊，不要省略實作或輸出 TypeScript。

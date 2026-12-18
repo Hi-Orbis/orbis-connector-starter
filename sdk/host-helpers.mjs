@@ -1,5 +1,5 @@
 import {createFixtureHtml} from './fixture-html.mjs';
-import {browserUrlMatches, originMatches} from './validate.mjs';
+import {browserUrlMatches, originMatches, unrestrictedUrlMatches} from './validate.mjs';
 import {createHash, createHmac, createCipheriv, createDecipheriv, randomBytes} from 'node:crypto';
 import {inflateSync, inflateRawSync} from 'node:zlib';
 
@@ -141,18 +141,229 @@ function component(text, charset = 'utf-8', form = false) {
   }).join('');
 }
 
+const UNRESTRICTED_METHODS = new Set(['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'HEAD']);
+const HEADER_TOKEN = /^[a-z0-9!#$%&'*+.^_`|~-]+$/i;
+const FORBIDDEN_UNRESTRICTED_HEADERS = new Set(['host', 'connection', 'content-length', 'transfer-encoding']);
+const MAX_UNRESTRICTED_BYTES = 32 * 1024 * 1024;
+
+function extractSetCookies(response) {
+  if (Array.isArray(response?.setCookies)) return response.setCookies.map(String);
+  for (const [k, v] of Object.entries(response?.headers ?? {})) {
+    if (k.toLowerCase() !== 'set-cookie') continue;
+    if (Array.isArray(v)) return v.map(String);
+    if (typeof v === 'string' && v.length > 0) return [v];
+  }
+  return [];
+}
+
+function storeCookies(jar, scopeKey, setCookies) {
+  if (!setCookies.length) return;
+  let bag = jar.get(scopeKey);
+  if (!bag) { bag = new Map(); jar.set(scopeKey, bag); }
+  for (const line of setCookies) {
+    const first = String(line).split(';')[0] || '';
+    const eq = first.indexOf('=');
+    if (eq <= 0) continue;
+    const name = first.slice(0, eq).trim();
+    const val = first.slice(eq + 1).trim();
+    if (!name) continue;
+    if (!val) bag.delete(name);
+    else bag.set(name, val);
+  }
+}
+
+function readCookies(jar, scopeKey) {
+  const bag = jar.get(scopeKey);
+  if (!bag || bag.size === 0) return '';
+  return [...bag.entries()].map(([k, v]) => `${k}=${v}`).join('; ');
+}
+
 /**
  * Offline host for trusted developer tests. Supply a fixture function returning
  * {status, headers, body: string | Uint8Array}; it never defaults to fetch.
  * Pass the manifest to check request and manual verification URLs against its origins.
+ * Set unrestricted: true to simulate Orbis's relaxed / non-sandbox network mode.
  */
-export function createTestHost({request, manifest} = {}) {
-  const allowed = (url, matches = originMatches) => typeof url === 'string' && URL.canParse(url) &&
-    matches(manifest?.permissions.network.origins ?? [new URL(url).origin], url);
+export function createTestHost({request, manifest, unrestricted = false, manageCookies = true} = {}) {
+  const allowed = (url, matches = originMatches) => {
+    if (unrestricted) return unrestrictedUrlMatches(url);
+    return typeof url === 'string' && URL.canParse(url) &&
+      matches(manifest?.permissions.network.origins ?? [new URL(url).origin], url);
+  };
+  const cookieJar = new Map();
+
+  async function hostRequest(input) {
+    if (!input || typeof input !== 'object') throw error('BAD_INPUT', '请求参数必须是对象');
+    if (!allowed(input.url)) {
+      throw error('PERMISSION_DENIED', unrestricted ? '仅允许合法的 http(s) 地址' : '域名未获授权');
+    }
+    const rawMethod = input.method ?? 'GET';
+    const method = unrestricted ? String(rawMethod).toUpperCase() : rawMethod;
+    if (unrestricted) {
+      if (!UNRESTRICTED_METHODS.has(method)) throw error('PERMISSION_DENIED', '不支持的 HTTP 方法：' + rawMethod);
+    } else if (!['GET', 'POST'].includes(method)) {
+      throw error('PERMISSION_DENIED', '仅支持 GET 或 POST');
+    }
+
+    const bodyEncoding = input.bodyEncoding ?? 'utf8';
+    const responseEncoding = input.responseEncoding ?? 'utf8';
+    const followRedirects = input.followRedirects ?? true;
+    const cookieMode = input.cookieMode ?? 'isolated';
+
+    if (!['utf8', 'base64'].includes(bodyEncoding)) throw error('BAD_INPUT', '无效的 bodyEncoding：' + bodyEncoding);
+    if (!['utf8', 'base64'].includes(responseEncoding)) throw error('BAD_INPUT', '无效的 responseEncoding：' + responseEncoding);
+    if (typeof followRedirects !== 'boolean') throw error('BAD_INPUT', 'followRedirects 必须是布尔值');
+    if (!['isolated', 'manual', 'shared'].includes(cookieMode)) throw error('BAD_INPUT', '无效的 cookieMode：' + cookieMode);
+
+    if (!unrestricted) {
+      if (bodyEncoding !== 'utf8' || responseEncoding !== 'utf8') {
+        throw error('PERMISSION_DENIED', '默认沙箱模式不支持二进制 base64 载荷，请在非沙箱模式使用');
+      }
+      if (followRedirects === false) {
+        throw error('PERMISSION_DENIED', '默认沙箱模式不支持禁用自动重定向');
+      }
+      if (cookieMode !== 'isolated') {
+        throw error('PERMISSION_DENIED', '默认沙箱模式仅支持 isolated Cookie 模式');
+      }
+    }
+
+    if (input.maxBytes !== undefined) {
+      if (!Number.isSafeInteger(input.maxBytes) || input.maxBytes <= 0 || input.maxBytes > MAX_UNRESTRICTED_BYTES) {
+        throw error('BAD_INPUT', 'maxBytes 必须在 1 到 33554432 字节之间');
+      }
+      if (!unrestricted && input.maxBytes > 8 * 1024 * 1024) {
+        throw error('PERMISSION_DENIED', '默认沙箱模式 maxBytes 不能超过 8 MiB');
+      }
+    }
+
+    if (input.body !== undefined) {
+      if (typeof input.body !== 'string') throw error('BAD_INPUT', '请求体必须是字符串');
+      if (bodyEncoding === 'base64') {
+        try { cryptoBytes(input.body, 'base64'); }
+        catch { throw error('BAD_INPUT', '请求体不是有效的 base64 编码'); }
+      }
+    }
+
+    const reqHeaders = {};
+    for (const [key, value] of Object.entries(input.headers ?? {})) {
+      const lower = key.toLowerCase();
+      if (typeof value !== 'string' || /[\r\n]/.test(value)) throw error('PERMISSION_DENIED', '无效的请求头');
+      if (unrestricted) {
+        if (!HEADER_TOKEN.test(key) || FORBIDDEN_UNRESTRICTED_HEADERS.has(lower) || lower.startsWith('proxy-') || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(value)) {
+          throw error('PERMISSION_DENIED', '无效的请求头：' + key);
+        }
+        if (['referer', 'origin'].includes(lower) && !unrestrictedUrlMatches(value)) {
+          throw error('PERMISSION_DENIED', '请求头中的地址无效');
+        }
+      } else if (['referer', 'origin'].includes(lower) && !allowed(value)) {
+        throw error('PERMISSION_DENIED', '请求头中的域名未获授权');
+      }
+      reqHeaders[key] = value;
+    }
+
+    if (input.charset !== undefined) checkCharset(input.charset);
+    if (!request) throw new Error('No offline request fixture for ' + input.url);
+
+    let currentUrl = input.url;
+    let currentMethod = method;
+    let currentBody = input.body;
+    let response;
+
+    for (let hop = 0; hop < 6; hop++) {
+      const origin = new URL(currentUrl).origin;
+      const scopeKey = cookieMode === 'shared' ? '__shared__' : origin;
+      const effectiveHeaders = {...reqHeaders};
+      if (unrestricted && manageCookies && cookieMode !== 'manual') {
+        const hasCookie = Object.keys(effectiveHeaders).some(k => k.toLowerCase() === 'cookie');
+        const stored = readCookies(cookieJar, scopeKey);
+        if (!hasCookie && stored) effectiveHeaders.Cookie = stored;
+      }
+
+      const callInput = unrestricted
+        ? {
+          ...input,
+          url: currentUrl,
+          method: currentMethod,
+          headers: effectiveHeaders,
+          body: currentBody,
+          bodyEncoding,
+          responseEncoding,
+          followRedirects,
+          cookieMode,
+        }
+        : input;
+
+      response = await request(callInput);
+      const setCookies = extractSetCookies(response);
+      if (unrestricted && manageCookies && cookieMode !== 'manual') {
+        storeCookies(cookieJar, scopeKey, setCookies);
+      }
+
+      const rawHeaders = {};
+      for (const [k, v] of Object.entries(response.headers ?? {})) {
+        rawHeaders[k.toLowerCase()] = Array.isArray(v) ? v.join(', ') : String(v);
+      }
+
+      if (unrestricted && manageCookies && followRedirects && [301, 302, 303, 307, 308].includes(response.status) && rawHeaders.location) {
+        if (hop === 5) throw error('HTTP_ERROR', '重定向次数超过 5 次限制');
+        const nextUrl = new URL(rawHeaders.location, currentUrl).href;
+        if (!unrestrictedUrlMatches(nextUrl)) throw error('PERMISSION_DENIED', '拒绝跳转到非法地址：' + nextUrl);
+        currentUrl = nextUrl;
+        if (response.status === 303 || ((response.status === 301 || response.status === 302) && currentMethod === 'POST')) {
+          currentMethod = 'GET';
+          currentBody = undefined;
+        }
+        continue;
+      }
+
+      let body = response.body;
+      if (input.maxBytes !== undefined) {
+        const byteLen = body instanceof Uint8Array
+          ? body.byteLength
+          : typeof body === 'string'
+            ? Buffer.byteLength(body, 'utf8')
+            : 0;
+        if (byteLen > input.maxBytes) throw error('HTTP_ERROR', `响应体超出 maxBytes (${input.maxBytes}) 限制`);
+      }
+
+      if (responseEncoding === 'base64') {
+        if (body instanceof Uint8Array) {
+          body = Buffer.from(body).toString('base64');
+        } else if (typeof body === 'string') {
+          body = Buffer.from(body, 'utf8').toString('base64');
+        } else {
+          body = '';
+        }
+      } else if (body instanceof Uint8Array) {
+        const encoding = input.charset ?? /charset\s*=\s*["']?([\w-]+)/i.exec(rawHeaders['content-type'] ?? '')?.[1] ?? 'utf-8';
+        body = encoding === 'latin1' ? Buffer.from(body).toString('latin1') : new TextDecoder(encoding).decode(body);
+      } else if (body === undefined || body === null) {
+        body = '';
+      }
+
+      if (unrestricted) {
+        return {
+          status: response.status,
+          url: response.url ?? response.finalUrl ?? currentUrl,
+          headers: rawHeaders,
+          setCookies,
+          protocol: response.protocol ?? 'http/1.1',
+          body,
+        };
+      }
+
+      const headers = Object.fromEntries(Object.entries(rawHeaders)
+        .filter(([k]) => ['content-type', 'retry-after', 'etag', 'last-modified'].includes(k)));
+      return {status: response.status, headers, body};
+    }
+
+    throw error('HTTP_ERROR', '重定向次数超过 5 次限制');
+  }
+
   return {
     error(code, message, extra) {
       if (extra?.verifyUrl !== undefined && !allowed(extra.verifyUrl, browserUrlMatches)) {
-        return error('PERMISSION_DENIED', 'verifyUrl 必须是已授权的 HTTPS 页面');
+        return error('PERMISSION_DENIED', unrestricted ? 'verifyUrl 必须是合法的 http(s) 页面' : 'verifyUrl 必须是已授权的 HTTPS 页面');
       }
       return error(code, message, extra);
     },
@@ -160,7 +371,7 @@ export function createTestHost({request, manifest} = {}) {
       if (!Number.isInteger(size) || size < 0 || size > 65536) throw error('BAD_INPUT', '随机字节数无效');
       return Uint8Array.from(randomBytes(size)).buffer;
     },
-    html: createFixtureHtml(error, allowed),
+    html: createFixtureHtml(error, allowed, unrestricted),
     crypto: Object.fromEntries(Object.entries(cryptoMethods).map(([name, fn]) => [name, async (...args) => {
       try { return fn(...args); }
       catch { throw error('BAD_INPUT', '加密或解码参数无效'); }
@@ -172,25 +383,8 @@ export function createTestHost({request, manifest} = {}) {
         return Object.entries(fields).map(([k, v]) => component(k, charset, true) + '=' + component(v, charset, true)).join('&');
       },
     },
-    async request(input) {
-      if (!allowed(input.url)) throw error('PERMISSION_DENIED', '域名未获授权');
-      if (!['GET', 'POST'].includes(input.method ?? 'GET')) throw error('PERMISSION_DENIED', '仅支持 GET 或 POST');
-      for (const [key, value] of Object.entries(input.headers ?? {})) {
-        if (typeof value !== 'string' || /[\r\n]/.test(value)) throw error('PERMISSION_DENIED', '无效的请求头');
-        if (['referer', 'origin'].includes(key.toLowerCase()) && !allowed(value)) throw error('PERMISSION_DENIED', '请求头中的域名未获授权');
-      }
-      if (input.charset !== undefined) checkCharset(input.charset);
-      if (!request) throw new Error('No offline request fixture for ' + input.url);
-      const response = await request(input);
-      const headers = Object.fromEntries(Object.entries(response.headers ?? {}).map(([k, v]) => [k.toLowerCase(), v])
-        .filter(([k]) => ['content-type', 'retry-after', 'etag', 'last-modified'].includes(k)));
-      let body = response.body;
-      if (body instanceof Uint8Array) {
-        const encoding = input.charset ?? /charset\s*=\s*["']?([\w-]+)/i.exec(headers['content-type'])?.[1] ?? 'utf-8';
-        body = encoding === 'latin1' ? Buffer.from(body).toString('latin1') : new TextDecoder(encoding).decode(body);
-      }
-      return {status: response.status, headers, body};
-    },
+    request: hostRequest,
+    http: {request: hostRequest},
   };
 }
 /** Wrap a native-style request bridge; normal offline tests can use createTestHost.
@@ -214,7 +408,7 @@ export function createBridgeHost(native) {
   const charset = (operation, fields) => local('fanfan_charset', operation, fields);
   const crypt = (operation, fields) => local('fanfan_crypto', operation, fields);
   return {
-    request, error,
+    request, http: {request}, error,
     random: native.random?.bind(native),
     html: {
       select: (content, selector) => html('select', content, selector),

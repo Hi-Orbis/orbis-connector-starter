@@ -11,6 +11,8 @@
 7. [測試、實際連線與疑難排解](#test)
 8. [發布免費訂閱來源目錄](#publish)
 9. [既有單一檔案 JavaScript 擴充套件的相容性](#compat)
+10. [標準 CMS VOD 介面（XML/JSON）與純資料媒體清單](#cms-vod)
+11. [非沙箱寬鬆模式與自建請求規範指南](#unrestricted)
 
 <a id="start"></a>
 
@@ -25,7 +27,7 @@ npm run create -- --template novel --id org.example.books \
   --name "我的書庫" --origin https://books.example.com --out plugins/my-books
 ```
 
-這裡選 `novel`，可直接配合第 7 節的離線測試。範例網域不提供介面，聯網前換成自己的 HTTPS 網域、作者和許可證。保留反向網域格式的 ID、`apiVersion: "0.1"` 和 `entry: "index.js"`。站點 API、封面、字幕和媒體 CDN 都需要宣告相應的 origin：`https://img.example.com` 或確有必要時用 `https://*.img.example.com`。萬用字元匹配子域，不涵蓋根網域或非預設連接埠；App 只允許可用的公網 HTTPS 網域。
+這裡選 `novel`，可直接配合第 7 節的離線測試。範例網域不提供介面，聯網前換成自己的 HTTPS 網域、作者和許可證。保留反向網域格式的 ID、`apiVersion: "0.1"` 和 `entry: "index.js"`。站點 API、封面、字幕和媒體 CDN 都需要宣告相應的 origin：`https://img.example.com` 或確有必要時用 `https://*.img.example.com`。萬用字元匹配子域，不涵蓋根網域或非預設連接埠。宿主預設強制有效公網 HTTPS 網域（嚴禁內網/私網/回環 IP、裸 IP、過期/錯配憑證及 HTTPS 降級重新導向）；**舊站明文 HTTP 相容**：僅當使用者在擴充設定中明確開啟「允許明文 HTTP 連線（舊站相容）」後，宿主才允許存取已授權公網網域的明文 HTTP（支援指定連接埠及無帳號憑證的公開 GET/POST 請求，仍絕不傳送帳號 Cookie 或 Token）。
 
 | 時間 | 做什麼 |
 | --- | --- |
@@ -40,7 +42,7 @@ npm run create -- --template novel --id org.example.books \
 | [novel](../templates/novel/index.js) | 將 JSON 的清單、詳細資料、章節欄位和 API 路徑映射到穩定 ID | `read` 回傳 `{kind:'novel',blocks:[{type:'paragraph',text:'一段正文'}]}` |
 | [novel-ebook](../templates/novel-ebook/index.js) | 映射書目搜尋、詳細資料頁下載連結、鏡像站和登入網址 | `read` 回傳 `kind: 'ebook'`，由原生閱讀器開啟整本 EPUB 或 TXT |
 | [manga](../templates/manga/index.js) | 將每話的圖片和必要的 Referer 按頁序映射；在清單加入 CDN | `read` 回傳 `{kind:'manga',pages:[{url:'https://img.example.com/page-1.jpg'}]}` |
-| [video](../templates/video/index.js) | 把一季、一集與線路分開；`resolve` 放 MP4、HLS 或 DASH，字幕獨立列出；沒有字幕回傳 `[]` | 一集內容可切到真實可用線路 |
+| [video](../templates/video/index.js) | 把一季、一集與線路分開；`resolve` 支援 MP4、FLV、MKV、WebM、QuickTime、MPEG-TS、HLS 或 DASH，可附直播/即時彈幕與直式影片中繼資料，字幕獨立列出（無字幕回傳 `[]`） | 一集或直播間可切到真實可用線路 |
 | [audio](../templates/audio/index.js) | 把專輯、歌單和曲目區分開；`resolve` 給真實授權音訊，`durationMs` 用毫秒 | 一首曲能完整播放，或明確標記試聽 `trial:true` |
 
 `search({query,page,filter})`、`detail({itemId})`、`chapters({itemId,page})` 是共同入口。清單和目錄用 `{items,nextPage}`，從第 1 頁開始，末頁寫 `null`。作品、章、集、曲的 ID 使用來源的穩定標識，不用標題、陣列下標或臨時播放 URL。目錄每頁最多 1,000 條，總計最多 10,000 個不同 ID。加了 `browse`、`filters`、`lyrics` 等清單功能時，應實作對應方法；詳細資料 ID 與輸入必須一致。完整欄位見 [型別契約](../sdk/fanfan.d.ts)。
@@ -75,6 +77,15 @@ TXT 使用 `format: 'txt'` 和對應檔案網址。`filename` 可省略；填寫
 
 **驗收。** `smoke` 預設抽查檔案開頭，`--skip-media` 只檢查回傳契約，不請求檔案。CLI 不繼承手機登入狀態。登入書庫還要在 App 中選中同一版本，確認能實際開啟。
 
+### 為什麼沙箱權限不僅為上架，更是保護使用者資產？
+
+Orbis 在 iOS（JavaScriptCore）與 Android（QuickJS）上執行同一套最小權限模型。這些限制不是為了提高開發門檻，而是為了在安裝第三方連接器時直接守護你的帳號、家庭網路與個人資料：
+
+- **網域白名單（`network.origins`）防竊取其他站點憑證**：指令碼發起的每一次請求、圖片、字幕、播放串流與驗證跳轉都必須在白名單內，且經宿主核對網域與 DNS。惡意指令碼既無法將資料靜默外傳到未宣告的伺服器，也無法借你的網路環境套取其他網站的 Cookie 或登入狀態。
+- **阻斷私網與區域網路探測**：預設強制公網 HTTPS，並攔截 `localhost`、`*.local`、`*.lan`、回環位址、私有網段與裸 IP，防止第三方指令碼掃描你的家庭路由器管理頁、NAS、智慧家庭閘道器或公司內網服務。
+- **獨立加密 Vault 隔離**：每個外掛的帳號憑證與工作階段單獨存放在系統級加密儲存空間中，按宣告的 origin 隔離。A 外掛永遠無法讀取 B 外掛的權杖，防禦 Cookie（`cf_*` / `__cf*` / `_cfuvid`）也不會被持久化保存。
+- **禁止讀寫本機私密書庫檔案**：沙箱沒有 `fs`、環境變數或本機檔案路徑存取能力。你匯入的本機 EPUB/TXT 原件、閱讀筆記、標記註記、播放進度與相簿檔案，連接器完全不可見，也無法竄改或外傳。
+
 <a id="features"></a>
 
 ## 2. 選用功能對照表：manifest.features
@@ -88,11 +99,11 @@ TXT 使用 `format: 'txt'` 和對應檔案網址。`filename` 可省略；填寫
 | `tags` | 作品回傳 `tags` 和標籤名到穩定 ID 的 `tagIds` |
 | `authorSearch` | `search({field:'author',authorId,query,page})`；同名作者用作品的穩定 `authorId` 區分 |
 | `tagSearch` | `search({field:'tag',tagId,query,page})`；優先用 `tagIds` 對應的 ID |
-| `account` | 使用宿主預設憑證表單，或按第 5 節提供 `loginUi`、`login`、`profile` / `account` |
-| `accountProfile` | `accountProfile()` 只讀資料：`signedIn`、`displayName`、`handle`、`avatarUrl`、`tierLabel`、`vipActive`、`vipExpiresAt`、`quotaSummary` |
-| `library` | `library({page})` 讀取遠端收藏，未登入拋 `AUTH_REQUIRED` |
-| `bookshelf` | `addToLibrary({itemId})` 加入遠端書架 |
-| `removeFromLibrary` | `removeFromLibrary({itemId})` 移出遠端書架；與讀取、加入分別宣告 |
+| `account` | 使用宿主預設憑證表單，或按第 5 節提供 `loginUi`、`login`、`logout`、`profile` / `account` 及原生掃碼 `qrLoginStart` / `qrLoginPoll` |
+| `accountProfile` | `accountProfile()` 唯讀富資料卡：`signedIn`、`displayName`、`handle`、`avatarUrl`、`tierLabel`、`vipActive`、`vipExpiresAt`、`quotaSummary` |
+| `library` | `library({page})` 讀取遠端個人庫/收藏，未登入拋 `AUTH_REQUIRED` |
+| `bookshelf` | `addToLibrary({itemId})` 加入遠端書架/個人庫 |
+| `removeFromLibrary` | `removeFromLibrary({itemId})` 移出遠端書架/個人庫；與讀取、加入分別宣告，實現雲端雙向管理 |
 | `related` | `related({itemId,relation,page})` 分頁列出關聯作品，無寫入 |
 | `recommend` | `recommend({itemId})` 提交一次推薦，不用於讀取關聯作品 |
 | `reviews` | `reviews({itemId,page})` 讀取書評；有回復時提供 `threadId`，再傳回同一方法 |
@@ -103,10 +114,10 @@ TXT 使用 `format: 'txt'` 和對應檔案網址。`filename` 可省略；填寫
 | `likeReview` | `likeReview({itemId,reviewId,liked})` 設定目標狀態；章評或回復可帶 `chapterId`、`threadId` |
 | `checkIn` | `checkIn()` 由使用者發起簽到，不在讀取資料時執行 |
 | `lyrics` | `lyrics({itemId,chapterId})` 回傳歌詞和格式 |
-| `comments` | `comments({itemId,chapterId,page})` 回傳曲評、影片或章節短評 `{items,nextPage}` |
-| `danmaku` | `searchDanmaku({query,episode})` 回傳 `{animes}`，每項含 `animeId,animeTitle,episodes`；`getDanmaku({episodeId})` 回傳例如 `{comments:[{timeMs:1200,text:'海風'}]}` |
+| `comments` | `comments({itemId,chapterId,page})` 回傳曲評、影片或章節短評 `{items,nextPage,hasMore}`，支援分頁遞增 |
+| `danmaku` | `searchDanmaku({query,episode})` 回傳 `{animes}`，每項含 `animeId,animeTitle,episodes`；`getDanmaku({episodeId})` 回傳例如 `{comments:[{timeMs:1200,text:'海風'}]}`；隨選亦可由 `VideoContent.danmaku` / `source.danmaku` 提供，直播即時彈幕見第 4 節 |
 
-書評頁回傳 `{items,nextPage}`。每條至少有 `id,author,content`，可附 `liked,likeCount,spoiler,sort`。寫操作等伺服器端確認後再回傳 `{ok:true}`。下面是聯動篩選範例，放在工廠回傳的物件裡；將選項鍵而非顯示名傳給上游，切換分類時忽略已失效的舊選項。
+書評頁回傳 `{items,nextPage}`。每條至少有 `id,author,content`，可附 `liked,likeCount,spoiler,sort`。寫操作等伺服器端確認後再回傳 `{ok:true}`。另有無需單獨在 `features` 宣告的可選擴充方法：`checkUpdate({itemId,url})` 回傳輕量更新摘要 `{update}`；`resolveShareUrl({url,shareUrl})` 解析獲授權的影片分享連結；`pollLiveDanmaku` / `parseLiveDanmaku` 配合直播即時彈幕；`logout()` 執行遠端登出。下面是聯動篩選範例，放在工廠回傳的物件裡；將選項鍵而非顯示名傳給上游，切換分類時忽略已失效的舊選項。
 
 ```js
 async filters({filter = {}}) {
@@ -218,7 +229,7 @@ return {items:[
 ], nextPage:null};
 ```
 
-在 `resolve` 按 `chapterId` 取流，MP4、HLS 和 DASH 分別用 `video/mp4`、`application/vnd.apple.mpegurl` 和 `application/dash+xml`。過期時間為 Unix 毫秒，未知寫 `null`。沒有字幕時回傳空陣列。若提供 `resolveShareUrl`，僅解析授權分享連結並回傳同樣的影片結構。
+在 `resolve` 按 `chapterId` 取流（影片最多 30 條線路，`id` ≤ 1,024 字元，`label` ≤ 100 字元），支援 8 種 MIME：`video/mp4`、`video/x-flv`、`video/x-matroska`、`video/webm`、`video/quicktime`、`video/mp2t`、`application/vnd.apple.mpegurl`（HLS）和 `application/dash+xml`（DASH）。音畫分離流可在單條 `source` 附 `audio`（支援 `initRange`、`indexRange`、`codecs`），也可附單線路 `danmaku` 及 `quality`、`line`、`height`、`bandwidth`、`trial`。過期時間為 Unix 毫秒，未知寫 `null`。沒有字幕時回傳空陣列。若提供 `resolveShareUrl`，僅解析授權分享連結並回傳同樣的影片結構。
 
 ```js
 return {kind:'video', sources:[{id:'hd', label:'高清', expiresAt:null,
@@ -234,6 +245,25 @@ return {kind:'video', sources:[{id:'hd', label:'高清', expiresAt:null,
 return {kind:'audio', previewOnly:true, fallbackQuery:'海風 林',
   sources:[{id:'clip', label:'試聽', trial:true, expiresAt:null,
     url:'https://media.example.com/clip.mp3', mimeType:'audio/mpeg'}]};
+```
+
+### 直播、即時彈幕與直式影片
+
+直播內容在章節與播放結果中明確宣告 `live: true`（`Chapter.live`、`VideoContent.live` 或單線路 `source.live`），多畫質/多線路可同時提供 HLS（`application/vnd.apple.mpegurl`）與 FLV（`video/x-flv`）。在影片發現目錄中，可透過 `filters` / `latest` 提供直播頻道，以便用戶端按 `VideoCatalogChannel.live` 規則辨識直播分區。即時彈幕可在 `VideoContent.liveDanmaku`（頂層預設）或 `source.liveDanmaku`（線路級覆寫）設定：優先原生 `mode: 'websocket'`（`wss://` 須命中白名單 origin，支援 `framing: 'json' | 'length-prefixed-v1'`、`initMessages`、`heartbeat` 及 `usePluginParser: true` 配合 `parseLiveDanmaku({frames})` 自訂解包）；無 WebSocket 時可降級為 `mode: 'poll'`，由宿主按 `intervalMs` 呼叫 `pollLiveDanmaku({itemId,chapterId,cursor})`。直式短劇/直式影片在 `Item.metadata` / `Detail.metadata` 中標注 `orientation: 'portrait'` 與 `aspectRatio: '9:16'` 以啟用智慧沉浸劇場流，且直式線路的 `height` 建議填寫**短邊**（例如 720×1280 填 `720`），避免被誤判為超清橫式流。
+
+```js
+// 直式作品 metadata：orientation:'portrait', aspectRatio:'9:16'
+return {
+  kind: 'video', live: true,
+  liveDanmaku: {
+    mode: 'websocket', url: 'wss://live.example.com/sub', framing: 'length-prefixed-v1',
+    initMessages: [{data: '00000010', encoding: 'hex'}],
+    heartbeat: {data: 'aGk=', encoding: 'base64', intervalMs: 30000}, usePluginParser: true,
+  }, // 降級輪詢時改為 {mode:'poll', intervalMs:4000} 並匯出 pollLiveDanmaku
+  sources: [{id: 'live-hd', label: '高清 720P', line: '主線', quality: '720p', height: 720,
+    live: true, url: 'https://live.example.com/room.flv', mimeType: 'video/x-flv', expiresAt: null}],
+  subtitles: [],
+};
 ```
 
 <a id="login"></a>
@@ -281,7 +311,7 @@ async profile() {
 },
 ```
 
-WebView 在已批准的 HTTPS 範圍內捕獲指定 Cookie；所有登入頁和探測頁應在清單中。多個 Cookie 預設都需出現，只有站點協定明確允許任選一個時才加 `requireAnyCookie: true`。Cookie 捕獲完成後仍要通過 `profile()` 檢查，不能把 WebView 關閉或看到 Cookie 等同於登入成功。不要借連接器收集其他域、過閘道驗證所用的 Cookie 或使用者主帳號密碼。
+WebView 在已批准的 HTTPS 範圍內捕獲指定 Cookie；所有登入頁和探測頁應在清單中。需要桌面頁 UA 時可附 `webDesktopUserAgent`（配合 `webLoginDesktopUrl`）。多個 Cookie 預設都需出現，只有站點協定明確允許任選一個時才加 `requireAnyCookie: true`。Cookie 捕獲完成後仍要通過 `profile()` 檢查，不能把 WebView 關閉或看到 Cookie 等同於登入成功；`login()` 回傳的布爾狀態相容 `loggedIn`、`success` 或 `ok`，登出時可實作 `logout()`。若需顯示頭像、等級或到期時間等富資料卡，另宣告 `accountProfile` 並回傳唯讀 `SourceAccountProfile`。不要借連接器收集其他域、過閘道驗證所用的 Cookie 或使用者主帳號密碼。
 
 ### 原生 QR 碼登入：發起、等待、確認
 
@@ -317,7 +347,7 @@ function qrMethods(host) {
 }
 ```
 
-宿主展示二維碼並輪詢，無需在腳本裡開計時器。`expiresIn` 單位為秒，上限 900，非正值表示已過期。`scanned` 只表示已掃描 QR 碼；等待使用者確認，過期則重新發起。跨呼叫狀態可用 `context` 傳遞，不依賴全域變數。
+宿主展示二維碼並輪詢，無需在腳本裡開計時器。`expiresIn` 單位為秒，上限 900，非正值表示已過期。`scanned` 只表示已掃描 QR 碼；等待使用者確認，過期則重新發起。跨呼叫狀態可用 `context` 傳遞，不依賴全域變數。**多子域 Cookie 分發最佳實踐**：若上游的登入中心、主站 API 與直播/媒體介面分屬不同子域（如 `https://api.example.com` 與 `https://live.example.com`），可在 `qrLoginPoll` 確認結果中回傳 `cookiesByOrigin`，按已宣告的各個 origin 明確寫入對應工作階段 Cookie（字串或鍵值物件），避免主域憑證無法在子域生效；嚴禁在 `cookie`、`cookies`、`cookiesByOrigin` 中寫入 `cf_*`、`__cf*`、`_cfuvid` 等瀏覽器防禦 Cookie，也嚴禁在 `headers` 中寫入 `Host`、`Connection`、`Content-Length`、`Transfer-Encoding`、`Range`、`Accept-Encoding` 或 `Proxy-*` 等保留標頭。
 
 ### 表單、圖片驗證碼與受限驗證頁
 
@@ -333,7 +363,7 @@ async loginUi() {
 },
 ```
 
-伺服器端明確要求人工驗證時，拋出下列錯誤交給使用者在可見 WebView 完成。只用已批准的同源驗證網址，不採信任意跳轉參數。普通權限不足用 `ACCESS_DENIED`，沒有合法驗證頁就省略 `verifyUrl`，不要自動破解或迴圈重試。
+伺服器端明確要求人工驗證或觸發防刷 / Cloudflare 安全挑戰時，拋出 `ACCESS_DENIED`（或 `CAPTCHA_REQUIRED`）並附上已宣告白名單內的同源 `verifyUrl`：宿主會彈出內建的**隔離 WebView 安全驗證抽屜**，交由**使用者本人手動完成驗證**。驗證通過後，本次記憶體工作階段內同域公開頁面請求可複用該隔離 WebView 工作階段續讀；防禦 Cookie 僅存於本次記憶體工作階段，不持久化落盤，絕不自動破解或繞過驗證。不採信任意跳轉參數；普通權限不足且無合法驗證頁時省略 `verifyUrl`，不要迴圈重試。
 
 ```js
 throw host.error('CAPTCHA_REQUIRED', '請在官網完成驗證',
@@ -457,7 +487,7 @@ npm run pack -- plugins/my-books my-books.zip
 | `npm run smoke -- <外掛程式目錄> [--query=詞] [--settings='{...}']` | **一鍵 4 階段實際連線測試**：1) 清單與語法 + VM 沙箱驗證；2) `latest` / `search`；3) `detail` + 封面圖 HTTP 探測 + `chapters`；4) `read` / `resolve` + 電子書檔案、首圖或影音流探測 | 寫完或修完真實站點連接器、封裝安裝前 |
 | `npm run pack -- <外掛程式目錄> [輸出.zip]` | 僅檢查清單和 JS 語法並封裝根目錄的 `manifest.json` 與 `index.js`（不執行腳本） | 確認測試通過、準備匯入手機時 |
 
-`smoke` 在無 `fetch`/`URL`/`Buffer`/`process` 的 Node VM 隔離上下文中執行連接器，並強制檢查 Orbis 真實的請求頭白名單（發送自訂請求頭須在 `manifest.features` 中宣告 `account`）與網域授權，幫助你在安裝到手機前就發現沙箱相容問題。常用選項還包括 `--item=<id>`、`--chapter=<id>`、`--timeout=15000`、`--skip-media` 與 `--json`。不要用離線或實際連線宿主執行來源不明的未審查腳本。
+`smoke` 在無 `fetch`/`URL`/`Buffer`/`process` 的 Node VM 隔離上下文中執行連接器，並強制檢查 Orbis 真實的請求頭白名單（發送自訂請求頭須在 `manifest.features` 中宣告 `account`）與網域授權，幫助你在安裝到手機前就發現沙箱相容問題。常用選項還包括 `--item=<id>`、`--chapter=<id>`、`--timeout=15000`、`--skip-media` 與 `--json`；需要測試本機服務或自建 HTTP 協定堆疊時，可加 `--unrestricted`（或 `--no-sandbox`）搭配 `--header` 與 `--cookie`（詳見[第 11 章](#unrestricted)）。不要用離線或實際連線宿主執行來源不明的未審查腳本。
 
 | 場景 | Orbis 中如何安裝 |
 | --- | --- |
@@ -473,10 +503,12 @@ npm run pack -- plugins/my-books my-books.zip
 | `OUTPUT_INVALID` | 對照型別檢查詳細資料 ID、分頁、非空正文、資源 MIME 和過期時間 |
 | `PARSE_ERROR` | 用去識別化回應核對編碼、欄位和選擇器，排除實際回傳登入頁 |
 | `AUTH_REQUIRED` | 工作階段缺失或失效，重新登入並呼叫 `profile` |
-| `ACCESS_DENIED` | 覈實帳號權限；僅在來源允許時開啟驗證頁 |
-| `CAPTCHA_REQUIRED` | 讓使用者在來源驗證頁完成挑戰，再由使用者重試 |
+| `ACCESS_DENIED` | 核實帳號權限；遇防刷/Cloudflare 挑戰時可附白名單 `verifyUrl`，觸發隔離 WebView 抽屜由使用者手動驗證並在記憶體工作階段續讀；無合法驗證頁時省略 |
+| `CAPTCHA_REQUIRED` | 讓使用者在隔離 WebView 驗證抽屜完成來源挑戰，再由使用者重試 |
 | `RATE_LIMITED` | 遵守上游等待時間，秒換算成 `retryAfterMs`，不要併發重試 |
-| `NETWORK_ERROR` / `TIMEOUT` | 檢查網路、HTTPS 憑證和上游可達性 |
+| `NETWORK_ERROR` / `TIMEOUT` | 檢查網路、公網 HTTPS 憑證（禁止過期/錯配憑證與 HTTPS 降級重新導向）與上游可達性；舊站明文 HTTP 須使用者在擴充設定開啟相容開關 |
+| `SOURCE_ERROR` / `UNSUPPORTED_MEDIA` | 上游介面異常或串流格式不受支援，核對回應內容與 8 種影片 / 12 種音訊 MIME 契約 |
+| `PAYMENT_REQUIRED` / `VIP_REQUIRED` | 來源內容需要付費或會員權限，如實提示使用者，不繞過授權 |
 | `UNSUPPORTED_METHOD` | 核對功能名、匯出的方法和宿主版本 |
 
 在實際手機上檢查匯入、網域授權、搜到內容、開啟正文或開始播放。URL 在測試資料裡能解析，不等於真機可存取上游、解碼音訊、完成登入或安裝。
@@ -511,7 +543,7 @@ npm run docs:build -- --site-dir _site
 
 ## 9. 既有單一檔案 JavaScript 擴充套件的相容性
 
-除原生 `.zip` 外，Orbis 沙箱也支援下方腳本頭格式及其靜態 JSON 陣列索引。`fikushon` 對應小說，`manga` 對應漫畫，`bangumi` 對應影片。與原生包一樣，存取 HTTPS 網域須經使用者確認，並受相同的沙箱限制。`@mirrors` 用逗號或空格分隔備用網址；切換時 `this.webSite` 保留主站路徑。
+除原生 `.zip` 外，Orbis 沙箱也支援下方腳本頭格式及其靜態 JSON 陣列索引。`fikushon` 對應小說，`manga` 對應漫畫，`bangumi` 對應影片。與原生包一樣，存取網域須經使用者確認，遵循相同的預設公網 HTTPS、使用者可選開啟舊站明文 HTTP 相容與隔離 WebView 驗證抽屜等沙箱規則。`@mirrors` 用逗號或空格分隔備用網址；切換時 `this.webSite` 保留主站路徑。
 
 以下 `coast.js` 只有虛構資料，不發網路請求。`latest` / `search` 回傳清單，`detail` 的 `episodes[].urls` 產生目錄，`watch` 為小說回傳 `content`、漫畫回傳圖片 `urls`、影片回傳播放資源。
 
@@ -548,6 +580,307 @@ export default Coast;
   {"package":"org.example.coast","name":"Coast Example","version":"1.0.0",
    "author":"Example","type":"fikushon","url":"https://catalog.example.com/coast.js"}
 ]
+```
+
+<a id="cms-vod"></a>
+
+## 10. 標準 CMS VOD 介面（XML/JSON）與純資料媒體清單
+
+除了原生 `.zip` 外掛與單一檔案 `.js` 擴充，Orbis 宿主已原生支援直接匯入獲授權的**標準 CMS VOD 介面**（`type: 0` XML / `type: 1` JSON，通常位於 `/provide/vod/`，支援 `ac=list`、`ac=detail`、`t`、`pg`、`wd`、`ids`）以及**純資料單倉/多倉媒體清單**（頂層含 `sites` / `lives` / `urls` / `storeHouse` 欄位的 JSON）。宿主不預設任何清單或來源網址，所有外部網址均須由使用者自行匯入並逐項確認網域權限。
+
+下方展示純資料單倉與多倉清單的最小結構（範例網域無線上服務）：
+
+```json
+{
+  "sites": [
+    {"key": "demo-vod", "name": "自架影音歸檔", "type": 1, "api": "https://vod.example.com/api.php/provide/vod/"}
+  ],
+  "lives": [
+    {"name": "公開頻道表", "type": 0, "url": "https://vod.example.com/live/channels.m3u"}
+  ],
+  "urls": [
+    {"name": "單倉範例", "url": "https://manifest.example.com/single.json"}
+  ],
+  "storeHouse": [
+    {"sourceName": "多倉彙整範例", "sourceUrl": "https://manifest.example.com/multi.json"}
+  ]
+}
+```
+
+### 用標準 Orbis 影片外掛封裝自訂 CMS 介面
+
+如果上游 CMS 增加了自訂鑑權、特殊欄位映射或需要獨立的篩選與追更邏輯，也可以用標準 Orbis `video` 外掛在 JS 沙箱中封裝。下方範例涵蓋 `filters`、`latest`、`search`、`detail`、`chapters`、`resolve`、`checkUpdate`，並按標準 `$$$`（線路分隔）與 `#` / `$`（劇集分隔）解析多線路播放表：
+
+```js
+const ORIGIN = 'https://vod.example.com';
+const API = ORIGIN + '/api.php/provide/vod/';
+const STREAM_ORIGINS = ['https://vod.example.com', 'https://cdn.example.com'];
+
+function parseLines(row) {
+  const names = String(row.vod_play_from || 'default').split('$$$');
+  const groups = String(row.vod_play_url || '').split('$$$');
+  return groups.map((group, gi) => {
+    const lineId = `line-${gi + 1}`;
+    const lineTitle = (names[gi] || `線路 ${gi + 1}`).trim() || lineId;
+    const episodes = group.split('#').map((entry, ei) => {
+      const idx = entry.indexOf('$');
+      const title = (idx >= 0 ? entry.slice(0, idx) : `第 ${ei + 1} 集`).trim();
+      const url = (idx >= 0 ? entry.slice(idx + 1) : entry).trim();
+      return url ? {key: `ep-${ei + 1}`, title: title || `第 ${ei + 1} 集`, url, episodeNumber: ei + 1} : null;
+    }).filter(Boolean);
+    return {lineId, lineTitle, episodes};
+  }).filter(line => line.episodes.length > 0);
+}
+
+function isAllowedStream(url) {
+  return STREAM_ORIGINS.some(origin => url.startsWith(origin + '/'));
+}
+
+function guessMime(url) {
+  return /\.m3u8(?:$|[?#])/i.test(url) ? 'application/vnd.apple.mpegurl' : 'video/mp4';
+}
+
+export default function createPlugin(host) {
+  async function getJson(query) {
+    const res = await host.request({url: API + '?' + query, headers: {Accept: 'application/json'}});
+    if (res.status === 404) throw host.error('NOT_FOUND', '找不到對應項目');
+    if (res.status === 429) throw host.error('RATE_LIMITED', '請求過於頻繁');
+    if (res.status < 200 || res.status >= 300) throw host.error('HTTP_ERROR', 'HTTP ' + res.status);
+    try { return JSON.parse(res.body); } catch { throw host.error('PARSE_ERROR', 'CMS JSON 解析失敗'); }
+  }
+  const toItem = row => ({
+    id: String(row.vod_id),
+    title: String(row.vod_name || '').trim() || String(row.vod_id),
+    url: `${API}?ac=detail&ids=${encodeURIComponent(String(row.vod_id))}`,
+    ...(isAllowedStream(String(row.vod_pic || '')) ? {cover: {url: row.vod_pic}} : {}),
+    ...(row.vod_remarks ? {update: String(row.vod_remarks)} : {}),
+  });
+  const toPage = (data, page) => {
+    const rows = Array.isArray(data.list) ? data.list : [];
+    const total = Number(data.pagecount) || page;
+    return {items: rows.map(toItem), nextPage: page < total && rows.length > 0 ? page + 1 : null};
+  };
+
+  return {
+    async filters() {
+      const data = await getJson('ac=list');
+      const options = {'': '全部'};
+      for (const c of data.class || []) options[String(c.type_id)] = String(c.type_name);
+      return {items: {type: {title: '分類', options, default: ''}}};
+    },
+    async latest({page = 1, filter = {}} = {}) {
+      const t = filter.type ? `&t=${encodeURIComponent(String(filter.type))}` : '';
+      return toPage(await getJson(`ac=detail&pg=${page}${t}`), page);
+    },
+    async search({query, page = 1}) {
+      const wd = encodeURIComponent(String(query || '').trim());
+      return toPage(await getJson(`ac=detail&wd=${wd}&pg=${page}`), page);
+    },
+    async detail({itemId}) {
+      const row = (await getJson(`ac=detail&ids=${encodeURIComponent(itemId)}`)).list?.[0];
+      if (!row) throw host.error('NOT_FOUND', '找不到對應項目');
+      return {
+        ...toItem(row),
+        id: itemId,
+        description: String(row.vod_content || row.vod_blurb || '').replace(/<[^>]+>/g, '').trim(),
+        authors: [row.vod_director, row.vod_actor].filter(Boolean).map(String),
+      };
+    },
+    async chapters({itemId, page = 1}) {
+      if (page > 1) return {items: [], nextPage: null};
+      const row = (await getJson(`ac=detail&ids=${encodeURIComponent(itemId)}`)).list?.[0];
+      if (!row) throw host.error('NOT_FOUND', '找不到對應項目');
+      const items = [];
+      for (const line of parseLines(row)) {
+        for (const ep of line.episodes) {
+          items.push({
+            id: `${line.lineId}:${ep.key}`,
+            title: ep.title,
+            lineId: line.lineId,
+            lineTitle: line.lineTitle,
+            episodeNumber: ep.episodeNumber,
+          });
+        }
+      }
+      return {items: items.slice(0, 1000), nextPage: null};
+    },
+    async resolve({itemId, chapterId}) {
+      const row = (await getJson(`ac=detail&ids=${encodeURIComponent(itemId)}`)).list?.[0];
+      if (!row) throw host.error('NOT_FOUND', '找不到對應項目');
+      const [wantLine, wantEp] = String(chapterId).split(':');
+      const lines = parseLines(row);
+      const ordered = [...lines.filter(l => l.lineId === wantLine), ...lines.filter(l => l.lineId !== wantLine)];
+      const sources = [];
+      for (const line of ordered) {
+        const ep = line.episodes.find(e => e.key === wantEp);
+        if (!ep || !isAllowedStream(ep.url)) continue;
+        sources.push({
+          id: `${line.lineId}-${ep.key}`,
+          label: `${line.lineTitle} · ${ep.title}`.slice(0, 100),
+          line: line.lineTitle.slice(0, 60),
+          url: ep.url,
+          mimeType: guessMime(ep.url),
+          expiresAt: null,
+        });
+        if (sources.length >= 30) break;
+      }
+      if (!sources.length) throw host.error('NOT_FOUND', '白名單網域內無可用播放串流');
+      return {kind: 'video', sources, subtitles: []};
+    },
+    async checkUpdate({itemId}) {
+      const row = (await getJson(`ac=detail&ids=${encodeURIComponent(itemId)}`)).list?.[0];
+      return row?.vod_remarks ? {update: String(row.vod_remarks)} : {};
+    },
+  };
+}
+```
+
+### 安全邊界：僅支援純資料標準介面與受控 JS 沙箱
+
+出於 Android 與 iOS 跨端一致性及使用者資產安全考量，Orbis 明確劃定以下執行邊界：
+
+- **僅執行純資料介面與受控 JS 外掛**：標準 CMS VOD（`type: 0` XML / `type: 1` JSON）、純資料清單與 Orbis JS 外掛都在統一的網域白名單與記憶體限制下運行，雙端行為一致。
+- **不執行外部 `jar` / `spider` 原生位元組碼**：宿主會忽略或拒絕需要動態載入外部 JVM/DEX 位元組碼的條目。外部原生位元組碼無法在 iOS 上執行，也會繞過沙箱網路與檔案隔離，危及使用者裝置安全。
+- **不內建商業影音站解析介面**：Orbis 不包含任何針對商業影音平台的內建解析器或去鑑權邏輯，也不推薦或預設第三方片源網址。
+
+<a id="unrestricted"></a>
+
+## 11. 非沙箱寬鬆模式與自建請求規範指南
+
+Orbis 同時維護兩套清楚的網路執行契約：**預設沙箱模式**（所有未信任擴充套件預設生效，保護使用者跨站憑證與區域網路安全）與**非沙箱 / 寬鬆網路模式**（僅在使用者主動授權單外掛信任或在「來源管理」全域關閉網路沙箱後生效）。這套機制讓公開發行的擴充維持嚴格合規，同時允許自架服務與自研連接器完整實作自訂 HTTP 協定堆疊並進行本機聯調。
+
+### 三種執行模式比較：預設沙箱、單外掛信任與全域關閉網路沙箱
+
+| 面向 | 預設沙箱模式（未信任擴充預設） | 單外掛信任模式（擴充詳情單獨開啟） | 全域關閉網路沙箱（來源管理全域開關） |
+| --- | --- | --- | --- |
+| 生效範圍 | 所有新安裝或未單獨授權的外掛 | 僅目前被使用者明確信任的單一外掛 | 已安裝的全部外掛（僅建議自架/聯調環境） |
+| 網域與協定 | 僅允許 `manifest.permissions.network.origins` 內的公網 HTTPS（舊站 HTTP 須單獨開相容且不帶憑證） | 放行合法 `http://` / `https://`（含本機 `127.0.0.1`、區域網路與動態鏡像），仍攔截 `file://`、`javascript:` 與控制字元注入 | 同左，放行動態網域與內網自建服務，仍攔截危險協定與 CRLF 注入 |
+| HTTP 方法與請求頭 | 僅 `GET` / `POST`；非公共請求頭需宣告 `account` 且攔截保留頭 | 支援 `GET` / `POST` / `PUT` / `DELETE` / `PATCH` / `HEAD` 與自訂協定頭 | 同左，並開放完整回應頭與 `setCookies` 讀取 |
+| 重新導向與 Cookie | 自動跟隨 HTTPS 重新導向；強制 `cookieMode: 'isolated'` 獨立加密罐 | 支援 `followRedirects: false` 接管 3xx，支援 `cookieMode: 'isolated' \| 'manual'` | 額外支援 `cookieMode: 'shared'` 在同工作階段內共用 Cookie |
+| 二進位與回應上限 | UTF-8 / 指定字元集文字；標準回應大小上限 | 支援 `bodyEncoding: 'base64'`、`responseEncoding: 'base64'` 及 `maxBytes`（最高 32 MB） | 同左，最高 32 MB 串流上限 |
+| 適用場景 | 公開發行、訂閱散布、商店審核建置 | 個人 NAS、區網服務、自建 REST / 二進位協定外掛 | 本機開發聯調、多外掛共用內網閘道工作階段 |
+
+無論處於哪種模式，JS 引擎仍無本機檔案系統（`fs`）存取權限，也不會自動破解驗證碼或繞過站點付費/鑑權。
+
+### 封裝外掛自建請求用戶端（Custom Request Client）
+
+在非沙箱 / 寬鬆模式下，外掛可透過 `host.http.request(...)`（與 `host.request(...)` 等價）統一封裝一套可重用的自建請求用戶端：自主控制 `method`、自訂協定頭、二進位 `base64` 收發、關閉自動跳轉（`followRedirects: false`）以手動讀取 `3xx` 的 `headers.location` 與 `setCookies`、使用 `cookieMode: 'manual'` 完全自管工作階段 Cookie，並在遇到站點安全驗證時規範拋出帶 `verifyUrl` 的 `CAPTCHA_REQUIRED` / `ACCESS_DENIED`，交由 App 可見 WebView 由使用者本人完成驗證。
+
+```js
+function createCustomClient(host, baseUrl) {
+  let manualCookie = '';
+
+  function mergeSetCookies(list = []) {
+    const bag = new Map(
+      manualCookie.split(';').map(s => s.trim()).filter(Boolean)
+        .map(pair => { const i = pair.indexOf('='); return i > 0 ? [pair.slice(0, i), pair.slice(i + 1)] : null; })
+        .filter(Boolean)
+    );
+    for (const line of list) {
+      const first = String(line).split(';')[0] || '';
+      const i = first.indexOf('=');
+      if (i > 0) bag.set(first.slice(0, i).trim(), first.slice(i + 1).trim());
+    }
+    manualCookie = [...bag.entries()].map(([k, v]) => `${k}=${v}`).join('; ');
+  }
+
+  return async function send(path, {method = 'GET', headers = {}, body, binary = false, maxBytes} = {}) {
+    let url = path.startsWith('http') ? path : baseUrl + path;
+    for (let hop = 0; hop < 3; hop++) {
+      const res = await host.http.request({
+        url,
+        method,
+        headers: {
+          'X-Client-Proto': '2.0',
+          ...(manualCookie ? {Cookie: manualCookie} : {}),
+          ...headers,
+        },
+        body,
+        bodyEncoding: binary && body ? 'base64' : 'utf8',
+        responseEncoding: binary ? 'base64' : 'utf8',
+        followRedirects: false,
+        cookieMode: 'manual',
+        ...(maxBytes ? {maxBytes} : {}),
+      });
+      if (res.setCookies?.length) mergeSetCookies(res.setCookies);
+      if ([301, 302, 303, 307, 308].includes(res.status) && res.headers.location) {
+        url = res.headers.location.startsWith('http') ? res.headers.location : baseUrl + res.headers.location;
+        if (res.status === 303) { method = 'GET'; body = undefined; }
+        continue;
+      }
+      if (res.status === 401) throw host.error('AUTH_REQUIRED', '請先登入該服務');
+      if (res.status === 403 && res.headers['x-verify-path']) {
+        // 交由 App 彈出可見 WebView 讓使用者手動驗證，不自動繞過
+        throw host.error('CAPTCHA_REQUIRED', '請在驗證頁完成人工確認', {
+          verifyUrl: baseUrl + res.headers['x-verify-path'],
+        });
+      }
+      if (res.status < 200 || res.status >= 300) throw host.error('HTTP_ERROR', 'HTTP ' + res.status);
+      return res;
+    }
+    throw host.error('HTTP_ERROR', '重新導向次數過多');
+  };
+}
+```
+
+### 使用 `--unrestricted` 本機聯調與自動化驗證
+
+`scripts/smoke.mjs` 原生支援以非沙箱寬鬆模式跑完 4 階段冒煙測試，並在文字與 `--json` 報告中明確標註執行模式（`mode: "unrestricted"` vs `"sandbox"`）。開發階段可對接本機 `http://127.0.0.1:8080` 或區網測試服務，並透過 `--header`（可重複）和 `--cookie` 注入聯調協定頭與工作階段。在單元測試中，也可使用 `createTestHost({manifest, unrestricted: true, request})` 與 `validateResult(method, res, manifest, input, {unrestricted: true})` 撰寫離線回歸案例。
+
+```sh
+# 非沙箱寬鬆模式聯調（--unrestricted 與 --no-sandbox 等價）
+npm run smoke -- ./plugins/my-plugin --query="sea" --unrestricted \
+  --header "X-Client-Proto: 2.0" --header "X-Trace-Id: dev-1" \
+  --cookie "session=dev_fixture"
+
+# 輸出包含 mode 欄位的 JSON 報告，方便 CI 或腳本斷言
+npm run smoke -- ./plugins/my-plugin --query="sea" --no-sandbox --json
+```
+
+| 常見問題 | 原因與處理方式 |
+| --- | --- |
+| 不帶參數跑 `smoke` 報 `PERMISSION_DENIED` | 預設以嚴格 `sandbox` 模式執行，攔截非 HTTPS、本機 IP、`PUT`/`PATCH`/`DELETE`/`HEAD`、`base64` 載荷與未宣告請求頭；本機聯調請加 `--unrestricted`，公開發行的外掛須確保預設沙箱模式也能通過 |
+| `followRedirects: false` 後沒有拿到 `setCookies` | 確認以 `--unrestricted` 執行，並讀取 `res.setCookies` 陣列（而非僅看單字串 `res.headers['set-cookie']`） |
+| `cookieMode: 'manual'` 請求未自動帶上先前的 Cookie | `manual` 模式不會讀寫宿主 Cookie 罐，需由外掛自行儲存 `res.setCookies` 並在後續請求的 `headers.Cookie` 中傳入 |
+| `bodyEncoding: 'base64'` 報 `BAD_INPUT` | 檢查傳入的 `body` 是否為合法 Base64 字串（勿帶多餘換行或非法字元） |
+| 大回應觸發 `maxBytes` 錯誤 | 非沙箱模式單次請求可宣告最大 `33554432`（32 MB）的 `maxBytes`，超大媒體檔案仍應交由原生下載器或播放器串流拉取 |
+
+### 本輪新增協定速查：直播互動、巢狀回覆、漫畫切片重排與大規模篩選
+
+| 能力模組 | 新增型別 / 方法 / 欄位 | 用途說明 |
+| --- | --- | --- |
+| 直播互動 | `sendDanmaku`、`liveEmotes`、`PluginLiveEmote`、`PluginLiveEmoteGroup`、擴展 `DanmakuComment`（`sender` / `badge` / `emoteUrl` / `emoteText` / `emoteWidth` / `emoteHeight`）、`liveDanmaku.emotes` | 直播間發送彈幕或表情貼圖、載入分組表情面板，並在即時彈幕中呈現發送者、徽章與圖片表情 |
+| 評論巢狀回覆 | `postReview({itemId, parentId, replyToId, replyToAuthor, content})`、`Review`（`parentId` / `replyToAuthor` / `replies`） | 支援直接對指定評論/子樓層發起巢狀回覆，並在書評/影評清單中回傳內聯子回覆樹 |
+| 漫畫切片重排 | `Resource.imageTransform`（`horizontalReverse` / `verticalReverse` / `grid` / `slices` + `remainder: 'even' \| 'last' \| 'first'`）及動態掛鉤 `imageTransform` / `decodeImage` | 宣告式還原條帶/宮格切圖順序；切片規則依賴圖片實際寬高時透過 `imageTransform({url, width, height})` 動態計算，或透過 `decodeImage` 回傳解碼位元組/重排配方 |
+| 發現頁大規模篩選 | `FilterGroup.optionGroups` 與 `{keep: true}` | 為數百/上千項篩選條件提供分組摺疊結構，切換維度時對未變更維度回傳 `{keep: true}` 以沿用宿主快取，避免重複回傳大體積篩選表 |
+
+```js
+// 1) 直播表情與富彈幕  2) 巢狀回覆  3) 漫畫切片重排  4) 篩選分組與增量快取
+export const snippets = {
+  liveEmotes: async () => ({
+    groups: [{
+      id: 'basic', title: '常用',
+      emotes: [{id: 'wave', text: '[揮手]', url: 'https://live.example.com/e/wave.png', width: 48, height: 48}],
+    }],
+  }),
+  sendDanmaku: async ({itemId, text, color = '#FFFFFF', emoteId}) => ({ok: true, message: `${itemId}:${emoteId || text}:${color}`}),
+  nestedReview: {
+    id: 'r1', author: '讀者甲', content: '節奏很穩',
+    replies: [{id: 'r1-1', parentId: 'r1', author: '讀者乙', replyToAuthor: '讀者甲', content: '同意'}],
+  },
+  mangaPage: {
+    url: 'https://img.example.com/ch1/01.jpg',
+    imageTransform: {type: 'verticalReverse', count: 10, remainder: 'last'},
+  },
+  filters: async ({filter = {}}) => ({
+    items: {
+      catalog: filter.catalog?.length ? {keep: true} : {
+        title: '目錄',
+        optionGroups: [{title: '文學', options: {classic: '經典', essay: '散文'}}],
+      },
+    },
+  }),
+};
 ```
 
 本儲存庫僅提供技術互操作規範和公版範例，不託管、鏡像站或推薦任何未經授權的第三方內容儲存庫。
