@@ -1013,3 +1013,9 @@ export default function createPlugin(host) {
 ```
 
 This repository provides the Orbis 0.1 connector specification, eight starter templates, offline test harness, Agent Skill and public-domain reference examples.
+
+**Notice & Disclaimer**
+
+- All URLs and payloads in this tutorial and its examples are `example.com` placeholders or synthetic fixture data; this repository does not provide, host or bundle copyrighted third-party content or commercial site connectors.
+- Developers and users should connect only to lawful public, public-domain or authorized data sources, comply with applicable laws and target service terms, and respect intellectual property rights and access restrictions.
+- Extensions authored, installed or distributed by third parties are the sole responsibility of their respective authors and users, with no affiliation with or endorsement by this open-source project.

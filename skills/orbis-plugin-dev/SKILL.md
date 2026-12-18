@@ -220,3 +220,10 @@ npm run pack -- plugins/example-books example-books.zip
 npm run market:build
 npm run market:validate
 ```
+
+---
+
+## Scope & Notice
+
+- Use this skill only to build connectors for lawful public, public-domain, or authorized data sources in compliance with applicable laws, intellectual property rights, and target service terms; third-party extensions remain the responsibility of their authors and users.
+- Keep all documentation, templates, and fixture examples strictly on `example.com` placeholder domains and synthetic test data, with no bundled copyrighted content or commercial site connectors.

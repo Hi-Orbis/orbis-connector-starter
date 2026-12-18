@@ -117,3 +117,10 @@ unzip -o orbis-plugin-dev-skill.zip -d ~/.claude/skills/   # also works for ~/.c
 - **Subscribe:** Use your deployed `https://…/index.json` and follow the installation steps above.
 
 [Deployment and custom domains](https://hi-orbis.github.io/orbis-connector-starter/?lang=en#publish) · [Contributing](../CONTRIBUTING.md) · [Security and copyright](../SECURITY.md)
+
+## Notice & Disclaimer
+
+- This repository provides only the general client extension interface specification, developer tooling, neutral templates and technical documentation. It does not provide, host or bundle copyrighted third-party content or commercial site connectors.
+- All URLs and payloads in the documentation, templates and offline tests are `example.com` placeholders or synthetic fixture data.
+- Developers and users should connect only to lawful public, public-domain or authorized data sources, comply with applicable laws and target service terms, and respect intellectual property rights and access restrictions.
+- Extensions and subscription catalogs authored, installed or distributed by third parties are the sole responsibility of their respective authors and users, with no affiliation with or endorsement by this open-source project. For security or rights notices, see [SECURITY.md](../SECURITY.md).
