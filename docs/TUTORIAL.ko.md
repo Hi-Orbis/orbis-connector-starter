@@ -2,6 +2,13 @@
 
 이용 권한이 있는 작품 하나를 고릅니다. 검색하고 상세 정보를 연 다음 한 장을 읽거나 한 곡을 재생해 보세요. 순위, 필터, 가사, 로그인은 이 과정이 제대로 작동한 뒤에 추가합니다.
 
+> **최신 업데이트 (SDK v1.2.0 · Orbis `v0.1.2` 대응)**: 기존 `0.1` 플러그인과 100% 하위 호환됩니다. 아래 새 기능을 사용하는 플러그인은 **Orbis `v0.1.2+`** 요구 사항 표기를 권장합니다. 전체 내용은 [CHANGELOG.md](../CHANGELOG.md)을 참고하세요.
+
+- **로컬 루프백 스트림 프록시 `proxy()` & `VideoSource.proxy`**: `HEAD`·원본 `Range`(`206` 임의 탐색), M3U8 하위 경로 및 `upstream` 전달, `bodyCacheKey` + `releaseAfterSend: true` 전송 후 자동 해제, 연결 종료 시 즉시 취소를 지원합니다.
+- **16 MiB 휘발성 메모리 캐시 `host.cache` & `responseCacheKey`**: 12종 슬라이스·결합·읽기/쓰기 기본 API와 대용량 응답 호스트 메모리 직접 기록을 제공하며 `status`/`byteLength`/`headers`(`content-range`/`content-length`/`accept-ranges` 포함)를 유지합니다.
+- **표준 암호화 보강 `host.crypto`**: `sm3`, 모든 해시의 바이너리 `inputEncoding`/`cacheKey` 지원, `padding: 'none'`, 8/16바이트 IV 및 비정렬 `skipBytes`를 지원하는 배치 `aesCtrEncryptBatch`/`aesCtrDecryptBatch`를 추가했습니다.
+- **Orbis `v0.1.2` 호스트 동작 정렬**: 다중 소스 검색 스트리밍 표시, 완화/신뢰 모드 호출당 128회 요청 한도, 개별 요청 `timeoutMs` 독립 격리, 평문 `http://` 스마트 라우팅(`https://`는 네이티브 HTTP/2 유지), 순수 `ratings` 플러그인의 탐색 목록 자동 제외.
+
 1. [템플릿 8종으로 10분 안에 시작하기](#start)
 2. [선택 기능 목록: manifest.features](#features)
 3. [HTML 선택자, 내장 JSON, SSR과 GBK](#data)

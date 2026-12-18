@@ -2,6 +2,13 @@
 
 利用許可のある作品を 1 つ選び、検索して詳細を開き、1 章読むか 1 曲再生してみましょう。ランキング、絞り込み、歌詞やログインの追加はその後です。
 
+> **最新アップデート（SDK v1.2.0 · Orbis `v0.1.2` 対応）**：既存の `0.1` プラグインと 100% 後方互換です。以下の新機能を使うプラグインは **Orbis `v0.1.2+`** 対応を明記してください。詳細は [CHANGELOG.md](../CHANGELOG.md) を参照。
+
+- **ループバック配信プロキシ `proxy()` & `VideoSource.proxy`**：`HEAD`・生 `Range`（`206` シーク・レジューム）、M3U8 サブパスと `upstream` 透過、`bodyCacheKey` + `releaseAfterSend: true` の送信後自動解放、切断時の即時キャンセルに対応。
+- **16 MiB 揮発メモリキャッシュ `host.cache` & `responseCacheKey`**：12 種の切り出し・結合・読み書きプリミティブを追加。大容量レスポンスをホストメモリへ直書きしつつ `status`/`byteLength`/`headers`（`content-range`/`content-length`/`accept-ranges` を含む）を保持。
+- **標準暗号処理の強化 `host.crypto`**：`sm3`、全ハッシュのバイナリ `inputEncoding` / `cacheKey` 対応、`padding: 'none'`、8/16 バイト IV と非整列 `skipBytes` 対応の一括 `aesCtrEncryptBatch`/`aesCtrDecryptBatch` を追加。
+- **Orbis `v0.1.2` ホスト動作の整合**：マルチソース検索の逐次表示、緩和・信頼モード 1 呼び出し上限 128 リクエスト、リクエスト単位の `timeoutMs` 独立隔離、平文 `http://` スマート経路選択（`https://` はネイティブ HTTP/2 維持）、`ratings` 専用プラグインの「発見」自動除外。
+
 1. [8 種類のテンプレートと 10 分で始める手順](#start)
 2. [選択できる機能：manifest.features](#features)
 3. [HTML セレクター、JSON、SSR と GBK](#data)

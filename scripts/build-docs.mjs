@@ -9,9 +9,10 @@ const {values} = parseArgs({options: {'site-dir': {type: 'string', default: '_do
 const out = resolve(values['site-dir']);
 const read = file => readFile(new URL('../' + file, import.meta.url), 'utf8');
 const readBytes = file => readFile(new URL('../' + file, import.meta.url));
-const [rules, types, style, client, skillMd, skillCheatsheet, skillMdBytes, skillCheatsheetBytes] = await Promise.all([
+const [rules, types, changelog, style, client, skillMd, skillCheatsheet, skillMdBytes, skillCheatsheetBytes] = await Promise.all([
   read('AGENTS.md'),
   read('sdk/fanfan.d.ts'),
+  read('CHANGELOG.md'),
   read('scripts/docs.css'),
   read('scripts/docs.js'),
   read('skills/orbis-plugin-dev/SKILL.md'),
@@ -19,6 +20,7 @@ const [rules, types, style, client, skillMd, skillCheatsheet, skillMdBytes, skil
   readBytes('skills/orbis-plugin-dev/SKILL.md'),
   readBytes('skills/orbis-plugin-dev/references/api-cheatsheet.md'),
 ]);
+const changelogBody = changelog.replace(/^# .*\r?\n+/, '').replace(/^## /gm, '### ');
 const skillZip = zipStore([
   {name: 'orbis-plugin-dev/SKILL.md', data: skillMdBytes},
   {name: 'orbis-plugin-dev/references/api-cheatsheet.md', data: skillCheatsheetBytes},
@@ -50,6 +52,7 @@ function href(path) {
   if (path.startsWith('docs/TUTORIAL.md')) return path.split('.md')[1] || '#tutorial';
   if (path === 'sdk/fanfan.d.ts') return '#types';
   if (path === 'AGENTS.md') return '#ai';
+  if (path === 'CHANGELOG.md') return '#changelog';
   if (path === 'index.json' || path === 'dist/') return './index.json';
   if (/^skills\/orbis-plugin-dev\/(?:SKILL\.md|references\/api-cheatsheet\.md)$/.test(path)) return './' + path;
   if (/^plugins\/[\w-]+\/$/.test(path)) path += 'index.js';
@@ -144,7 +147,7 @@ async function render(lang) {
   const indexFile = 'llms' + suffix(lang) + '.txt', fullFile = 'llms-full' + suffix(lang) + '.txt';
   const {toc, markdown, heading, block} = renderer(ui);
   const [resources, summary, ...intro] = overview.split('<!-- /github-only -->')[1].trim().split(/\r?\n\r?\n/);
-  const skillSection = heading(2, ui.skill, 'skill') +
+  const buildSkillSection = () => heading(2, ui.skill, 'skill') +
     `<div class="skill-card">` +
       `<p>${esc(ui.skillIntro)}</p>` +
       `<div class="skill-actions">` +
@@ -160,7 +163,8 @@ async function render(lang) {
   const body = heading(1,'Orbis Open Connector SDK','overview') + `<p>${inline(summary)}</p>` +
     `<div class="resources">${resources.split(' · ').map(inline).join('')}</div>` +
     markdown(intro.join('\n\n'),'overview') + markdown(tutorial,'tutorial') +
-    skillSection +
+    buildSkillSection() +
+    heading(2,ui.changelog + ' (v1.2.0)','changelog') + markdown(changelogBody,'changelog') +
     heading(2,ui.ai + ' (llms.txt)','ai') +
     `<p>${ui.instructions} <a href="./${indexFile}">${ui.index}</a> · <a href="./${fullFile}">${ui.full}</a></p>` +
     block(prompt,ui.prompt,'prompt') + heading(2,ui.types + ' (0.1 d.ts)','types') + block(types,'TypeScript');
@@ -191,6 +195,7 @@ ${alternatives('llms')}
 
 ## ${ui.links}
 - [${ui.brand}](${guide})${cn ? ' · [Orbis](./)' : ''}
+- [${ui.changelog} (v1.2.0)](./CHANGELOG.md)
 - [${ui.skill}](./skills/orbis-plugin-dev/SKILL.md) · [orbis-plugin-dev-skill.zip](./orbis-plugin-dev-skill.zip) · [api-cheatsheet.md](./skills/orbis-plugin-dev/references/api-cheatsheet.md)
 - [${ui.full}](./${fullFile})
 - [${ui.ebook} · novel-ebook · read → kind: 'ebook'](./templates-novel-ebook-index.js.txt)
@@ -238,6 +243,7 @@ const html = `<!doctype html>
 <script>${client}</script></body></html>`;
 await Promise.all([
   write('index.html', html),
+  write('CHANGELOG.md', changelog),
   write('skills/orbis-plugin-dev/SKILL.md', skillMd),
   write('skills/orbis-plugin-dev/references/api-cheatsheet.md', skillCheatsheet),
   write('orbis-plugin-dev-skill.zip', skillZip),

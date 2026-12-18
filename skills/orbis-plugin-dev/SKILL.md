@@ -7,6 +7,8 @@ description: Use when creating, updating, debugging, testing, or packaging Orbis
 
 Build cross-platform Orbis 0.1 plugins (JavaScriptCore on iOS, QuickJS on Android) using Node.js 20+ with zero external npm dependencies. All examples below use placeholder domains (`example.com`, `api.example.com`, `ratings.example.com`, `127.0.0.1`) and synthetic fixture data.
 
+> **SDK v1.2.0 · Orbis `v0.1.2+`**: 100% backward compatible with existing `0.1` plugins. Plugins that use `host.cache`, `responseCacheKey`, `host.crypto.sm3`, `aesEncrypt`/`aesDecrypt` (`padding: 'none'`), `aesCtrEncryptBatch`/`aesCtrDecryptBatch`, or loopback `proxy()` require **Orbis `v0.1.2+`** (which also adds streaming multi-source search, 128 requests per call in relaxed/trusted mode, per-request `timeoutMs` isolation, smart plaintext `http://` routing while keeping native HTTP/2 for `https://`, and automatic Discover filtering for pure `ratings` plugins).
+
 For full field tables and copy-ready minimal skeletons, read [`references/api-cheatsheet.md`](references/api-cheatsheet.md).
 
 ---

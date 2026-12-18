@@ -2,6 +2,13 @@
 
 先选一条你有权接入的内容，把「搜到 → 打开详情 → 打开一章或一曲」走通。等这条路径成立，再加榜单、筛选、歌词或登录。
 
+> **最新更新（SDK v1.2.0 · 对应 Orbis `v0.1.2`）**：100% 向后兼容既有 `0.1` 插件；使用下列新能力的插件建议标注要求 **Orbis `v0.1.2+`**，完整记录见 [CHANGELOG.md](../CHANGELOG.md)。
+
+- **本地回环流代理 `proxy()` & `VideoSource.proxy`**：支持 `HEAD`、原始 `Range`（`206` 随机 Seek）、M3U8 子路径与 `upstream` 透传、`bodyCacheKey` + `releaseAfterSend: true` 写后自动释放及断连即时取消。
+- **16 MiB 易失内存缓存 `host.cache` & `responseCacheKey`**：12 项切片/拼包/读写原语，大块响应直写宿主内存且保留 `status`/`byteLength`/`headers`（含 `content-range`/`content-length`/`accept-ranges`）。
+- **标准密码学补强 `host.crypto`**：新增 `sm3`、全系二进制/`cacheKey` 哈希、`padding: 'none'` 与支持 8/16 字节 IV 及非对齐 `skipBytes` 的批量 `aesCtrEncryptBatch`/`aesCtrDecryptBatch`。
+- **Orbis `v0.1.2` 宿主行为对齐**：多源搜索流式展示、宽松/信任模式单调用 128 请求上限、单请求 `timeoutMs` 独立隔离、明文 `http://` 智能避开拦截（`https://` 走原生 HTTP/2）、纯 `ratings` 插件自动从发现页过滤。
+
 1. [八种模板与 10 分钟快速上手](#start)
 2. [按需能力矩阵](#features)
 3. [网页、JSON、SSR 与 GBK](#data)

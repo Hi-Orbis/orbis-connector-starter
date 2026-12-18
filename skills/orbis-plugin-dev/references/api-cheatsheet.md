@@ -1,6 +1,6 @@
 # Orbis 0.1 Plugin API Cheatsheet & Skeletons
 
-Compact reference for `orbis-plugin-dev`. All code uses placeholder `example.com` domains and synthetic data.
+Compact reference for `orbis-plugin-dev` (SDK `v1.2.0` · aligned with **Orbis `v0.1.2+`**, 100% backward compatible with existing `0.1` plugins). All code uses placeholder `example.com` domains and synthetic data.
 
 ---
 

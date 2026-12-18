@@ -12,9 +12,19 @@
 </p>
 <!-- /github-only -->
 
-[在线开发手册](https://hi-orbis.github.io/orbis-connector-starter/?lang=zh-CN) · [Agent Skill](https://hi-orbis.github.io/orbis-connector-starter/?lang=zh-CN#skill) · [Orbis 应用官网](https://orbis.4-ox.com/?lang=zh-CN) · [AI 上下文](https://hi-orbis.github.io/orbis-connector-starter/llms-full.txt) · [公版示范源](https://hi-orbis.github.io/orbis-connector-starter/index.json) · [安全说明](SECURITY.md)
+[在线开发手册](https://hi-orbis.github.io/orbis-connector-starter/?lang=zh-CN) · [更新日志 v1.2.0](CHANGELOG.md) · [Agent Skill](https://hi-orbis.github.io/orbis-connector-starter/?lang=zh-CN#skill) · [Orbis 应用官网](https://orbis.4-ox.com/?lang=zh-CN) · [AI 上下文](https://hi-orbis.github.io/orbis-connector-starter/llms-full.txt) · [公版示范源](https://hi-orbis.github.io/orbis-connector-starter/index.json) · [安全说明](SECURITY.md)
 
 把你有权访问的书库、音视频目录、评分平台或自建服务接入 Orbis。这个独立工具包包含 8 种连接器模板（含 `custom-protocol` 自定义协议与回环流代理模板及 `rating-provider` 通用多平台评分模板）、完整 7 组 `host.*` 离线测试宿主（含 16 MiB 易失内存缓存 `host.cache`、`sm3`、批量非对齐 AES-CTR 与回环代理 `proxy()`）和可自托管的订阅构建工具。连接器只提供数据；阅读、播放和进度由 Orbis 管理。
+
+<a id="whats-new"></a>
+
+## 最新更新（v1.2.0 · 对应 Orbis v0.1.2）
+
+- **通用本地回环流代理 `proxy()` 与 `VideoSource.proxy`**：支持 `HEAD`、原始 `Range`（`206` 断点续传与随机 Seek）、M3U8 子路径与 `upstream` 透传、`bodyCacheKey` + `releaseAfterSend: true` 写后自动释放及拖动断连即时取消。
+- **16 MiB 易失内存缓存 `host.cache` & `responseCacheKey`**：12 项零拷贝切片/拼包/读写原语，大块响应直写宿主内存并保留 `status`/`byteLength`/`headers`（含 `content-range`/`content-length`/`accept-ranges`）。
+- **标准密码学补强 `host.crypto`**：新增 `sm3`、全系哈希支持二进制 `inputEncoding` 与 `cacheKey`、`aesEncrypt`/`aesDecrypt` 新增 `padding: 'none'`、新增支持 8/16 字节 IV 与非对齐 `skipBytes` 的批量 `aesCtrEncryptBatch`/`aesCtrDecryptBatch`。
+- **Orbis `v0.1.2` 宿主行为对齐**：多源搜索流式增量展示、宽松/信任模式单调用请求上限提升至 128、单请求 `timeoutMs` 独立隔离、明文 `http://` 智能避开系统明文拦截（`https://` 仍走原生 HTTP/2）、纯评分插件自动从发现页内容源过滤。
+- **向后兼容与完整记录**：100% 向后兼容既有 `0.1` 插件；使用上述新能力的插件建议标注要求 **Orbis `v0.1.2+`**，详见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 在 Orbis 中订阅与安装（免费订阅源目录）
 

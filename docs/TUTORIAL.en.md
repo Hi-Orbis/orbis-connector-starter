@@ -2,6 +2,13 @@
 
 Pick one item you have permission to use. Find it, open its details, then read a chapter or play a track. Add rankings, filters, lyrics and sign-in once that path works.
 
+> **What’s New (SDK v1.2.0 · Orbis `v0.1.2`)**: 100% backward compatible with existing `0.1` plugins. Connectors using the new APIs below should note **Orbis `v0.1.2+`** as the minimum host version; see [CHANGELOG.md](../CHANGELOG.md).
+
+- **Loopback stream proxy `proxy()` & `VideoSource.proxy`**: Supports `HEAD`, raw `Range` (`206` seek/resume), M3U8 subpaths and `upstream` passthrough, `bodyCacheKey` + `releaseAfterSend: true` pin-and-release, and immediate cancel on seek/disconnect.
+- **16 MiB volatile memory cache `host.cache` & `responseCacheKey`**: Twelve zero-copy slice/compose/read/write primitives; large responses write directly to host memory while keeping `status`, `byteLength`, and `headers` (including `content-range`/`content-length`/`accept-ranges`).
+- **Standard cryptography upgrades in `host.crypto`**: Adds `sm3`, binary `inputEncoding` and `cacheKey` inputs across all hashes, `padding: 'none'`, and batch `aesCtrEncryptBatch`/`aesCtrDecryptBatch` with 8/16-byte IVs and unaligned `skipBytes`.
+- **Orbis `v0.1.2` host runtime alignment**: Streaming incremental multi-source search, 128-request per-call quota in relaxed/trusted mode, isolated per-request `timeoutMs`, smart plaintext `http://` routing (keeping native HTTP/2 for `https://`), and automatic Discover filtering for pure `ratings` plugins.
+
 1. [Eight templates and a ten-minute quick start](#start)
 2. [Optional features: manifest.features](#features)
 3. [HTML selectors, embedded JSON, SSR and GBK](#data)

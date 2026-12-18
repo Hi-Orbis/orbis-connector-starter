@@ -12,9 +12,19 @@
 </p>
 <!-- /github-only -->
 
-[開発者ノート](https://hi-orbis.github.io/orbis-connector-starter/?lang=ja) · [Agent Skill](https://hi-orbis.github.io/orbis-connector-starter/?lang=ja#skill) · [Orbis 公式サイト](https://orbis.4-ox.com/?lang=ja) · [AI 用資料](https://hi-orbis.github.io/orbis-connector-starter/llms-full-ja.txt) · [パブリックドメインのサンプル](https://hi-orbis.github.io/orbis-connector-starter/index.json) · [セキュリティ](../SECURITY.md)
+[開発者ノート](https://hi-orbis.github.io/orbis-connector-starter/?lang=ja) · [変更履歴 v1.2.0](../CHANGELOG.md) · [Agent Skill](https://hi-orbis.github.io/orbis-connector-starter/?lang=ja#skill) · [Orbis 公式サイト](https://orbis.4-ox.com/?lang=ja) · [AI 用資料](https://hi-orbis.github.io/orbis-connector-starter/llms-full-ja.txt) · [パブリックドメインのサンプル](https://hi-orbis.github.io/orbis-connector-starter/index.json) · [セキュリティ](../SECURITY.md)
 
 利用許可のある電子図書館、映像・音楽カタログ、評価プラットフォーム、自前のサーバーを Orbis に接続できます。この SDK には 8 種類のテンプレート（ループバック配信プロキシ対応 `custom-protocol` と `rating-provider` を含む）、7 グループの `host.*` 基盤 API（16 MiB 揮発メモリキャッシュ `host.cache`・`sm3`・非整列一括 AES-CTR・`proxy()` を含む）を備えたオフラインテスト用ホスト、配信用カタログのビルドツールが含まれます。コネクターはデータを提供し、閲覧・再生や進捗の管理は Orbis が担います。
+
+<a id="whats-new"></a>
+
+## 最新アップデート（v1.2.0 · Orbis v0.1.2 対応）
+
+- **汎用ローカルループバック配信プロキシ `proxy()` と `VideoSource.proxy`**：`HEAD` と生 `Range`（`206` レジューム・ランダムシーク）、M3U8 サブパスと `upstream` 透過、`bodyCacheKey` + `releaseAfterSend: true` の送信後自動解放、シーク・切断時の上流リクエスト即時キャンセルに対応。
+- **16 MiB 揮発メモリキャッシュ `host.cache` & `responseCacheKey`**：12 種のゼロコピー切り出し・結合・読み書きプリミティブを追加。大容量レスポンスをホストメモリへ直接書き込みつつ `status`・`byteLength`・`headers`（`content-range`/`content-length`/`accept-ranges` を含む）を保持します。
+- **標準暗号処理の強化 `host.crypto`**：`sm3` を追加し、全ハッシュでバイナリ `inputEncoding` と `cacheKey` をサポート。`aesEncrypt`/`aesDecrypt` に `padding: 'none'`、8/16 バイト IV と非整列 `skipBytes` に対応する一括 `aesCtrEncryptBatch`/`aesCtrDecryptBatch` を追加。
+- **Orbis `v0.1.2` ホスト動作の整合**：マルチソース検索のストリーミング逐次表示、緩和・信頼モードの 1 呼び出しあたりリクエスト上限を 128 へ拡大、リクエスト単位の `timeoutMs` 独立隔離、平文 `http://` のスマート経路選択（`https://` はネイティブ HTTP/2 を維持）、`ratings` 専用プラグインの「発見」ソース一覧からの自動除外。
+- **後方互換性と詳細**：既存の `0.1` プラグインと 100% 後方互換です。新機能を使うプラグインは最低対応バージョンとして **Orbis `v0.1.2+`** を明記してください。詳細は [CHANGELOG.md](../CHANGELOG.md) を参照。
 
 ## Orbis でカタログを購読し、インストールする
 

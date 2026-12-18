@@ -72,7 +72,7 @@ test('orbis-plugin-dev Agent Skill files and frontmatter are valid and neutral',
   const fm = parseFrontmatter(skillMd);
   assert.equal(fm.name, 'orbis-plugin-dev');
   assert.ok(fm.description.length >= 20, 'SKILL.md description should be descriptive');
-  for (const text of [skillMd, cheatsheet, await source('AGENTS.md')]) {
+  for (const text of [skillMd, cheatsheet, await source('AGENTS.md'), await source('CHANGELOG.md')]) {
     checkPublicText(text);
   }
   for (const token of [
@@ -142,8 +142,9 @@ test('handbook, Agent Skill bundle and AI context coexist with a published subsc
     ['manifest.json','index.js'].map(file => source(`templates/${name}/${file}`))));
   const toc = page => [...page.match(/<nav[^>]*>(.*?)<\/nav>/s)[1].matchAll(/href="#([^"]+)"/g)].map(m => m[1]);
   const canonical = toc(pages['zh-CN'].page);
-  for (const id of ['start','features','data','lines','login','lyrics','test','publish','compat','cms-vod','unrestricted','ratings','skill','ai','types'])
+  for (const id of ['start','features','data','lines','login','lyrics','test','publish','compat','cms-vod','unrestricted','ratings','skill','changelog','ai','types'])
     assert.ok(canonical.includes(id),id);
+  assert.equal(await read('CHANGELOG.md'), await source('CHANGELOG.md'));
 
   for (const [lang,[name,heading,action,system,empty]] of Object.entries(languages)) {
     await t.test(lang,async () => {
@@ -183,7 +184,7 @@ test('handbook, Agent Skill bundle and AI context coexist with a published subsc
         assert.ok(full.includes(`(./llms-full${suffix(id)}.txt)`));
       }
       assert.match(index,/^# Orbis.*\n\n> /);
-      for (const path of ['./?lang='+lang,'./llms-full'+suffix(lang)+'.txt','./index.json','./templates-novel-ebook-index.js.txt','./skills/orbis-plugin-dev/SKILL.md','./orbis-plugin-dev-skill.zip'])
+      for (const path of ['./?lang='+lang,'./CHANGELOG.md','./llms-full'+suffix(lang)+'.txt','./index.json','./templates-novel-ebook-index.js.txt','./skills/orbis-plugin-dev/SKILL.md','./orbis-plugin-dev-skill.zip'])
         assert.ok(index.includes('('+path+')'),path);
       if (lang === 'zh-CN') assert.ok(index.includes('(./)'));
       const prompt = decode(page.match(/<code id="prompt">([^<]+)<\/code>/)[1]);

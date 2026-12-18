@@ -12,9 +12,19 @@
 </p>
 <!-- /github-only -->
 
-[개발자 노트](https://hi-orbis.github.io/orbis-connector-starter/?lang=ko) · [Agent Skill](https://hi-orbis.github.io/orbis-connector-starter/?lang=ko#skill) · [Orbis 공식 사이트](https://orbis.4-ox.com/?lang=ko) · [AI 참고 자료](https://hi-orbis.github.io/orbis-connector-starter/llms-full-ko.txt) · [퍼블릭 도메인 예제](https://hi-orbis.github.io/orbis-connector-starter/index.json) · [보안](../SECURITY.md)
+[개발자 노트](https://hi-orbis.github.io/orbis-connector-starter/?lang=ko) · [변경 이력 v1.2.0](../CHANGELOG.md) · [Agent Skill](https://hi-orbis.github.io/orbis-connector-starter/?lang=ko#skill) · [Orbis 공식 사이트](https://orbis.4-ox.com/?lang=ko) · [AI 참고 자료](https://hi-orbis.github.io/orbis-connector-starter/llms-full-ko.txt) · [퍼블릭 도메인 예제](https://hi-orbis.github.io/orbis-connector-starter/index.json) · [보안](../SECURITY.md)
 
 이용 권한이 있는 전자 도서관, 미디어 카탈로그, 평점 플랫폼 또는 직접 운영하는 서버를 Orbis에 연결하세요. 이 독립형 SDK에는 템플릿 8종(루프백 스트림 프록시 지원 `custom-protocol` 및 `rating-provider` 포함), 7개 `host.*` 기본 API 그룹(16 MiB 휘발성 메모리 캐시 `host.cache`, `sm3`, 배치 비정렬 AES-CTR, `proxy()` 포함)을 갖춘 오프라인 테스트 호스트, 구독 목록 배포 도구가 들어 있습니다. 커넥터는 데이터를 제공하고 Orbis는 읽기, 재생, 진행 상황을 관리합니다.
+
+<a id="whats-new"></a>
+
+## 최신 업데이트 (v1.2.0 · Orbis v0.1.2 대응)
+
+- **범용 로컬 루프백 스트림 프록시 `proxy()` 및 `VideoSource.proxy`**: `HEAD`와 원본 `Range`(`206` 이어받기·임의 탐색), M3U8 하위 경로 및 `upstream` 전달, `bodyCacheKey` + `releaseAfterSend: true` 전송 후 자동 해제, 탐색·연결 종료 시 즉시 취소를 지원합니다.
+- **16 MiB 휘발성 메모리 캐시 `host.cache` & `responseCacheKey`**: 12종 제로카피 슬라이스·결합·읽기/쓰기 기본 API와 대용량 응답의 호스트 메모리 직접 기록을 제공하며 `status`/`byteLength`/`headers`(`content-range`/`content-length`/`accept-ranges` 포함)를 유지합니다.
+- **표준 암호화 보강 `host.crypto`**: `sm3` 추가, 모든 해시에서 바이너리 `inputEncoding` 및 `cacheKey` 지원, `aesEncrypt`/`aesDecrypt`의 `padding: 'none'` 추가, 8/16바이트 IV와 비정렬 `skipBytes`를 지원하는 배치 `aesCtrEncryptBatch`/`aesCtrDecryptBatch`를 제공합니다.
+- **Orbis `v0.1.2` 호스트 동작 정렬**: 다중 소스 검색 스트리밍 점진 표시, 완화/신뢰 모드 호출당 요청 한도 128회 확대, 개별 요청 `timeoutMs` 독립 격리, 평문 `http://` 스마트 라우팅(`https://`는 네이티브 HTTP/2 유지), 순수 `ratings` 플러그인의 탐색 소스 목록 자동 제외.
+- **하위 호환성 및 전체 기록**: 기존 `0.1` 플러그인과 100% 하위 호환됩니다. 새 API를 사용하는 플러그인은 문서에 **Orbis `v0.1.2+`** 요구 사항을 표기하는 것을 권장합니다. 자세한 내용은 [CHANGELOG.md](../CHANGELOG.md)을 참고하세요.
 
 ## Orbis에서 목록 구독 및 설치하기
 

@@ -2,6 +2,13 @@
 
 先選一部你有權存取的作品，試著搜尋、查看詳細資料，再開啟一章或播放一首歌。確認流程可用後，再加入排行榜、篩選、歌詞或登入功能。
 
+> **最新更新（SDK v1.2.0 · 對應 Orbis `v0.1.2`）**：100% 向後相容既有 `0.1` 外掛；使用下列新能力的外掛建議標註最低需求 **Orbis `v0.1.2+`**，完整紀錄見 [CHANGELOG.md](../CHANGELOG.md)。
+
+- **本機回環串流代理 `proxy()` & `VideoSource.proxy`**：支援 `HEAD`、原始 `Range`（`206` 隨機 Seek）、M3U8 子路徑與 `upstream` 透傳、`bodyCacheKey` + `releaseAfterSend: true` 寫後自動釋放及斷線即時取消。
+- **16 MiB 易失記憶體快取 `host.cache` & `responseCacheKey`**：12 項切片/拼包/讀寫原語，大塊回應直寫宿主記憶體並保留 `status`/`byteLength`/`headers`（含 `content-range`/`content-length`/`accept-ranges`）。
+- **標準密碼學補強 `host.crypto`**：新增 `sm3`、全系二進位/`cacheKey` 雜湊、`padding: 'none'` 與支援 8/16 位元組 IV 及非對齊 `skipBytes` 的批次 `aesCtrEncryptBatch`/`aesCtrDecryptBatch`。
+- **Orbis `v0.1.2` 宿主行為對齊**：多來源搜尋串流展示、寬鬆/信任模式單次呼叫 128 請求上限、單一請求 `timeoutMs` 獨立隔離、明文 `http://` 智慧避開攔截（`https://` 維持原生 HTTP/2）、純 `ratings` 外掛自動自發現頁過濾。
+
 1. [八種範本與 10 分鐘快速上手](#start)
 2. [選用功能對照表](#features)
 3. [網頁、JSON、SSR 與 GBK](#data)

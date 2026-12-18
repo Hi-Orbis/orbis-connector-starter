@@ -12,9 +12,19 @@
 </p>
 <!-- /github-only -->
 
-[線上開發手冊](https://hi-orbis.github.io/orbis-connector-starter/?lang=zh-TW) · [Agent Skill](https://hi-orbis.github.io/orbis-connector-starter/?lang=zh-TW#skill) · [Orbis 應用官網](https://orbis.4-ox.com/?lang=zh-TW) · [AI 參考資料](https://hi-orbis.github.io/orbis-connector-starter/llms-full-zh-TW.txt) · [公版示範來源](https://hi-orbis.github.io/orbis-connector-starter/index.json) · [安全說明](../SECURITY.md)
+[線上開發手冊](https://hi-orbis.github.io/orbis-connector-starter/?lang=zh-TW) · [更新日誌 v1.2.0](../CHANGELOG.md) · [Agent Skill](https://hi-orbis.github.io/orbis-connector-starter/?lang=zh-TW#skill) · [Orbis 應用官網](https://orbis.4-ox.com/?lang=zh-TW) · [AI 參考資料](https://hi-orbis.github.io/orbis-connector-starter/llms-full-zh-TW.txt) · [公版示範來源](https://hi-orbis.github.io/orbis-connector-starter/index.json) · [安全說明](../SECURITY.md)
 
 將你有權存取的書庫、影音目錄、評分平台或自架服務連上 Orbis。這套獨立的 SDK 提供 8 種連接器範本（含 `custom-protocol` 自訂協定與回環串流代理範本及 `rating-provider` 通用多平台評分範本）、完整 7 組 `host.*` 離線測試環境（含 16 MiB 易失記憶體快取 `host.cache`、`sm3`、批次非對齊 AES-CTR 與回環代理 `proxy()`），以及自行建置和發布訂閱目錄的工具。連接器只提供資料；閱讀、播放和進度由 Orbis 管理。
+
+<a id="whats-new"></a>
+
+## 最新更新（v1.2.0 · 對應 Orbis v0.1.2）
+
+- **通用本機回環串流代理 `proxy()` 與 `VideoSource.proxy`**：支援 `HEAD`、原始 `Range`（`206` 斷點續傳與隨機 Seek）、M3U8 子路徑與 `upstream` 透傳、`bodyCacheKey` + `releaseAfterSend: true` 寫後自動釋放及拖動斷線即時取消。
+- **16 MiB 易失記憶體快取 `host.cache` & `responseCacheKey`**：12 項零拷貝切片/拼包/讀寫原語，大塊回應直寫宿主記憶體並保留 `status`/`byteLength`/`headers`（含 `content-range`/`content-length`/`accept-ranges`）。
+- **標準密碼學補強 `host.crypto`**：新增 `sm3`、全系雜湊支援二進位 `inputEncoding` 與 `cacheKey`、`aesEncrypt`/`aesDecrypt` 新增 `padding: 'none'`、新增支援 8/16 位元組 IV 與非對齊 `skipBytes` 的批次 `aesCtrEncryptBatch`/`aesCtrDecryptBatch`。
+- **Orbis `v0.1.2` 宿主行為對齊**：多來源搜尋串流增量展示、寬鬆/信任模式單次呼叫請求上限提升至 128、單一請求 `timeoutMs` 獨立隔離、明文 `http://` 智慧避開系統明文攔截（`https://` 維持原生 HTTP/2）、純評分外掛自動自發現頁內容來源過濾。
+- **向後相容與完整紀錄**：100% 向後相容既有 `0.1` 外掛；使用上述新能力的外掛建議標註最低需求 **Orbis `v0.1.2+`**，詳見 [CHANGELOG.md](../CHANGELOG.md)。
 
 ## 在 Orbis 中訂閱與安裝（免費訂閱來源目錄）
 
