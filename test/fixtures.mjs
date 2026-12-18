@@ -1,5 +1,5 @@
 import {readFile} from 'node:fs/promises';
-import {createDecipheriv, createHmac} from 'node:crypto';
+import {createCipheriv, createDecipheriv, createHmac} from 'node:crypto';
 import {gzipSync} from 'node:zlib';
 import {validateManifest, validateMethods, validateResult} from '../sdk/validate.mjs';
 import {createTestHost} from '../sdk/host-helpers.mjs';
@@ -82,9 +82,23 @@ export function htmlRoutes(count = 3) {
     [api + webItem + '2.html', '<div id="content"><img _src="/img/plate.jpg"></div>'],
   ]);
 }
+const customStreamHeader = Buffer.from('ORBIS-STREAM-V1\0', 'utf8');
+const customStreamPayload = Buffer.from(
+  'Random-seek neutral encrypted stream fixture payload for Orbis 0.1 loopback proxy and batch CTR verification.\n\0\0',
+  'utf8'
+);
+export const customProtocolStreamPlaintext = Buffer.concat([customStreamHeader, customStreamPayload]);
+function buildEncryptedCustomStream() {
+  const key = Buffer.from('00112233445566778899aabbccddeeff', 'hex');
+  const iv16 = Buffer.concat([Buffer.from('0102030405060708', 'hex'), Buffer.alloc(8)]);
+  const cipher = createCipheriv('aes-128-ctr', key, iv16);
+  const encryptedBody = Buffer.concat([cipher.update(customStreamPayload), cipher.final()]);
+  return Buffer.concat([customStreamHeader, encryptedBody]);
+}
 export function customProtocolHandler(origin = customApi, {simulateBackoff = true} = {}) {
   const secret = 'orbis-example-hmac-secret';
   const cipherKey = Buffer.from('0123456789abcdef0123456789abcdef', 'utf8');
+  const encryptedStream = buildEncryptedCustomStream();
   let chapterAttempts = 0;
   let handshakes = 0;
   const work = {id: itemId, title: '星海来信', cover: origin + '/media/cover.jpg', authors: ['示例作者']};
@@ -177,6 +191,47 @@ export function customProtocolHandler(origin = customApi, {simulateBackoff = tru
         ],
       }), 'utf8'));
       return {status: 200, headers: {'Content-Type': 'application/octet-stream'}, body: compressed};
+    }
+    if (u.pathname === '/v2/streams/demo.bin' && req.method === 'HEAD') {
+      return {
+        status: 200,
+        headers: {
+          'Content-Type': 'video/mp4',
+          'Accept-Ranges': 'bytes',
+          'Content-Length': String(encryptedStream.length),
+        },
+        body: '',
+      };
+    }
+    if (u.pathname === '/v2/streams/demo.bin' && req.method === 'GET') {
+      const rangeHeader = req.headers.Range || req.headers.range;
+      if (rangeHeader) {
+        const match = /^bytes=(\d+)-(\d*)$/i.exec(String(rangeHeader).trim());
+        if (!match) return {status: 416, headers: {}, body: ''};
+        const start = Number(match[1]);
+        const end = match[2] ? Math.min(encryptedStream.length - 1, Number(match[2])) : encryptedStream.length - 1;
+        if (start > end || start >= encryptedStream.length) return {status: 416, headers: {}, body: ''};
+        const slice = encryptedStream.subarray(start, end + 1);
+        return {
+          status: 206,
+          headers: {
+            'Content-Type': 'video/mp4',
+            'Accept-Ranges': 'bytes',
+            'Content-Range': `bytes ${start}-${end}/${encryptedStream.length}`,
+            'Content-Length': String(slice.length),
+          },
+          body: new Uint8Array(slice),
+        };
+      }
+      return {
+        status: 200,
+        headers: {
+          'Content-Type': 'video/mp4',
+          'Accept-Ranges': 'bytes',
+          'Content-Length': String(encryptedStream.length),
+        },
+        body: new Uint8Array(encryptedStream),
+      };
     }
     throw new Error('Missing custom-protocol fixture: ' + req.method + ' ' + req.url);
   };
@@ -353,7 +408,8 @@ export async function loadFixture(kind, options = {}) {
   return {
     manifest, plugin, calls, host,
     async invoke(method, input) {
-      return validateResult(method, await plugin[method](input), manifest, input, {unrestricted});
+      const res = method === 'proxy' ? await plugin.proxy(input, host) : await plugin[method](input);
+      return validateResult(method, res, manifest, input, {unrestricted});
     },
   };
 }

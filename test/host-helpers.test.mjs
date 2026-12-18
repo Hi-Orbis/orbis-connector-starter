@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {createCipheriv, createHash} from 'node:crypto';
 import {deflateSync, deflateRawSync} from 'node:zlib';
-import {createBridgeHost, createTestHost} from '../sdk/host-helpers.mjs';
+import {createBridgeHost, createCacheStore, createTestHost} from '../sdk/host-helpers.mjs';
 import {api} from './fixtures.mjs';
 
 test('crypto matches standard hash, PKCE, HMAC, AES, and raw modular exponentiation vectors', async () => {
@@ -504,6 +505,22 @@ test('createBridgeHost forwards storage, cookies, sleep, runtime and new crypto 
   await host.crypto.gzipCompress('hi');
   await host.crypto.gzipDecompress('H4sI');
   await host.crypto.zlibDeflate('hi');
+  await host.crypto.sm3('abc');
+  await host.crypto.md5({cacheKey: 'k1', offset: 0, length: 4});
+  await host.crypto.aesCtrEncryptBatch({key: 'k', cacheKey: 'in', outputCacheKey: 'out', segments: []});
+  await host.crypto.aesCtrDecryptBatch({key: 'k', data: 'AA==', segments: []});
+  await host.cache.set('c1', 'hello');
+  await host.cache.get('c1', {encoding: 'base64'});
+  await host.cache.readSlice('c1', 0, 2, 'hex');
+  await host.cache.copySlice('c1', 0, 2, 'c2');
+  await host.cache.writeSlice('c2', 2, {data: 'AQID', encoding: 'base64'});
+  await host.cache.compose('c3', [{cacheKey: 'c1'}, {cacheKey: 'c2'}]);
+  await host.cache.concat('c4', [{cacheKey: 'c3'}]);
+  await host.cache.has('c4');
+  await host.cache.size('c4');
+  await host.cache.keys();
+  await host.cache.remove('c4');
+  await host.cache.clear();
   assert.deepEqual(calls.map(c => `${c.__miru}:${c.operation}`), [
     'fanfan_storage:get', 'fanfan_storage:set', 'fanfan_storage:keys', 'fanfan_storage:remove', 'fanfan_storage:clear',
     'fanfan_cookies:get', 'fanfan_cookies:set', 'fanfan_cookies:clear',
@@ -511,5 +528,267 @@ test('createBridgeHost forwards storage, cookies, sleep, runtime and new crypto 
     'fanfan_crypto:sha512', 'fanfan_crypto:hmacSha1', 'fanfan_crypto:hmacSha512',
     'fanfan_crypto:aesGcmEncrypt', 'fanfan_crypto:aesCtrDecrypt',
     'fanfan_crypto:gzipCompress', 'fanfan_crypto:gzipDecompress', 'fanfan_crypto:zlibDeflate',
+    'fanfan_crypto:sm3', 'fanfan_crypto:md5', 'fanfan_crypto:aesCtrEncryptBatch', 'fanfan_crypto:aesCtrDecryptBatch',
+    'fanfan_cache:set', 'fanfan_cache:get', 'fanfan_cache:readSlice', 'fanfan_cache:copySlice',
+    'fanfan_cache:writeSlice', 'fanfan_cache:compose', 'fanfan_cache:concat',
+    'fanfan_cache:has', 'fanfan_cache:size', 'fanfan_cache:keys', 'fanfan_cache:remove', 'fanfan_cache:clear',
   ]);
+});
+
+test('host.cache provides 16 MiB volatile LRU byte storage, slicing, writeSlice, compose/concat, TTL and pin protection', async () => {
+  let clock = 10_000;
+  const cacheStore = createCacheStore({now: () => clock});
+  const {cache} = createTestHost({cacheStore, now: () => clock});
+
+  assert.equal(await cache.has('missing'), false);
+  assert.equal(await cache.size('missing'), null);
+  assert.equal(await cache.get('missing'), null);
+  assert.equal(await cache.readSlice('missing', 0, 4), null);
+  assert.equal(await cache.remove('missing'), false);
+
+  // set / get / readSlice across utf8, hex, base64
+  assert.equal(await cache.set('a', '0011223344556677', {encoding: 'hex', ttlMs: 5000}), 8);
+  assert.equal(await cache.has('a'), true);
+  assert.equal(await cache.size('a'), 8);
+  assert.equal(await cache.get('a', {encoding: 'hex'}), '0011223344556677');
+  assert.equal(await cache.get('a', {encoding: 'hex', offset: 2, length: 4}), '22334455');
+  assert.equal(await cache.readSlice('a', 1, 3), Buffer.from('112233', 'hex').toString('base64'));
+  assert.equal(await cache.readSlice('a', 6, 10, 'hex'), '6677');
+
+  // copySlice (including self-copy), writeSlice (zero-fill + overwrite), compose & concat
+  assert.equal(await cache.copySlice('a', 2, 4, 'b'), 4);
+  assert.equal(await cache.get('b', {encoding: 'hex'}), '22334455');
+  assert.equal(await cache.copySlice('b', 1, 2, 'b'), 2);
+  assert.equal(await cache.get('b', {encoding: 'hex'}), '3344');
+
+  assert.equal(await cache.writeSlice('patch', 2, {data: 'aabb', encoding: 'hex'}), 4);
+  assert.equal(await cache.get('patch', {encoding: 'hex'}), '0000aabb');
+  assert.equal(await cache.writeSlice('patch', 1, {cacheKey: 'b', offset: 0, length: 2}), 4);
+  assert.equal(await cache.get('patch', {encoding: 'hex'}), '003344bb');
+
+  assert.equal(await cache.compose('joined', [
+    {data: 'ff', encoding: 'hex'},
+    {cacheKey: 'patch', offset: 1, length: 3},
+    {data: Buffer.from('ok').toString('base64')},
+  ]), 6);
+  assert.equal(await cache.get('joined', {encoding: 'hex'}), 'ff3344bb6f6b');
+  assert.equal(await cache.concat('joined2', [{cacheKey: 'joined', offset: 0, length: 2}, {data: 'ee', encoding: 'hex'}]), 3);
+  assert.equal(await cache.get('joined2', {encoding: 'hex'}), 'ff33ee');
+
+  // TTL expiry
+  clock += 5000;
+  assert.equal(await cache.has('a'), false);
+  assert.equal(await cache.get('a'), null);
+  assert.equal(await cache.has('joined2'), true);
+
+  // LRU eviction within 16 MiB cap + pinned key protection for releaseAfterSend
+  await cache.clear();
+  const chunk6M = Buffer.alloc(6 * 1024 * 1024, 0xaa).toString('base64');
+  await cache.set('k1', chunk6M, {encoding: 'base64'});
+  await cache.set('k2', chunk6M, {encoding: 'base64'});
+  // Touch k1 so k2 becomes the LRU victim
+  assert.equal(await cache.size('k1'), 6 * 1024 * 1024);
+  await cache.set('k3', chunk6M, {encoding: 'base64'});
+  assert.equal(await cache.has('k1'), true);
+  assert.equal(await cache.has('k2'), false);
+  assert.equal(await cache.has('k3'), true);
+
+  // Pin k1 so it cannot be evicted; inserting k4 evicts k3 instead
+  const locked = cacheStore.acquire('k1');
+  assert.equal(locked.length, 6 * 1024 * 1024);
+  assert.equal(cacheStore.isPinned('k1'), true);
+  await cache.set('k4', chunk6M, {encoding: 'base64'});
+  assert.equal(await cache.has('k1'), true);
+  assert.equal(await cache.has('k3'), false);
+  assert.equal(await cache.has('k4'), true);
+  cacheStore.release('k1', {removeAfter: true});
+  assert.equal(await cache.has('k1'), false);
+
+  // Validation guards
+  await assert.rejects(cache.set('bad-ttl-low', 'x', {ttlMs: 999}), {code: 'BAD_INPUT'});
+  await assert.rejects(cache.set('bad-ttl-high', 'x', {ttlMs: 3_600_001}), {code: 'BAD_INPUT'});
+  await assert.rejects(cache.copySlice('missing', 0, 1, 'dst'), {code: 'NOT_FOUND'});
+  await assert.rejects(cache.readSlice('k4', 7 * 1024 * 1024, 1), {code: 'BAD_INPUT'});
+});
+
+test('host.http.request responseCacheKey writes bytes directly to host.cache and preserves full metadata in both modes', async () => {
+  const manifest = {permissions: {network: {origins: [api]}}};
+  const payload = Uint8Array.from([0x00, 0x01, 0x02, 0x03, 0xde, 0xad, 0xbe, 0xef]);
+  const handler = async () => ({
+    status: 206,
+    url: api + '/media/seg.bin',
+    protocol: 'h2',
+    headers: {
+      'Content-Type': 'video/mp4',
+      'Content-Range': 'bytes 16-23/128',
+      'Content-Length': '8',
+      'Accept-Ranges': 'bytes',
+      'X-Custom-Trace': 'trace-7',
+    },
+    setCookies: ['edge=1; Path=/'],
+    body: payload,
+  });
+
+  // Default sandbox mode keeps standard range/length headers and writes raw bytes to host.cache
+  const strict = createTestHost({manifest, request: handler});
+  const sRes = await strict.http.request({
+    url: api + '/media/seg.bin',
+    responseCacheKey: 'seg:strict',
+    responseCacheTtlMs: 30_000,
+  });
+  assert.equal(sRes.status, 206);
+  assert.equal(sRes.url, api + '/media/seg.bin');
+  assert.equal(sRes.protocol, 'h2');
+  assert.equal(sRes.body, '');
+  assert.equal(sRes.bodyCacheKey, 'seg:strict');
+  assert.equal(sRes.byteLength, 8);
+  assert.equal(sRes.bodyLength, 8);
+  assert.equal(sRes.headers['content-range'], 'bytes 16-23/128');
+  assert.equal(sRes.headers['content-length'], '8');
+  assert.equal(sRes.headers['accept-ranges'], 'bytes');
+  assert.equal(sRes.headers['content-type'], 'video/mp4');
+  assert.equal(sRes.headers['x-custom-trace'], undefined);
+  assert.equal(await strict.cache.get('seg:strict', {encoding: 'hex'}), '00010203deadbeef');
+
+  // Unrestricted mode additionally preserves all custom headers & setCookies
+  const relaxed = createTestHost({manifest, unrestricted: true, request: handler});
+  const rRes = await relaxed.http.request({
+    url: api + '/media/seg.bin',
+    headers: {Range: 'bytes=16-23'},
+    responseCacheKey: 'seg:relaxed',
+  });
+  assert.equal(rRes.body, '');
+  assert.equal(rRes.bodyCacheKey, 'seg:relaxed');
+  assert.equal(rRes.byteLength, 8);
+  assert.equal(rRes.bodyLength, 8);
+  assert.equal(rRes.headers['x-custom-trace'], 'trace-7');
+  assert.deepEqual(rRes.setCookies, ['edge=1; Path=/']);
+  assert.equal(await relaxed.cache.readSlice('seg:relaxed', 4, 4, 'hex'), 'deadbeef');
+
+  // Validation
+  await assert.rejects(strict.http.request({url: api + '/media/seg.bin', responseCacheKey: ''}), {code: 'BAD_INPUT'});
+  await assert.rejects(strict.http.request({url: api + '/media/seg.bin', responseCacheKey: 'k', responseCacheTtlMs: 500}), {code: 'BAD_INPUT'});
+});
+
+test('host.crypto supports SM3 GB/T 32905 vectors, binary/cacheKey hashes, AES padding:none, and batch unaligned AES-CTR', async () => {
+  const {crypto, cache} = createTestHost();
+
+  // 1. SM3 official GB/T 32905-2016 Appendix A test vectors + empty string + output encodings
+  assert.equal(await crypto.sm3(''), '1ab21d8355cfa17f8e61194831e81a8f22bec8c728fefb747ed035eb5082aa2b');
+  assert.equal(await crypto.sm3('abc'), '66c7f0f462eeedd9d1f2d46bdc10e4e24167c4875cf2f7a2297da02b8f4ba8e0');
+  assert.equal(await crypto.sm3('abcd'.repeat(16)), 'debe9ff92275b8a138604889c18e5a4d6fdb70e5387e5765293dcba39c0c5732');
+  assert.equal(
+    await crypto.sm3({data: '616263', inputEncoding: 'hex', outputEncoding: 'base64'}),
+    Buffer.from('66c7f0f462eeedd9d1f2d46bdc10e4e24167c4875cf2f7a2297da02b8f4ba8e0', 'hex').toString('base64')
+  );
+  assert.equal(
+    await crypto.sm3('616263', {inputEncoding: 'hex', outputEncoding: 'base64url'}),
+    Buffer.from('66c7f0f462eeedd9d1f2d46bdc10e4e24167c4875cf2f7a2297da02b8f4ba8e0', 'hex').toString('base64url')
+  );
+
+  // 2. Binary & cacheKey hashing for md5 / sha1 / sha256 / sha512 / sm3 (with legacy 2nd-arg encoding preserved)
+  const rawHex = '00ff616263fe01';
+  await cache.set('bin:sample', rawHex, {encoding: 'hex'});
+  const rawBuf = Buffer.from(rawHex, 'hex');
+  for (const alg of ['md5', 'sha1', 'sha256', 'sha512']) {
+    const expectedFull = createHash(alg).update(rawBuf).digest('hex');
+    const expectedSlice = createHash(alg).update(rawBuf.subarray(2, 5)).digest('base64url');
+    assert.equal(await crypto[alg](rawHex, {inputEncoding: 'hex'}), expectedFull);
+    assert.equal(await crypto[alg]({data: rawBuf.toString('base64'), inputEncoding: 'base64'}), expectedFull);
+    assert.equal(await crypto[alg]({cacheKey: 'bin:sample'}), expectedFull);
+    assert.equal(await crypto[alg]({cacheKey: 'bin:sample', offset: 2, length: 3, outputEncoding: 'base64url'}), expectedSlice);
+  }
+  // SM3 over slice [2..5) = "abc"
+  assert.equal(await crypto.sm3({cacheKey: 'bin:sample', offset: 2, length: 3}), '66c7f0f462eeedd9d1f2d46bdc10e4e24167c4875cf2f7a2297da02b8f4ba8e0');
+  // Legacy positional encoding on sha256/sha512 still works
+  assert.equal(await crypto.sha256('abc', 'base64'), createHash('sha256').update('abc').digest('base64'));
+  assert.equal(await crypto.sha512('abc', 'base64url'), createHash('sha512').update('abc').digest('base64url'));
+  await assert.rejects(crypto.sm3({cacheKey: 'missing-key'}), {code: 'NOT_FOUND'});
+
+  // 3. AES CBC/ECB with padding: 'none' (NIST FIPS 197 single-block vector without PKCS#7 expansion)
+  const aesKey = '000102030405060708090a0b0c0d0e0f';
+  const aesBlock = '00112233445566778899aabbccddeeff';
+  const ecbNoPad = await crypto.aesEncrypt({
+    mode: 'ecb', key: aesKey, keyEncoding: 'hex',
+    data: aesBlock, dataEncoding: 'hex', outputEncoding: 'hex', padding: 'none',
+  });
+  assert.equal(ecbNoPad, '69c4e0d86a7b0430d8cdb78070b4c55a');
+  assert.equal(await crypto.aesDecrypt({
+    mode: 'ecb', key: aesKey, keyEncoding: 'hex',
+    data: ecbNoPad, dataEncoding: 'hex', outputEncoding: 'hex', padding: 'none',
+  }), aesBlock);
+  const cbcNoPad = await crypto.aesEncrypt({
+    mode: 'cbc', key: aesKey, keyEncoding: 'hex', iv: '0f0e0d0c0b0a09080706050403020100', ivEncoding: 'hex',
+    data: aesBlock + aesBlock, dataEncoding: 'hex', outputEncoding: 'hex', padding: 'none',
+  });
+  assert.equal(cbcNoPad.length, 64);
+  assert.equal(await crypto.aesDecrypt({
+    mode: 'cbc', key: aesKey, keyEncoding: 'hex', iv: '0f0e0d0c0b0a09080706050403020100', ivEncoding: 'hex',
+    data: cbcNoPad, dataEncoding: 'hex', outputEncoding: 'hex', padding: 'none',
+  }), aesBlock + aesBlock);
+  await assert.rejects(crypto.aesEncrypt({mode: 'ecb', key: aesKey, keyEncoding: 'hex', data: '001122', dataEncoding: 'hex', padding: 'none'}), {code: 'BAD_INPUT'});
+  await assert.rejects(crypto.aesEncrypt({mode: 'ecb', key: aesKey, keyEncoding: 'hex', data: '', dataEncoding: 'hex', padding: 'none'}), {code: 'BAD_INPUT'});
+
+  // 4. aesCtrEncryptBatch / aesCtrDecryptBatch: 8-byte & 16-byte IV, non-16-byte-aligned skipBytes, clear gaps, cacheKey -> outputCacheKey
+  const ctrKeyHex = '00112233445566778899aabbccddeeff';
+  const iv8Hex = '1020304050607080';
+  const iv16Hex = 'f0f1f2f3f4f5f6f7f8f9fafbfcfdfeff';
+
+  // Full reference encryption with 8-byte IV (+ 8 zero counter bytes) over 64 bytes
+  const plain64 = Buffer.from('0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ!?');
+  const fullCipher = Buffer.concat([
+    createCipheriv('aes-128-ctr', Buffer.from(ctrKeyHex, 'hex'), Buffer.concat([Buffer.from(iv8Hex, 'hex'), Buffer.alloc(8)])).update(plain64),
+  ]);
+
+  // Simulate seeking at non-16-byte-aligned offset 23 (1 block + 7 bytes) of length 35
+  const sliceWithClearPrefix = Buffer.concat([Buffer.from('CLEAR-HDR:'), fullCipher.subarray(23, 58)]);
+  await cache.set('ctr:in', sliceWithClearPrefix.toString('base64'), {encoding: 'base64'});
+  const batchRes = await crypto.aesCtrDecryptBatch({
+    key: ctrKeyHex,
+    keyEncoding: 'hex',
+    cacheKey: 'ctr:in',
+    outputCacheKey: 'ctr:out',
+    ttlMs: 30_000,
+    segments: [{offset: 10, length: 35, iv: iv8Hex, ivEncoding: 'hex', skipBytes: 23}],
+  });
+  assert.deepEqual(batchRes, {cacheKey: 'ctr:out', byteLength: 45});
+  assert.equal(await cache.get('ctr:out', {encoding: 'utf8'}), 'CLEAR-HDR:' + plain64.subarray(23, 58).toString('utf8'));
+
+  // Multi-segment inline data round-trip mixing 8-byte IV + 16-byte IV and unaligned skipBytes
+  const multiPlain = Buffer.from('HEAD|---segment-one-payload---|MID|---segment-two-payload---|TAIL');
+  const multiSegs = [
+    {offset: 5, length: 25, iv: iv8Hex, ivEncoding: 'hex', skipBytes: 7},
+    {offset: 35, length: 25, iv: iv16Hex, ivEncoding: 'hex', skipBytes: 39},
+  ];
+  const multiEncHex = await crypto.aesCtrEncryptBatch({
+    key: ctrKeyHex, keyEncoding: 'hex',
+    data: multiPlain.toString('hex'), dataEncoding: 'hex', outputEncoding: 'hex',
+    segments: multiSegs,
+  });
+  const multiEncBuf = Buffer.from(multiEncHex, 'hex');
+  // Clear gaps stay untouched
+  assert.equal(multiEncBuf.subarray(0, 5).toString('utf8'), 'HEAD|');
+  assert.equal(multiEncBuf.subarray(30, 35).toString('utf8'), '|MID|');
+  assert.equal(multiEncBuf.subarray(60).toString('utf8'), '|TAIL');
+  assert.notEqual(multiEncBuf.subarray(5, 30).toString('utf8'), multiPlain.subarray(5, 30).toString('utf8'));
+  const multiDecHex = await crypto.aesCtrDecryptBatch({
+    key: ctrKeyHex, keyEncoding: 'hex',
+    data: multiEncHex, dataEncoding: 'hex', outputEncoding: 'hex',
+    segments: multiSegs,
+  });
+  assert.equal(Buffer.from(multiDecHex, 'hex').toString('utf8'), multiPlain.toString('utf8'));
+
+  // Invalid IV length / out-of-bounds / negative skipBytes
+  await assert.rejects(crypto.aesCtrDecryptBatch({
+    key: ctrKeyHex, keyEncoding: 'hex', data: '00112233', dataEncoding: 'hex',
+    segments: [{offset: 0, length: 4, iv: '01020304', ivEncoding: 'hex'}],
+  }), {code: 'BAD_INPUT'});
+  await assert.rejects(crypto.aesCtrDecryptBatch({
+    key: ctrKeyHex, keyEncoding: 'hex', data: '00112233', dataEncoding: 'hex',
+    segments: [{offset: 2, length: 4, iv: iv8Hex, ivEncoding: 'hex'}],
+  }), {code: 'BAD_INPUT'});
+  await assert.rejects(crypto.aesCtrDecryptBatch({
+    key: ctrKeyHex, keyEncoding: 'hex', data: '00112233', dataEncoding: 'hex',
+    segments: [{offset: 0, length: 4, iv: iv8Hex, ivEncoding: 'hex', skipBytes: -1}],
+  }), {code: 'BAD_INPUT'});
 });

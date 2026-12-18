@@ -45,7 +45,7 @@ npm run create -- --template novel --id org.example.books \
 | [manga](../templates/manga/index.js) | 회차별 이미지와 필요한 Referer를 페이지 순서대로 지정하고 CDN 선언 | `read`가 `{kind:'manga',pages:[{url:'https://img.example.com/page-1.jpg'}]}` 반환 |
 | [video](../templates/video/index.js) | 시즌, 회차, 재생 경로를 구분. `resolve`는 MP4·FLV·MKV·WebM·QuickTime·MPEG-TS·HLS·DASH를 지원하며 라이브/실시간 탄막과 세로 영상 메타데이터 추가 가능. 자막은 별도 배열, 없으면 `[]` | 한 회차나 라이브 방송에서 재생 경로 전환 |
 | [audio](../templates/audio/index.js) | 앨범, 재생 목록, 곡을 구분. `resolve`에 허가된 음원을 지정하고 `durationMs`는 밀리초 사용 | 한 곡 전체를 재생하거나 미리 듣기를 `trial:true`로 표시 |
-| [custom-protocol](../templates/custom-protocol/index.js) | 핸드셰이크·서명·암호화·경로를 맞추고 로컬 점검 시 `--unrestricted` 추가 | 6개 `host.*` 기본 API로 커스텀 프로토콜 전체 흐름 실행 |
+| [custom-protocol](../templates/custom-protocol/index.js) | 핸드셰이크·서명·암호화·메모리 캐시·루프백 스트림 프록시를 맞추고 로컬 점검 시 `--unrestricted` 추가 | 7개 `host.*` 기본 API와 `proxy()`로 커스텀 프로토콜 및 임의 Range 탐색 전체 흐름 실행 |
 | [rating-provider](../templates/rating-provider/index.js) | `features: ["ratings"]`를 선언하고 외부 평점 검색·다중 만점 척도·분포·리뷰를 매핑 | `lookupRating`이 다중 척도 평점과 중첩 답글 리뷰, 미일치 시 `null` 반환 |
 
 공통 진입점은 `search({query,page,filter})`, `detail({itemId})`, `chapters({itemId,page})`입니다. 목록과 목차는 `{items,nextPage}`를 반환합니다. 1페이지부터 시작하고 마지막은 `nextPage: null`로 지정합니다. 작품, 장, 회차, 곡에는 원본 서비스의 고정 ID를 쓰고 제목, 배열 인덱스, 임시 URL은 쓰지 않습니다. 목차는 페이지당 최대 1,000개, 전체 고유 ID는 최대 10,000개입니다. `browse`, `filters`, `lyrics` 등을 선언하면 해당 메서드도 구현합니다. 상세 정보 ID는 입력과 같아야 합니다. [타입 정의](../sdk/fanfan.d.ts)를 참고하세요.
@@ -849,20 +849,21 @@ npm run smoke -- ./plugins/my-plugin --query="sea" --no-sandbox --json
 | `bodyEncoding: 'base64'`에서 `BAD_INPUT` | 줄바꿈이나 잘못된 문자가 없는 올바른 Base64 문자열인지 확인하세요 |
 | 큰 응답에서 `maxBytes` 초과 오류 | 비샌드박스 모드 최대치는 `33554432`(32 MB)이며, 더 큰 미디어는 네이티브 다운로더/플레이어 스트리밍에 맡겨야 합니다 |
 
-### 6가지 범용 `host.*` 기본 API와 `custom-protocol` 스캐폴드 템플릿
+### 7가지 범용 `host.*` 기본 API와 `custom-protocol` 스캐폴드 템플릿
 
-Orbis 0.1 호스트와 로컬 테스트·점검 도구(`createTestHost`, `scripts/smoke.mjs`)는 아래 **6개 범용 `host.*` 기본 API 그룹**을 1:1로 제공합니다. 브라우저나 Node 전역 객체 없이도 캐시, RFC 서명·암호화, 압축, 쿠키, 런타임 정보 조회, 안전한 백오프 재시도를 깔끔하게 구현할 수 있습니다.
+Orbis 0.1 호스트와 로컬 테스트·점검 도구(`createTestHost`, `scripts/smoke.mjs`)는 아래 **7개 범용 `host.*` 기본 API 그룹**을 1:1로 제공합니다. 브라우저나 Node 전역 객체 없이도 캐시, 제로카피 바이트 처리, RFC/GB 서명·암호화, 압축, 쿠키, 런타임 정보 조회, 안전한 백오프 재시도를 깔끔하게 구현할 수 있습니다.
 
 | 기능 그룹 | 주요 메서드 / 속성 | 설명 및 제한 |
 | --- | --- | --- |
-| `host.http` | `host.http.request(req)`(`host.request`와 동일) | 커스텀 HTTP 메서드(`GET`/`POST`/`PUT`/`DELETE`/`PATCH`/`HEAD`), 커스텀 헤더, `followRedirects: false`, `cookieMode`, `base64` 바이너리 송수신, `maxBytes`(비샌드박스 최대 32 MB) |
+| `host.http` | `host.http.request(req)`(`host.request`와 동일) | 커스텀 HTTP 메서드(`GET`/`POST`/`PUT`/`DELETE`/`PATCH`/`HEAD`), 커스텀 헤더, `followRedirects: false`, `cookieMode`, `base64` 바이너리 송수신, `maxBytes`(비샌드박스 최대 32 MB) 및 **`responseCacheKey` / `responseCacheTtlMs`**(`1000..3600000` ms, 기본 `600000`, 응답 바이트를 `host.cache`에 직기록하고 `body: ''`, `bodyCacheKey`, `byteLength`/`bodyLength`, `content-range`/`content-length`/`accept-ranges` 메타데이터 유지) |
+| `host.cache` | `get`, `readSlice`, `set`, `copySlice`, `writeSlice`, `compose` / `concat`, `has`, `size`, `remove`, `keys`, `clear` | 플러그인당 **16 MiB 순수 메모리 휘발성 LRU 바이트 캐시(디스크 미저장)**. 대용량 바이너리를 Base64로 JS 힙에 왕복시키지 않고 슬라이스·부분 덮어쓰기·조립 처리 |
 | `host.storage` | `get(key)`, `set(key, value, {ttlMs?})`, `remove(key)`, `keys()`, `clear()` | 플러그인별 격리 KV 캐시(`ttlMs` 만료 지원, 한도 **128개 키 / 총 256 KB**) |
-| `host.crypto` | 신규: `sha512`, `hmacSha1`, `hmacSha512`, `aesGcmEncrypt`, `aesGcmDecrypt`, `aesCtrEncrypt`, `aesCtrDecrypt`, `gzipCompress`, `gzipDecompress`, `zlibDeflate` | 표준 RFC 해시·HMAC, AES-128/192/256-GCM(16바이트 인증 태그 포함, `aad` 지원), AES-CTR(16바이트 IV), 2 MiB 출력 상한을 둔 gzip / zlib 압축·해제 |
+| `host.crypto` | `sm3`, 확장 `md5`/`sha1`/`sha256`/`sha512`(바이너리·`cacheKey` 지원), `hmacSha1`/`hmacSha512`, `aesEncrypt`/`aesDecrypt`(`padding: 'pkcs7' \| 'none'`), `aesGcm*`, `aesCtr*`, **`aesCtrEncryptBatch`/`aesCtrDecryptBatch`**, `gzip*`, `zlibDeflate` | 표준 GB/T 32905-2016 `sm3`, 바이너리·`cacheKey` 해시, 무패딩 AES, 배치 비정렬 AES-CTR(8/16바이트 IV, 임의 `skipBytes >= 0`, `cacheKey` → `outputCacheKey`), 2 MiB 출력 상한을 둔 gzip/zlib |
 | `host.cookies` | `get(url)`, `set(url, cookieHeader)`, `clear(url?)` | 도메인 범위 세션 쿠키 관리(`Set-Cookie` 속성 및 `k=v; ...` 문자열 지원, 플러그인 쿠키 저장소와 동기화). 기본 샌드박스에서는 출처 검증과 방어 쿠키 차단을 유지 |
 | `host.runtime` | 읽기 전용 동결 객체: `platform`, `apiVersion: '0.1'`, `unrestricted`, `userAgent` | 현재 호스트 플랫폼, API 버전, 비샌드박스 완화 모드 활성화 여부, 기본 UA를 동기 반환 |
 | `host.sleep` | `sleep(ms)` | `0..10000` ms 범위로 클램핑되는 취소 가능 대기(취소 시 `CANCELLED` 오류) |
 
-바로 실행할 수 있는 [custom-protocol](../templates/custom-protocol/index.js) 템플릿은 위 6개 그룹을 모두 조합한 중립 예제(암호화 핸드셰이크 + 302 수동 처리 + `host.storage` 토큰/경로 TTL 캐시 + `hmacSha512` 요청 서명 + `gzipDecompress` 응답 해제 + `host.cookies`/`host.runtime`/`host.sleep` 제어 + 403 시 `verifyUrl`이 포함된 `ACCESS_DENIED` 반환)를 제공합니다.
+바로 실행할 수 있는 [custom-protocol](../templates/custom-protocol/index.js) 템플릿은 위 7개 그룹과 루프백 `proxy()` 훅을 모두 조합한 중립 예제(암호화 핸드셰이크 + 302 수동 처리 + `host.storage` 토큰/경로 TTL 캐시 + `hmacSha512` 요청 서명 + `gzipDecompress` 응답 해제 + `responseCacheKey` / `host.cache` / `sm3({cacheKey})` / `aesCtrDecryptBatch(skipBytes)` + `proxy()` 임의 Range 탐색 + 403 시 `verifyUrl`이 포함된 `ACCESS_DENIED` 반환)를 제공합니다.
 
 ```sh
 # 1. 커스텀 프로토콜 커넥터 스캐폴드 생성
@@ -935,6 +936,58 @@ export const snippets = {
       },
     },
   }),
+};
+```
+
+### 16 MiB 휘발성 메모리 캐시, 암호화 보강 및 범용 루프백 스트림 프록시(`host.cache` / `proxy()`)
+
+동적 M3U8 재생목록 재작성, 단기 서명 URL의 Range 갱신, 자체 호스팅 사설 암호화 스트림의 임의 탐색(Random Seek) 등 범용 스트리밍 프로토콜 시나리오를 위해 Orbis 0.1은 제로카피 메모리 바이트 핸들과 루프백 스트림 프록시 계약을 제공합니다.
+
+| 기능 영역 | 핵심 API / 필드 | 동작 및 제약 |
+| --- | --- | --- |
+| HTTP 메모리 캐시 직기록 | `host.http.request({ responseCacheKey, responseCacheTtlMs? })` | TTL `1000..3600000` ms(기본 `600000`). 원본 응답 바이트를 `host.cache`에 직접 쓰고 `body: ''`, `bodyCacheKey`, `byteLength`/`bodyLength` 및 `content-range`·`content-length`·`accept-ranges`·`content-type` 등 전체 메타데이터를 보존 |
+| 16 MiB 휘발성 바이트 캐시 | `host.cache.{get, readSlice, set, copySlice, writeSlice, compose, concat, has, size, remove, keys, clear}` | 플러그인당 **16 MiB 순수 메모리 LRU 캐시(디스크 미기록)**. `readSlice` 기본값은 `'base64'`이며 `writeSlice` / `compose` / `concat`은 `{ cacheKey, offset?, length? }`와 `{ data, encoding? }`를 함께 조합 가능 |
+| 암호화 보강 | `host.crypto.sm3`, 확장 `md5`/`sha1`/`sha256`/`sha512`, `aesEncrypt`/`aesDecrypt(padding)`, `aesCtrEncryptBatch`/`aesCtrDecryptBatch` | `sm3` 기본 64자리 소문자 hex. 5종 해시 모두 바이너리 `inputEncoding`과 `{ cacheKey, offset?, length? }` 지원(`sha256`/`sha512`의 기존 문자열 2번째 인자 호환 유지). AES는 `padding: 'pkcs7' \| 'none'`(무패딩은 16바이트 양의 배수) 지원, 배치 AES-CTR는 8/16바이트 IV·임의 비16바이트 정렬 `skipBytes >= 0`·`outputCacheKey` 제로카피 출력 지원 |
+| 범용 루프백 스트림 프록시 | `VideoSource.proxy: { path?, params? }` + 내보낸 `proxy(input, host)` | `proxy` 선언 시 `url` 생략 가능하며 동일 `resolve()` 내 여러 회선이 각기 다른 `params`를 가질 수 있음. `VideoGateway`가 `HEAD`와 원본 `Range`를 원형 전달하며 `body` / `bodyBase64` / `bodyCacheKey`(`releaseAfterSend: true`는 전송 중 LRU 축출을 잠그고 전송 완료·연결 해제 시 자동 해제) 또는 `upstream` 반환을 지원(요청당 30초 타임아웃, 플레이어 탐색 연결 해제 시 진행 요청 취소) |
+
+```js
+// 자체 호스팅 사설 암호화 스트림의 임의 Range 탐색 예제(중립 example.com, JS 힙 Base64 왕복 제로)
+export const streamProxyExample = {
+  resolve: async ({chapterId}) => ({
+    kind: 'video',
+    sources: [{
+      id: 'private-mp4', label: '1080P 루프백 프록시', mimeType: 'video/mp4', expiresAt: null,
+      proxy: {path: `/${encodeURIComponent(chapterId)}/stream.mp4`, params: {streamPath: '/streams/demo.bin', headerBytes: 16}},
+    }],
+    subtitles: [],
+  }),
+  proxy: async (req, host) => {
+    const upstream = 'https://stream.example.com' + req.params.streamPath;
+    if (req.method === 'HEAD') {
+      const head = await host.http.request({url: upstream, method: 'HEAD'});
+      return {status: 200, contentType: 'video/mp4', headers: {'accept-ranges': 'bytes', 'content-length': head.headers['content-length']}};
+    }
+    const rawKey = 'raw:' + (await host.crypto.sm3(`${req.path}|${req.range || 'full'}`)).slice(0, 16);
+    const outKey = 'plain:' + rawKey.slice(4);
+    const res = await host.http.request({url: upstream, headers: req.range ? {Range: req.range} : {}, responseCacheKey: rawKey, responseCacheTtlMs: 60_000});
+    try {
+      const start = Number(/^bytes\s+(\d+)-/i.exec(res.headers['content-range'] || '')?.[1] ?? 0);
+      const headerBytes = req.params.headerBytes ?? 16;
+      const encStart = Math.max(start, headerBytes);
+      const segOffset = encStart - start;
+      const batch = await host.crypto.aesCtrDecryptBatch({
+        key: '00112233445566778899aabbccddeeff', keyEncoding: 'hex', cacheKey: rawKey, outputCacheKey: outKey,
+        segments: [{offset: segOffset, length: res.byteLength - segOffset, iv: '0102030405060708', ivEncoding: 'hex', skipBytes: encStart - headerBytes}],
+      });
+      return {
+        status: res.status === 206 ? 206 : 200, contentType: 'video/mp4',
+        headers: {'accept-ranges': 'bytes', 'content-range': res.headers['content-range'], 'content-length': String(batch.byteLength)},
+        bodyCacheKey: outKey, offset: 0, length: batch.byteLength, releaseAfterSend: true,
+      };
+    } finally {
+      await host.cache.remove(rawKey);
+    }
+  },
 };
 ```
 

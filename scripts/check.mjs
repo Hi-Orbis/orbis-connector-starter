@@ -27,5 +27,15 @@ for (const kind of templates) {
     await fixture.invoke('lookupRating', ratingQuery);
     steps.push('lookupRating');
   }
+  if (typeof fixture.plugin.proxy === 'function') {
+    await fixture.invoke('proxy', {
+      method: 'HEAD', path: '/stream.mp4', subPath: 'stream.mp4', headers: {}, query: {}, params: {},
+    });
+    await fixture.invoke('proxy', {
+      method: 'GET', path: '/stream.mp4', subPath: 'stream.mp4',
+      range: 'bytes=23-63', headers: {range: 'bytes=23-63'}, query: {}, params: {},
+    });
+    steps.push('proxy');
+  }
   console.log(kind + ': ' + steps.join(' + ') + ' OK (offline fixtures)');
 }

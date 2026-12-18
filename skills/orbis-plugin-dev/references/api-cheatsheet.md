@@ -45,12 +45,29 @@ await host.http.request({
   body: undefined,               // string
   bodyEncoding: 'utf8',          // 'utf8' | 'base64' (unrestricted)
   responseEncoding: 'utf8',      // 'utf8' | 'base64' (unrestricted)
+  responseCacheKey: undefined,   // write raw response bytes directly to host.cache (body: '')
+  responseCacheTtlMs: 600_000,   // optional TTL in ms (1_000..3_600_000)
   charset: 'utf-8',              // 'utf-8' | 'gbk' | 'gb18030' | 'latin1'
   followRedirects: true,         // false supported in unrestricted mode
   cookieMode: 'isolated',        // 'isolated' | 'manual' | 'shared'
   maxBytes: undefined,           // up to 33_554_432 (32 MiB) in unrestricted mode
 });
-// -> { status, url?, headers (lowercase keys), setCookies?, protocol?, body }
+// -> { status, url?, headers (lowercase keys, incl. content-range/content-length/accept-ranges),
+//      setCookies?, protocol?, body, bodyCacheKey?, byteLength?, bodyLength? }
+
+// Volatile in-memory LRU byte cache (16 MiB per plugin, never persisted to disk)
+await host.cache.get(key, { encoding: 'utf8' | 'base64' | 'hex', offset, length }); // -> string | null
+await host.cache.readSlice(key, offset, length, 'base64' | 'hex' | 'utf8');         // -> string | null (default 'base64')
+await host.cache.set(key, value, { encoding: 'utf8' | 'base64' | 'hex', ttlMs });   // -> byteLength
+await host.cache.copySlice(srcKey, offset, length, destKey, { ttlMs });             // -> copiedByteLength
+await host.cache.writeSlice(destKey, offset, { cacheKey, offset, length } | { data, encoding }, { ttlMs }); // -> byteLength
+await host.cache.compose(destKey, parts, { ttlMs });                                // -> byteLength (alias: concat)
+await host.cache.concat(destKey, parts, { ttlMs });                                 // -> byteLength
+await host.cache.has(key);                                                          // -> boolean
+await host.cache.size(key);                                                         // -> number | null
+await host.cache.remove(key);                                                       // -> boolean
+await host.cache.keys();                                                            // -> string[]
+await host.cache.clear();                                                           // -> void
 
 // Isolated KV cache (128 keys / 256 KiB per plugin)
 await host.storage.get(key);                          // -> string | null
@@ -73,21 +90,25 @@ await host.charset.encodeComponent(query, 'gbk');
 await host.charset.encodeForm({ q: query }, 'gbk');
 
 // Crypto (all async)
-await host.crypto.md5(text);
-await host.crypto.sha1(text);
-await host.crypto.sha256(text, 'hex' | 'base64' | 'base64url');
-await host.crypto.sha512(text, encoding);
+await host.crypto.md5(input, options?);     // string | { data?|text?|cacheKey?, inputEncoding?, offset?, length?, outputEncoding? }
+await host.crypto.sha1(input, options?);
+await host.crypto.sha256(input, 'hex' | 'base64' | 'base64url' | { inputEncoding?, outputEncoding? });
+await host.crypto.sha512(input, encodingOrOptions?);
+await host.crypto.sm3(input, options?);     // GB/T 32905-2016; default 64-char lowercase hex
 await host.crypto.hmacSha1(key, text, encoding);
 await host.crypto.hmacSha256(key, text, encoding);
 await host.crypto.hmacSha512(key, text, encoding);
 await host.crypto.base64Encode(text);
 await host.crypto.base64Decode(base64);
-await host.crypto.aesEncrypt({ mode: 'cbc' | 'ecb', key, iv, data, keyEncoding, ivEncoding, dataEncoding, outputEncoding });
-await host.crypto.aesDecrypt({ mode: 'cbc' | 'ecb', key, iv, data, keyEncoding, ivEncoding, dataEncoding, outputEncoding });
+await host.crypto.aesEncrypt({ mode: 'cbc' | 'ecb', padding: 'pkcs7' | 'none', key, iv, data, keyEncoding, ivEncoding, dataEncoding, outputEncoding });
+await host.crypto.aesDecrypt({ mode: 'cbc' | 'ecb', padding: 'pkcs7' | 'none', key, iv, data, keyEncoding, ivEncoding, dataEncoding, outputEncoding });
 await host.crypto.aesGcmEncrypt({ key, iv, data, aad, keyEncoding, ivEncoding, aadEncoding, dataEncoding, outputEncoding });
 await host.crypto.aesGcmDecrypt({ key, iv, data, tag, aad, keyEncoding, ivEncoding, tagEncoding, aadEncoding, dataEncoding, outputEncoding });
 await host.crypto.aesCtrEncrypt({ key, iv, data, keyEncoding, ivEncoding, dataEncoding, outputEncoding });
 await host.crypto.aesCtrDecrypt({ key, iv, data, keyEncoding, ivEncoding, dataEncoding, outputEncoding });
+await host.crypto.aesCtrEncryptBatch({ key, keyEncoding, data?, dataEncoding?, cacheKey?, outputCacheKey?, outputEncoding?, ttlMs?, segments: [{ offset, length, iv, ivEncoding?, skipBytes? }] });
+await host.crypto.aesCtrDecryptBatch({ key, keyEncoding, data?, dataEncoding?, cacheKey?, outputCacheKey?, outputEncoding?, ttlMs?, segments: [{ offset, length, iv, ivEncoding?, skipBytes? }] });
+// -> { cacheKey, byteLength } when outputCacheKey is set, otherwise encoded string (supports 8/16-byte IV & non-16-byte-aligned skipBytes >= 0)
 await host.crypto.rsaModPow({ messageHex, exponentHex, modulusHex, padHexLength });
 await host.crypto.gzipCompress(data, inputEncoding);
 await host.crypto.gzipDecompress(base64Data, outputEncoding);
@@ -405,6 +426,82 @@ export default function createPlugin(host) {
       };
       await host.storage.set(cacheKey, JSON.stringify(result), { ttlMs: 1_800_000 });
       return result;
+    },
+  };
+}
+```
+
+### 4.7 Loopback Stream Proxy (`VideoSource.proxy` + `proxy()` + `host.cache` + Batch AES-CTR)
+
+```js
+export default function createPlugin(host) {
+  const origin = 'https://stream.example.com';
+  const keyHex = '00112233445566778899aabbccddeeff';
+  const iv8Hex = '0102030405060708';
+  return {
+    async search() { return { items: [{ id: 'v1', title: 'Private Stream', url: `${origin}/v/v1` }], nextPage: null }; },
+    async detail({ itemId }) { return { id: itemId, title: 'Private Stream', url: `${origin}/v/${itemId}`, description: 'Sample', authors: ['Example'] }; },
+    async chapters() { return { items: [{ id: 'ep1', title: 'Episode 1' }], nextPage: null }; },
+    async resolve({ chapterId }) {
+      return {
+        kind: 'video',
+        sources: [{
+          id: 'enc-mp4', label: '1080P (Loopback Proxy)', mimeType: 'video/mp4', expiresAt: null,
+          // url may be omitted when proxy is declared; each line can carry its own params
+          proxy: { path: `/${encodeURIComponent(chapterId)}/stream.mp4`, params: { streamPath: '/streams/demo.bin', headerBytes: 16 } },
+        }],
+        subtitles: [],
+      };
+    },
+    async proxy(req, h) {
+      const active = h ?? host;
+      const upstreamUrl = origin + String(req.params.streamPath || '/streams/demo.bin');
+      if (req.method === 'HEAD') {
+        const head = await active.http.request({ url: upstreamUrl, method: 'HEAD' });
+        return {
+          status: 200,
+          contentType: 'video/mp4',
+          headers: { 'accept-ranges': 'bytes', 'content-length': head.headers['content-length'] || '0' },
+        };
+      }
+      const rawKey = 'raw:' + (await active.crypto.sm3(`${req.path}|${req.range || 'full'}`)).slice(0, 16);
+      const outKey = 'plain:' + rawKey.slice(4);
+      const res = await active.http.request({
+        url: upstreamUrl,
+        headers: req.range ? { Range: req.range } : {},
+        responseCacheKey: rawKey,
+        responseCacheTtlMs: 60_000,
+      });
+      try {
+        const m = /^bytes\s+(\d+)-(\d+)\/(\d+)$/i.exec(res.headers['content-range'] || '');
+        const start = m ? Number(m[1]) : 0;
+        const headerBytes = Number(req.params.headerBytes ?? 16);
+        const encStart = Math.max(start, headerBytes);
+        const segOffset = encStart - start;
+        const segLength = (res.byteLength ?? 0) - segOffset;
+        const batch = await active.crypto.aesCtrDecryptBatch({
+          key: keyHex, keyEncoding: 'hex',
+          cacheKey: rawKey, outputCacheKey: outKey, ttlMs: 60_000,
+          segments: segLength > 0 ? [{ offset: segOffset, length: segLength, iv: iv8Hex, ivEncoding: 'hex', skipBytes: encStart - headerBytes }] : [],
+        });
+        const digest = await active.crypto.sm3({ cacheKey: rawKey });
+        return {
+          status: res.status === 206 ? 206 : 200,
+          contentType: 'video/mp4',
+          headers: {
+            'accept-ranges': 'bytes',
+            'content-length': String(batch.byteLength),
+            ...(res.headers['content-range'] ? { 'content-range': res.headers['content-range'] } : {}),
+            'x-raw-sm3': digest,
+          },
+          bodyCacheKey: outKey,
+          offset: 0,
+          length: batch.byteLength,
+          releaseAfterSend: true,
+        };
+      } finally {
+        await active.cache.remove(rawKey);
+      }
     },
   };
 }

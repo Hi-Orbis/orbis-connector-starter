@@ -14,7 +14,7 @@
 
 [개발자 노트](https://hi-orbis.github.io/orbis-connector-starter/?lang=ko) · [Agent Skill](https://hi-orbis.github.io/orbis-connector-starter/?lang=ko#skill) · [Orbis 공식 사이트](https://orbis.4-ox.com/?lang=ko) · [AI 참고 자료](https://hi-orbis.github.io/orbis-connector-starter/llms-full-ko.txt) · [퍼블릭 도메인 예제](https://hi-orbis.github.io/orbis-connector-starter/index.json) · [보안](../SECURITY.md)
 
-이용 권한이 있는 전자 도서관, 미디어 카탈로그, 평점 플랫폼 또는 직접 운영하는 서버를 Orbis에 연결하세요. 이 독립형 SDK에는 템플릿 8종(`custom-protocol` 및 `rating-provider` 포함), 6개 `host.*` 기본 API 그룹을 갖춘 오프라인 테스트 호스트, 구독 목록 배포 도구가 들어 있습니다. 커넥터는 데이터를 제공하고 Orbis는 읽기, 재생, 진행 상황을 관리합니다.
+이용 권한이 있는 전자 도서관, 미디어 카탈로그, 평점 플랫폼 또는 직접 운영하는 서버를 Orbis에 연결하세요. 이 독립형 SDK에는 템플릿 8종(루프백 스트림 프록시 지원 `custom-protocol` 및 `rating-provider` 포함), 7개 `host.*` 기본 API 그룹(16 MiB 휘발성 메모리 캐시 `host.cache`, `sm3`, 배치 비정렬 AES-CTR, `proxy()` 포함)을 갖춘 오프라인 테스트 호스트, 구독 목록 배포 도구가 들어 있습니다. 커넥터는 데이터를 제공하고 Orbis는 읽기, 재생, 진행 상황을 관리합니다.
 
 ## Orbis에서 목록 구독 및 설치하기
 
@@ -58,7 +58,7 @@ SDK 코드, 템플릿 및 개발자 가이드는 [MIT 라이선스](../LICENSE)�
 | 책 한 권 단위의 EPUB / TXT | [novel-ebook](../templates/novel-ebook/index.js) | 판본마다 목차 항목 생성. `read`가 `kind: 'ebook'`을 반환하면 내장 리더로 파일 열기 |
 | 페이지별 이미지 | [manga](../templates/manga/index.js) | 페이지 순서대로 읽기 |
 | 동영상·라이브·오디오 스트림 | [video](../templates/video/index.js) 또는 [audio](../templates/audio/index.js) | 에피소드, 실시간 탄막·세로 영상 지원 라이브 또는 곡별 재생 |
-| 커스텀 프로토콜 / 서명·암호화 API | [custom-protocol](../templates/custom-protocol/index.js) | 6개 `host.*` 기본 API(`http`/`storage`/`crypto`/`cookies`/`runtime`/`sleep`)와 가시 WebView 검증 시연 |
+| 커스텀 프로토콜 / 서명·암호화 API 및 루프백 스트림 프록시 | [custom-protocol](../templates/custom-protocol/index.js) | 7개 `host.*` 기본 API(`host.cache` 16 MiB 제로카피 바이트 캐시, `responseCacheKey`, `sm3`, 배치 비정렬 AES-CTR)와 범용 루프백 `proxy()` 시연 |
 | 외부 평점·리뷰 플랫폼 | [rating-provider](../templates/rating-provider/index.js) | `features: ["ratings"]` 및 `lookupRating` 선언으로 5/10/100점제, 별점 분포, 중첩 답글 리뷰, 다중 플랫폼 병렬 집계 지원 |
 
 저장소 루트에서 Node.js 20 이상으로 실행하세요. npm 패키지를 따로 설치할 필요가 없습니다. 예제 주소에서는 실제 서비스를 제공하지 않으므로 권한을 받은 HTTPS 출처로 바꿉니다.
@@ -73,7 +73,7 @@ npm run smoke -- plugins/my-books --query="바다"
 npm run pack -- plugins/my-books my-books.zip
 ```
 
-`check`는 공식 템플릿을 검증하고 `test`는 저장소 테스트를 실행합니다. `smoke`는 지정한 커넥터를 실제 네트워크에서 매니페스트와 구문 → 목록 및 검색 → 상세 정보, 표지, 목차 → 읽기 또는 재생 주소 확인 순으로 검사하며, `ratings`를 선언한 경우 `--rating-title` / `--rating-year` / `--rating-media`로 `lookupRating` 단계도 자동 검증합니다. 로컬 서버나 사용자 지정 HTTP 프로토콜을 테스트할 때는 `--unrestricted`(또는 `--no-sandbox`), `--header`, `--cookie`를 함께 쓰세요([11장](https://hi-orbis.github.io/orbis-connector-starter/?lang=ko#unrestricted)·[12장](https://hi-orbis.github.io/orbis-connector-starter/?lang=ko#ratings) 참고). 검토한 스크립트만 실행하세요. 기존 예제는 `npm run smoke -- plugins/gutendex --query=Austen`으로 확인할 수 있습니다.
+`check`는 공식 템플릿을 검증하고 `test`는 저장소 테스트를 실행합니다. `smoke`는 지정한 커넥터를 실제 네트워크에서 매니페스트와 구문 → 목록 및 검색 → 상세 정보, 표지, 목차 → 읽기 또는 재생 주소 확인 순으로 검사하며, 스트림에 `proxy`가 선언된 경우 `HEAD` / `Range` 및 `releaseAfterSend`를 자동 검증하고 `ratings`가 선언된 경우 `--rating-title` / `--rating-year` / `--rating-media` / `--proxy-path`로 점검합니다. 로컬 서버나 사용자 지정 HTTP 프로토콜을 테스트할 때는 `--unrestricted`(또는 `--no-sandbox`), `--header`, `--cookie`를 함께 쓰세요([11장](https://hi-orbis.github.io/orbis-connector-starter/?lang=ko#unrestricted)·[12장](https://hi-orbis.github.io/orbis-connector-starter/?lang=ko#ratings) 참고). 검토한 스크립트만 실행하세요. 기존 예제는 `npm run smoke -- plugins/gutendex --query=Austen`으로 확인할 수 있습니다.
 
 ## AI로 초안 만들기
 
@@ -99,7 +99,7 @@ npm run ai:create -- --id org.example.books --name "내 서재" --type novel \
 
 ## Agent Skill로 빠르게 개발하기
 
-이 저장소에는 표준 Agent Skill [`orbis-plugin-dev`](../skills/orbis-plugin-dev/SKILL.md)와 간결한 API 요약표 [`api-cheatsheet.md`](../skills/orbis-plugin-dev/references/api-cheatsheet.md)가 포함되어 있습니다. 8종 템플릿 생성, 전체 `Plugin` / `Feature` / `host.*` API, 고급 기능(대규모 필터, 만화 타일 복원, 라이브 탄막·이모티콘, 중첩 답글, 멀티 플랫폼 평점, 로그인·검증 흐름), 오프라인 단위 테스트와 스모크 테스트 절차를 다룹니다.
+이 저장소에는 표준 Agent Skill [`orbis-plugin-dev`](../skills/orbis-plugin-dev/SKILL.md)와 간결한 API 요약표 [`api-cheatsheet.md`](../skills/orbis-plugin-dev/references/api-cheatsheet.md)가 포함되어 있습니다. 8종 템플릿 생성, 전체 `Plugin` / `Feature` / `host.*` API(`host.cache`, `sm3`, 배치 비정렬 AES-CTR, 루프백 `proxy()` 포함), 고급 기능(대규모 필터, 만화 타일 복원, 라이브 탄막·이모티콘, 중첩 답글, 멀티 플랫폼 평점, 로그인·검증 흐름), 오프라인 단위 테스트와 스모크 테스트 절차를 다룹니다.
 
 [개발자 노트의 Agent Skill 섹션](https://hi-orbis.github.io/orbis-connector-starter/?lang=ko#skill)에서 `SKILL.md`를 한 번에 복사하거나 [orbis-plugin-dev-skill.zip](https://hi-orbis.github.io/orbis-connector-starter/orbis-plugin-dev-skill.zip)을 내려받아 코딩 도우미의 skills 폴더에 압축을 푸세요.
 

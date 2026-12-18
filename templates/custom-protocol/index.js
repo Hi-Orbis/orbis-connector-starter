@@ -1,5 +1,7 @@
-// Neutral reference template demonstrating all 6 groups of Orbis 0.1 host.* capabilities:
-// host.http, host.storage, host.crypto, host.cookies, host.runtime, and host.sleep.
+// Neutral reference template demonstrating all 7 groups of Orbis 0.1 host.* capabilities:
+// host.http (with responseCacheKey), host.cache (16 MiB volatile LRU), host.storage,
+// host.crypto (SM3, AES-GCM, HMAC-SHA512, gzip, batch unaligned AES-CTR), host.cookies,
+// host.runtime, host.sleep, plus the universal loopback stream proxy() hook.
 // Replace the example origin, signing secret, cipher key and routes with your own authorized service.
 // This file is self-contained: no Node, DOM, fetch, URL, Buffer or remote imports.
 /** @param {import('../../sdk/fanfan.d.ts').Host} host */
@@ -8,6 +10,10 @@ export default function createPlugin(host) {
   const PROTOCOL_VERSION = '2.0';
   const SIGNING_SECRET = 'orbis-example-hmac-secret';
   const HANDSHAKE_KEY = '0123456789abcdef0123456789abcdef';
+  const STREAM_KEY_HEX = '00112233445566778899aabbccddeeff';
+  const STREAM_IV8_HEX = '0102030405060708';
+  const STREAM_HEADER_BYTES = 16;
+  const STREAM_CACHE_TTL_MS = 60 * 1000;
   const TOKEN_KEY = 'proto:token';
   const ROUTE_KEY = 'proto:route';
   const TOKEN_TTL_MS = 10 * 60 * 1000;
@@ -108,6 +114,8 @@ export default function createPlugin(host) {
       body,
       bodyEncoding = 'utf8',
       responseEncoding = 'utf8',
+      responseCacheKey,
+      responseCacheTtlMs,
       token = '',
       maxBytes,
     } = {}) {
@@ -130,7 +138,7 @@ export default function createPlugin(host) {
           const cookieHeader = await host.cookies.get(hopUrl);
 
           const reqHeaders = {
-            Accept: responseEncoding === 'base64' ? 'application/octet-stream' : 'application/json',
+            Accept: (responseEncoding === 'base64' || responseCacheKey) ? 'application/octet-stream' : 'application/json',
             'User-Agent': host.runtime.userAgent,
             'X-Protocol-Version': PROTOCOL_VERSION,
             'X-Client-Platform': host.runtime.platform,
@@ -149,6 +157,8 @@ export default function createPlugin(host) {
             headers: reqHeaders,
             ...(hopBody !== undefined ? {body: hopBody, bodyEncoding: hopBodyEncoding} : {}),
             responseEncoding,
+            ...(responseCacheKey ? {responseCacheKey} : {}),
+            ...(responseCacheTtlMs !== undefined ? {responseCacheTtlMs} : {}),
             followRedirects: false,
             cookieMode: 'manual',
             ...(maxBytes ? {maxBytes} : {}),
@@ -276,7 +286,28 @@ export default function createPlugin(host) {
         const plain = await host.crypto.gzipDecompress(res.body);
         return parseJson(plain);
       },
+      async requestStreamHead(subPath) {
+        const {token, route} = await ensureSession();
+        const {res} = await rawSend(route + subPath, {method: 'HEAD', token});
+        return res;
+      },
+      async requestStreamRangeToCache(subPath, {range, cacheKey, ttlMs = STREAM_CACHE_TTL_MS} = {}) {
+        const {token, route} = await ensureSession();
+        const {res} = await rawSend(route + subPath, {
+          method: 'GET',
+          token,
+          headers: range ? {Range: range} : {},
+          responseCacheKey: cacheKey,
+          responseCacheTtlMs: ttlMs,
+        });
+        return res;
+      },
     };
+  }
+
+  function parseContentRangeStart(header) {
+    const match = /^bytes\s+(\d+)-(\d+)\/(\d+|\*)$/i.exec(String(header || '').trim());
+    return match ? {start: Number(match[1]), end: Number(match[2]), total: match[3] === '*' ? null : Number(match[3])} : null;
   }
 
   function clientFor(input) {
@@ -365,6 +396,102 @@ export default function createPlugin(host) {
           ? {type: 'image', resource: {url: block.url}}
           : {type: 'paragraph', text: block.text}),
       };
+    },
+    /**
+     * Universal loopback stream proxy hook for VideoGateway (HEAD / Range passthrough).
+     * Demonstrates zero-copy host.http.request(responseCacheKey) -> host.cache -> host.crypto.sm3({cacheKey})
+     * -> host.crypto.aesCtrDecryptBatch(8-byte IV + non-16-byte-aligned skipBytes) -> releaseAfterSend: true.
+     */
+    async proxy(input = {}, runtimeHost) {
+      const h = runtimeHost ?? host;
+      const method = String(input.method || 'GET').toUpperCase();
+      if (method !== 'GET' && method !== 'HEAD') {
+        throw h.error('BAD_INPUT', 'proxy 仅支持 GET 或 HEAD');
+      }
+      const params = input.params && typeof input.params === 'object' ? input.params : {};
+      const streamPath = typeof params.streamPath === 'string' && params.streamPath.startsWith('/')
+        ? params.streamPath
+        : '/streams/demo.bin';
+      const headerBytes = Number.isSafeInteger(params.headerBytes) && params.headerBytes >= 0
+        ? params.headerBytes
+        : STREAM_HEADER_BYTES;
+      const keyHex = typeof params.keyHex === 'string' && params.keyHex ? params.keyHex : STREAM_KEY_HEX;
+      const ivHex = typeof params.ivHex === 'string' && params.ivHex ? params.ivHex : STREAM_IV8_HEX;
+      const {client} = clientFor(input);
+
+      if (method === 'HEAD') {
+        const head = await client.requestStreamHead(streamPath);
+        return {
+          status: 200,
+          contentType: head.headers['content-type'] || 'video/mp4',
+          headers: {
+            'accept-ranges': head.headers['accept-ranges'] || 'bytes',
+            ...(head.headers['content-length'] ? {'content-length': head.headers['content-length']} : {}),
+            'x-digest-alg': 'sm3',
+          },
+        };
+      }
+
+      const rangeHeader = input.range || input.headers?.range || input.headers?.Range;
+      const reqId = (await h.crypto.sm3(`${streamPath}|${rangeHeader || 'full'}|${toHex(h.random(4))}`)).slice(0, 16);
+      const rawKey = `proxy:raw:${reqId}`;
+      const plainKey = `proxy:plain:${reqId}`;
+
+      const res = await client.requestStreamRangeToCache(streamPath, {
+        range: rangeHeader,
+        cacheKey: rawKey,
+        ttlMs: STREAM_CACHE_TTL_MS,
+      });
+
+      try {
+        const byteLength = res.byteLength ?? (await h.cache.size(rawKey)) ?? 0;
+        const rawSm3 = await h.crypto.sm3({cacheKey: rawKey});
+        const rangeInfo = parseContentRangeStart(res.headers['content-range']);
+        const sliceStart = rangeInfo ? rangeInfo.start : 0;
+        const sliceEnd = rangeInfo ? rangeInfo.end : Math.max(0, byteLength - 1);
+
+        const encStart = Math.max(sliceStart, headerBytes);
+        let outByteLength;
+        if (byteLength > 0 && encStart <= sliceEnd) {
+          const segOffset = encStart - sliceStart;
+          const segLength = byteLength - segOffset;
+          const skipBytes = encStart - headerBytes;
+          const batch = await h.crypto.aesCtrDecryptBatch({
+            key: keyHex,
+            keyEncoding: 'hex',
+            cacheKey: rawKey,
+            outputCacheKey: plainKey,
+            ttlMs: STREAM_CACHE_TTL_MS,
+            segments: [{
+              offset: segOffset,
+              length: segLength,
+              iv: ivHex,
+              ivEncoding: 'hex',
+              skipBytes,
+            }],
+          });
+          outByteLength = typeof batch === 'object' ? batch.byteLength : byteLength;
+        } else {
+          outByteLength = await h.cache.copySlice(rawKey, 0, byteLength, plainKey, {ttlMs: STREAM_CACHE_TTL_MS});
+        }
+
+        return {
+          status: res.status === 206 ? 206 : 200,
+          contentType: res.headers['content-type'] || 'video/mp4',
+          headers: {
+            'accept-ranges': res.headers['accept-ranges'] || 'bytes',
+            'content-length': String(outByteLength),
+            ...(res.headers['content-range'] ? {'content-range': res.headers['content-range']} : {}),
+            'x-raw-sm3': rawSm3,
+          },
+          bodyCacheKey: plainKey,
+          offset: 0,
+          length: outByteLength,
+          releaseAfterSend: true,
+        };
+      } finally {
+        await h.cache.remove(rawKey);
+      }
     },
   };
 }

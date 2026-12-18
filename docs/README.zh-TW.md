@@ -14,7 +14,7 @@
 
 [線上開發手冊](https://hi-orbis.github.io/orbis-connector-starter/?lang=zh-TW) · [Agent Skill](https://hi-orbis.github.io/orbis-connector-starter/?lang=zh-TW#skill) · [Orbis 應用官網](https://orbis.4-ox.com/?lang=zh-TW) · [AI 參考資料](https://hi-orbis.github.io/orbis-connector-starter/llms-full-zh-TW.txt) · [公版示範來源](https://hi-orbis.github.io/orbis-connector-starter/index.json) · [安全說明](../SECURITY.md)
 
-將你有權存取的書庫、影音目錄、評分平台或自架服務連上 Orbis。這套獨立的 SDK 提供 8 種連接器範本（含 `custom-protocol` 自訂協定範本與 `rating-provider` 通用多平台評分範本）、完整 6 組 `host.*` 離線測試環境，以及自行建置和發布訂閱目錄的工具。連接器只提供資料；閱讀、播放和進度由 Orbis 管理。
+將你有權存取的書庫、影音目錄、評分平台或自架服務連上 Orbis。這套獨立的 SDK 提供 8 種連接器範本（含 `custom-protocol` 自訂協定與回環串流代理範本及 `rating-provider` 通用多平台評分範本）、完整 7 組 `host.*` 離線測試環境（含 16 MiB 易失記憶體快取 `host.cache`、`sm3`、批次非對齊 AES-CTR 與回環代理 `proxy()`），以及自行建置和發布訂閱目錄的工具。連接器只提供資料；閱讀、播放和進度由 Orbis 管理。
 
 ## 在 Orbis 中訂閱與安裝（免費訂閱來源目錄）
 
@@ -58,7 +58,7 @@ SDK 程式碼、範本與開發手冊以 [MIT](../LICENSE) 授權條款開源；
 | 整本 EPUB / TXT 書庫 | [novel-ebook](../templates/novel-ebook/index.js) | 每個版本一個目錄項，`read` 回傳 `kind: 'ebook'`，原生閱讀器開啟檔案 |
 | 逐頁圖片 | [manga](../templates/manga/index.js) | 按頁閱讀 |
 | 影片、直播或音訊串流 | [video](../templates/video/index.js) 或 [audio](../templates/audio/index.js) | 按集、直播間或曲目播放，支援即時彈幕與直式劇場流 |
-| 自訂協定 / 簽章加密 API | [custom-protocol](../templates/custom-protocol/index.js) | 示範 6 組 `host.*` 底層能力（`http`/`storage`/`crypto`/`cookies`/`runtime`/`sleep`）與可見 WebView 驗證 |
+| 自訂協定 / 簽章加密 API 與回環串流代理 | [custom-protocol](../templates/custom-protocol/index.js) | 示範 7 組 `host.*` 底層能力（含 `host.cache` 16 MiB 零拷貝位元組快取、`responseCacheKey`、`sm3`、批次非對齊 AES-CTR）與通用本機回環串流代理 `proxy()` |
 | 第三方評分與口碑平台 | [rating-provider](../templates/rating-provider/index.js) | 宣告 `features: ["ratings"]` 與 `lookupRating`，支援 5/10/100 分制、星級分布、巢狀短評與多平台並行彙整 |
 
 在這個目錄用 Node.js 20 或更新版本執行，無需安裝 npm 依賴。先換成獲授權的 HTTPS 網域；範例網址沒有線上服務。
@@ -73,7 +73,7 @@ npm run smoke -- plugins/my-books --query="關鍵字"
 npm run pack -- plugins/my-books my-books.zip
 ```
 
-`check` 驗證官方範本，`test` 執行儲存庫測試。`smoke` 對指定目錄做實際連線檢測：清單與語法 → 清單/搜尋 → 詳細資料/封面/目錄 → 閱讀/解析（宣告 `ratings` 時自動執行 `lookupRating`，支援 `--rating-title` / `--rating-year` / `--rating-media`）；聯調本機服務或自建 HTTP 協定堆疊時可加 `--unrestricted`（或 `--no-sandbox`）、`--header` 與 `--cookie`（詳見[第 11 章](https://hi-orbis.github.io/orbis-connector-starter/?lang=zh-TW#unrestricted)與[第 12 章](https://hi-orbis.github.io/orbis-connector-starter/?lang=zh-TW#ratings)）。只執行審閱過的腳本。想先體驗現成範例，可執行 `npm run smoke -- plugins/gutendex --query=Austen`。
+`check` 驗證官方範本，`test` 執行儲存庫測試。`smoke` 對指定目錄做實際連線檢測：清單與語法 → 清單/搜尋 → 詳細資料/封面/目錄 → 閱讀/解析（線路宣告 `proxy` 時自動探測 `HEAD` / `Range` 與 `releaseAfterSend`，宣告 `ratings` 時自動執行 `lookupRating`，支援 `--rating-title` / `--rating-year` / `--rating-media` / `--proxy-path`）；聯調本機服務或自建 HTTP 協定堆疊時可加 `--unrestricted`（或 `--no-sandbox`）、`--header` 與 `--cookie`（詳見[第 11 章](https://hi-orbis.github.io/orbis-connector-starter/?lang=zh-TW#unrestricted)與[第 12 章](https://hi-orbis.github.io/orbis-connector-starter/?lang=zh-TW#ratings)）。只執行審閱過的腳本。想先體驗現成範例，可執行 `npm run smoke -- plugins/gutendex --query=Austen`。
 
 ## 用 AI 起草連接器
 
@@ -99,7 +99,7 @@ App 內的助手只產生可在樣本上預覽的宣告式 JSON 選擇規則。�
 
 ## 使用 Agent Skill 快速開發
 
-本儲存庫隨附標準 Agent Skill [`orbis-plugin-dev`](../skills/orbis-plugin-dev/SKILL.md) 與精簡參考手冊 [`api-cheatsheet.md`](../skills/orbis-plugin-dev/references/api-cheatsheet.md)，涵蓋 8 種範本初始化、完整 `Plugin` / `Feature` / `host.*` API 速查、進階能力（篩選分組、漫畫切片重排、直播彈幕與表情、巢狀回覆、多平台評分、登入與驗證）以及離線單元測試與本機冒煙流程。
+本儲存庫隨附標準 Agent Skill [`orbis-plugin-dev`](../skills/orbis-plugin-dev/SKILL.md) 與精簡參考手冊 [`api-cheatsheet.md`](../skills/orbis-plugin-dev/references/api-cheatsheet.md)，涵蓋 8 種範本初始化、完整 `Plugin` / `Feature` / `host.*` API 速查（含 `host.cache`、`sm3`、批次非對齊 AES-CTR 與回環串流代理 `proxy()`）、進階能力（篩選分組、漫畫切片重排、直播彈幕與表情、巢狀回覆、多平台評分、登入與驗證）以及離線單元測試與本機冒煙流程。
 
 你也可以在[線上開發手冊的 Agent Skill 區塊](https://hi-orbis.github.io/orbis-connector-starter/?lang=zh-TW#skill)一鍵複製 `SKILL.md`，或直接下載封裝好的 [orbis-plugin-dev-skill.zip](https://hi-orbis.github.io/orbis-connector-starter/orbis-plugin-dev-skill.zip) 並解壓至所使用的程式助手 Skill 目錄：
 

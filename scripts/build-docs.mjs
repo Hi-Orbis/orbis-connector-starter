@@ -28,7 +28,7 @@ const host = `${types.match(/export type Charset = (.*);/)[0].slice(7)}
 type NovelBlock = {type:'paragraph'; text:string} | {type:'image'; resource:{url:string}};
 ${types.slice(types.indexOf('export interface Request'), types.indexOf('export type MetadataScalar'))
   .replace(/\/\*\*.*?\*\/\s*/gs, '').replaceAll('export ', '')
-  .replace(/interface (?!Host\b|HostCrypto\b|HostHtml\b|HostStorage\b|HostCookies\b|HostRuntime\b)[^{]+\{[^{}]+\}/g, s => s.replace(/\s+/g,' ')).trim()}`;
+  .replace(/interface (?!Host\b|HostCache\b|HostCrypto\b|HostHtml\b|HostStorage\b|HostCookies\b|HostRuntime\b)[^{]+\{[^{}]+\}/g, s => s.replace(/\s+/g,' ')).trim()}`;
 
 const fence = (lang, code) => '```' + lang + '\n' + code.trimEnd() + '\n```';
 const examples = await Promise.all(['novel-html','novel-ebook','novel','manga','video','audio','custom-protocol','rating-provider'].map(async name => {

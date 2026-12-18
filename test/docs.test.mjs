@@ -77,8 +77,9 @@ test('orbis-plugin-dev Agent Skill files and frontmatter are valid and neutral',
   }
   for (const token of [
     'npm run create', 'rating-provider', 'custom-protocol', 'novel-ebook',
-    'host.http.request', 'host.storage', 'host.crypto', 'host.cookies',
+    'host.http.request', 'responseCacheKey', 'host.cache', 'host.storage', 'host.crypto', 'sm3', 'aesCtrDecryptBatch', 'host.cookies',
     'host.html', 'host.charset', 'host.runtime', 'host.sleep', 'host.random', 'host.error',
+    'VideoSource.proxy', 'releaseAfterSend', '--proxy-path',
     'optionGroups', 'imageTransform', 'decodeImage', 'liveDanmaku', 'sendDanmaku', 'liveEmotes',
     'postReview', 'lookupRating', 'loginUi', 'qrLoginPoll', 'verifyUrl',
     'createTestHost', '--unrestricted', '--rating-title', 'npm run pack',

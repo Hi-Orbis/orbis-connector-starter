@@ -7,8 +7,8 @@ import {pathToFileURL} from 'node:url';
 import {parseArgs} from 'node:util';
 import vm from 'node:vm';
 import {validatePackageFiles} from '../market/package.mjs';
-import {createCookieStore, createTestHost} from '../sdk/host-helpers.mjs';
-import {originMatches, unrestrictedUrlMatches, validateMethods, validateRatingResult, validateResource, validateResult} from '../sdk/validate.mjs';
+import {createCacheStore, createCookieStore, createTestHost} from '../sdk/host-helpers.mjs';
+import {originMatches, unrestrictedUrlMatches, validateMethods, validateProxyResponse, validateRatingResult, validateResource, validateResult} from '../sdk/validate.mjs';
 
 const USAGE = [
   '用法：',
@@ -23,6 +23,9 @@ const USAGE = [
   '  --rating-title <标题>   评分查询标题（声明 ratings 能力时使用，默认中立测试词「星海来信」）',
   '  --rating-year <年份>    评分查询年份（可选，如 2026）',
   '  --rating-media <类型>   评分查询媒体类型（video | novel | manga | audio，默认取清单 mediaType）',
+  '  --proxy-path <路径>     显式探测插件导出的 proxy(input, host) 钩子（如 /stream.mp4 或 /index.m3u8）',
+  '  --proxy-params <JSON>   传入 proxy() 的 params JSON 对象（配合 --proxy-path 使用）',
+  '  --proxy-range <Range>   自定义 proxy() GET 探测使用的 Range 头（默认 bytes=0-16383）',
   '  --timeout <毫秒>        单次网络请求超时时间（默认 15000）',
   '  --unrestricted          非沙箱宽松网络模式（允许 http://、本机/局域网、自定义方法/请求头、',
   '  --no-sandbox            followRedirects:false、base64 载荷、cookieMode:"manual" 及完整响应头）',
@@ -198,6 +201,7 @@ function createLiveHost({
     ? unrestrictedUrlMatches(url)
     : typeof url === 'string' && URL.canParse(url) && originMatches(effectiveManifest.permissions.network.origins, url);
   const cookieStore = createCookieStore({allowed, unrestricted});
+  const cacheStore = createCacheStore();
   let requestCount = 0;
   let stageController = null;
 
@@ -392,6 +396,7 @@ function createLiveHost({
     unrestricted,
     manageCookies: false,
     cookieStore,
+    cacheStore,
     runtime: {platform: 'node', userAgent: 'Orbis-Connector-Host/0.1'},
     getSignal: () => stageController?.signal,
     async request(input) {
@@ -399,14 +404,179 @@ function createLiveHost({
     },
   });
 
-  // Expose full Orbis Host API (http, storage, crypto, cookies, runtime, sleep, html, charset) plus frozen settings.
+  // Expose full Orbis Host API (http, cache, storage, crypto, cookies, runtime, sleep, html, charset) plus frozen settings.
   const host = {
     ...baseHost,
     settings: Object.freeze({...settings}),
   };
 
+  async function probeResource(resource, {mediaKind = 'image', hls = false} = {}) {
+    validateResource(resource, effectiveManifest, {stream: mediaKind === 'stream', unrestricted});
+    const ebook = mediaKind === 'epub' || mediaKind === 'txt';
+    const extraHeaders = ebook || (mediaKind === 'stream' && !hls) ? {Range: 'bytes=0-16383'} : {};
+    const t0 = Date.now();
+    const res = await performHttp(
+      {url: resource.url, method: 'GET', headers: resource.headers ?? {}},
+      {sampleBytes: ebook ? 16384 : 0, extraHeaders}
+    );
+    const latencyMs = Date.now() - t0;
+    const bytes = res.body;
+    const ct = res.headers['content-type'] || '';
+    if (res.status !== 200 && res.status !== 206) {
+      throw baseHost.error('HTTP_ERROR', `资源响应异常（HTTP ${res.status}）`);
+    }
+    if (!bytes.length) {
+      throw baseHost.error('OUTPUT_INVALID', '资源返回空数据');
+    }
+    if (mediaKind === 'image' && !looksLikeImage(bytes, ct)) {
+      throw baseHost.error('PARSE_ERROR', `资源不是有效图片（Content-Type: ${ct || '未知'}）`);
+    }
+    if (ebook) {
+      if (/text\/html|application\/json/i.test(ct) ||
+          (mediaKind === 'epub' && !(bytes[0] === 0x50 && bytes[1] === 0x4b))) {
+        throw baseHost.error('PARSE_ERROR', '电子书地址未返回预期文件，请检查格式和登录状态');
+      }
+      return {status: res.status, contentType: ct, bytes: bytes.length, latencyMs};
+    }
+    if (mediaKind === 'stream') {
+      if (hls) {
+        const text = new TextDecoder('utf-8').decode(bytes.subarray(0, 4096));
+        if (!text.includes('#EXTM3U')) {
+          throw baseHost.error('PARSE_ERROR', 'HLS 播放列表缺少 #EXTM3U 头');
+        }
+      } else if (ct.toLowerCase().includes('text/html') || ct.toLowerCase().includes('application/json')) {
+        throw baseHost.error('PARSE_ERROR', `媒体地址返回了非音视频内容（${ct}）`);
+      }
+    }
+    return {status: res.status, contentType: ct, bytes: bytes.length, latencyMs, url: res.finalUrl};
+  }
+
+  async function probeProxy(plugin, {path = '/stream', params = {}, range, hls = false, methodInput}) {
+    if (typeof plugin.proxy !== 'function') {
+      throw baseHost.error('UNSUPPORTED_METHOD', '插件未导出 proxy(input, host) 方法');
+    }
+    const normalized = String(path || '/stream').startsWith('/') ? String(path || '/stream') : '/' + String(path);
+    const parsedUrl = new URL(normalized, 'http://127.0.0.1');
+    const cleanPath = parsedUrl.pathname;
+    const subPath = cleanPath.replace(/^\/+/, '');
+    const query = Object.fromEntries(parsedUrl.searchParams.entries());
+    const t0 = Date.now();
+
+    requestCount = 0;
+    const headReq = methodInput({method: 'HEAD', path: cleanPath, subPath, headers: {}, query, params});
+    const headRes = validateProxyResponse(
+      await plugin.proxy(headReq, host),
+      effectiveManifest,
+      {unrestricted}
+    );
+    const headStatus = headRes.status ?? 200;
+    if (headStatus < 200 || headStatus >= 400) {
+      throw baseHost.error('HTTP_ERROR', `proxy HEAD 响应异常（HTTP ${headStatus}）`);
+    }
+
+    requestCount = 0;
+    const rangeHeader = range ?? (hls ? undefined : 'bytes=0-16383');
+    const getReq = methodInput({
+      method: 'GET',
+      path: cleanPath,
+      subPath,
+      ...(rangeHeader ? {range: rangeHeader} : {}),
+      headers: rangeHeader ? {range: rangeHeader} : {},
+      query,
+      params,
+    });
+    const getRes = validateProxyResponse(
+      await plugin.proxy(getReq, host),
+      effectiveManifest,
+      {unrestricted}
+    );
+    const status = getRes.status ?? 200;
+    if (status !== 200 && status !== 206) {
+      throw baseHost.error('HTTP_ERROR', `proxy GET 响应异常（HTTP ${status}）`);
+    }
+
+    const resHeaders = Object.fromEntries(
+      Object.entries(getRes.headers ?? {}).map(([k, v]) => [k.toLowerCase(), v])
+    );
+    const contentType = getRes.contentType || resHeaders['content-type'] || '';
+    let bytes;
+    let mode;
+    let released = false;
+
+    if (getRes.bodyCacheKey !== undefined) {
+      mode = 'cache';
+      const locked = cacheStore.acquire(getRes.bodyCacheKey);
+      if (!locked) {
+        throw baseHost.error('OUTPUT_INVALID', `proxy 返回的 bodyCacheKey 不存在或已过期：${getRes.bodyCacheKey}`);
+      }
+      try {
+        const offset = getRes.offset ?? 0;
+        if (offset > locked.length) {
+          throw baseHost.error('OUTPUT_INVALID', 'proxy offset 超出缓存字节长度');
+        }
+        const end = getRes.length === undefined ? locked.length : Math.min(locked.length, offset + getRes.length);
+        bytes = Buffer.from(locked.subarray(offset, end));
+      } finally {
+        cacheStore.release(getRes.bodyCacheKey, {removeAfter: Boolean(getRes.releaseAfterSend)});
+      }
+      if (getRes.releaseAfterSend) {
+        released = !(await host.cache.has(getRes.bodyCacheKey));
+        if (!released) {
+          throw baseHost.error('OUTPUT_INVALID', 'releaseAfterSend: true 发送完成后缓存键未被释放');
+        }
+      }
+    } else if (getRes.bodyBase64 !== undefined) {
+      mode = 'base64';
+      bytes = Buffer.from(getRes.bodyBase64, 'base64');
+    } else if (getRes.body !== undefined) {
+      mode = 'text';
+      bytes = Buffer.from(getRes.body, 'utf8');
+    } else if (getRes.upstream !== undefined) {
+      mode = 'upstream';
+      const upstream = await probeResource(getRes.upstream, {mediaKind: 'stream', hls});
+      return {
+        path: cleanPath,
+        headStatus,
+        status,
+        upstreamStatus: upstream.status,
+        contentType: contentType || upstream.contentType,
+        bytes: upstream.bytes,
+        mode,
+        releaseAfterSend: false,
+        released: false,
+        latencyMs: Date.now() - t0,
+      };
+    } else {
+      throw baseHost.error('OUTPUT_INVALID', 'proxy GET 响应必须提供 body、bodyBase64、bodyCacheKey 或 upstream');
+    }
+
+    if (!bytes.length) {
+      throw baseHost.error('OUTPUT_INVALID', 'proxy 返回空数据');
+    }
+    if (hls) {
+      const text = new TextDecoder('utf-8').decode(bytes.subarray(0, 4096));
+      if (!text.includes('#EXTM3U')) {
+        throw baseHost.error('PARSE_ERROR', 'proxy 返回的 HLS 播放列表缺少 #EXTM3U 头');
+      }
+    }
+
+    return {
+      path: cleanPath,
+      headStatus,
+      status,
+      contentType,
+      bytes: bytes.length,
+      mode,
+      contentRange: resHeaders['content-range'] ?? null,
+      releaseAfterSend: Boolean(getRes.releaseAfterSend),
+      released,
+      latencyMs: Date.now() - t0,
+    };
+  }
+
   return {
     host,
+    cacheStore,
     effectiveManifest,
     resetCounter() { requestCount = 0; },
     beginStage(externalSignal) {
@@ -421,46 +591,8 @@ function createLiveHost({
       stageController?.abort();
       stageController = null;
     },
-    async probeResource(resource, {mediaKind = 'image', hls = false} = {}) {
-      validateResource(resource, effectiveManifest, {stream: mediaKind === 'stream', unrestricted});
-      const ebook = mediaKind === 'epub' || mediaKind === 'txt';
-      const extraHeaders = ebook || (mediaKind === 'stream' && !hls) ? {Range: 'bytes=0-16383'} : {};
-      const t0 = Date.now();
-      const res = await performHttp(
-        {url: resource.url, method: 'GET', headers: resource.headers ?? {}},
-        {sampleBytes: ebook ? 16384 : 0, extraHeaders}
-      );
-      const latencyMs = Date.now() - t0;
-      const bytes = res.body;
-      const ct = res.headers['content-type'] || '';
-      if (res.status !== 200 && res.status !== 206) {
-        throw baseHost.error('HTTP_ERROR', `资源响应异常（HTTP ${res.status}）`);
-      }
-      if (!bytes.length) {
-        throw baseHost.error('OUTPUT_INVALID', '资源返回空数据');
-      }
-      if (mediaKind === 'image' && !looksLikeImage(bytes, ct)) {
-        throw baseHost.error('PARSE_ERROR', `资源不是有效图片（Content-Type: ${ct || '未知'}）`);
-      }
-      if (ebook) {
-        if (/text\/html|application\/json/i.test(ct) ||
-            (mediaKind === 'epub' && !(bytes[0] === 0x50 && bytes[1] === 0x4b))) {
-          throw baseHost.error('PARSE_ERROR', '电子书地址未返回预期文件，请检查格式和登录状态');
-        }
-        return {status: res.status, contentType: ct, bytes: bytes.length, latencyMs};
-      }
-      if (mediaKind === 'stream') {
-        if (hls) {
-          const text = new TextDecoder('utf-8').decode(bytes.subarray(0, 4096));
-          if (!text.includes('#EXTM3U')) {
-            throw baseHost.error('PARSE_ERROR', 'HLS 播放列表缺少 #EXTM3U 头');
-          }
-        } else if (ct.toLowerCase().includes('text/html') || ct.toLowerCase().includes('application/json')) {
-          throw baseHost.error('PARSE_ERROR', `媒体地址返回了非音视频内容（${ct}）`);
-        }
-      }
-      return {status: res.status, contentType: ct, bytes: bytes.length, latencyMs, url: res.finalUrl};
-    },
+    probeResource,
+    probeProxy,
   };
 }
 
@@ -470,6 +602,9 @@ export async function smokePlugin(pluginDir, options = {}) {
   const ratingTitle = typeof options.ratingTitle === 'string' ? options.ratingTitle.trim() : '';
   const ratingYear = typeof options.ratingYear === 'string' ? options.ratingYear.trim() : '';
   const ratingMedia = typeof options.ratingMedia === 'string' ? options.ratingMedia.trim() : '';
+  const proxyPath = typeof options.proxyPath === 'string' ? options.proxyPath.trim() : '';
+  const proxyParams = options.proxyParams && typeof options.proxyParams === 'object' ? options.proxyParams : {};
+  const proxyRange = typeof options.proxyRange === 'string' && options.proxyRange.trim() ? options.proxyRange.trim() : undefined;
   if (ratingMedia && !VALID_RATING_MEDIA.has(ratingMedia)) {
     throw new Error('--rating-media 仅支持 video | novel | manga | audio');
   }
@@ -600,7 +735,8 @@ export async function smokePlugin(pluginDir, options = {}) {
     typeof plugin.detail === 'function' &&
     typeof plugin.chapters === 'function' &&
     typeof plugin[contentMethod] === 'function';
-  const expectedStages = (hasCatalog ? 4 : 1) + (hasRatings ? 1 : 0);
+  const hasExplicitProxy = Boolean(proxyPath);
+  const expectedStages = (hasCatalog ? 4 : 1) + (hasRatings ? 1 : 0) + (hasExplicitProxy ? 1 : 0);
 
   let sampleItem = null;
 
@@ -671,9 +807,29 @@ export async function smokePlugin(pluginDir, options = {}) {
     });
   }
 
+  async function runProxyStage(stageId) {
+    return runStage(stageId, 'proxy', async () => {
+      const hls = /\.m3u8(?:$|[?#])/i.test(proxyPath);
+      const result = await runtime.probeProxy(plugin, {
+        path: proxyPath,
+        params: proxyParams,
+        range: proxyRange,
+        hls,
+        methodInput,
+      });
+      const {status: httpStatus, ...rest} = result;
+      return {
+        summary: `回环代理 ${result.path} · HEAD ${result.headStatus} / GET ${httpStatus} (${result.mode}, ${formatBytes(result.bytes)}${result.releaseAfterSend ? ', releaseAfterSend=ok' : ''})`,
+        httpStatus,
+        ...rest,
+      };
+    });
+  }
+
   // Pure rating-provider plugins run Stage 1 (manifest & check) + Stage 2 (lookupRating).
   if (hasRatings && !hasCatalog) {
-    await runRatingStage(2);
+    const rs = await runRatingStage(2);
+    if (hasExplicitProxy && rs.status === 'passed') await runProxyStage(3);
     const passed = stages.length === expectedStages && stages.every(s => s.status === 'passed');
     return {passed, mode, expectedStages, totalLatencyMs: Date.now() - totalStart, manifest, stages};
   }
@@ -835,25 +991,54 @@ export async function smokePlugin(pluginDir, options = {}) {
     }
     const primary = resolved.sources.find(s => !s.trial) ?? resolved.sources[0];
     const hls = primary.mimeType.includes('mpegurl');
-    let streamCheck = null;
-    if (!skipMedia) {
-      runtime.resetCounter();
-      streamCheck = await runtime.probeResource(primary, {mediaKind: 'stream', hls});
+    if (resolved.sources.some(s => s.proxy !== undefined) && typeof plugin.proxy !== 'function') {
+      throw runtime.host.error('UNSUPPORTED_METHOD', '视频线路声明了 proxy，但插件未导出 proxy(input, host) 方法');
     }
+    let streamCheck = null;
+    let proxyCheck = null;
+    if (!skipMedia) {
+      if (primary.proxy) {
+        proxyCheck = await runtime.probeProxy(plugin, {
+          path: primary.proxy.path ?? '/stream',
+          params: primary.proxy.params ?? {},
+          range: proxyRange,
+          hls,
+          methodInput,
+        });
+      } else {
+        runtime.resetCounter();
+        streamCheck = await runtime.probeResource(primary, {mediaKind: 'stream', hls});
+      }
+    }
+    const probeSummary = proxyCheck
+      ? ` · 回环代理 HEAD ${proxyCheck.headStatus} / GET ${proxyCheck.status} (${proxyCheck.mode}, ${formatBytes(proxyCheck.bytes)}${proxyCheck.releaseAfterSend ? ', releaseAfterSend=ok' : ''}, ${proxyCheck.latencyMs}ms)`
+      : streamCheck
+        ? ` · 流探测 HTTP ${streamCheck.status} (${formatBytes(streamCheck.bytes)}, ${streamCheck.latencyMs}ms)`
+        : ' · 流探测已跳过';
     return {
-      summary: `${resolved.sources.length} 条线路 · 首选「${primary.label}」(${primary.mimeType})` +
-        (streamCheck
-          ? ` · 流探测 HTTP ${streamCheck.status} (${formatBytes(streamCheck.bytes)}, ${streamCheck.latencyMs}ms)`
-          : ' · 流探测已跳过'),
+      summary: `${resolved.sources.length} 条线路 · 首选「${primary.label}」(${primary.mimeType})` + probeSummary,
       sourceCount: resolved.sources.length,
-      primarySource: {id: primary.id, label: primary.label, mimeType: primary.mimeType, url: primary.url},
+      primarySource: {
+        id: primary.id,
+        label: primary.label,
+        mimeType: primary.mimeType,
+        url: primary.url ?? null,
+        ...(primary.proxy ? {proxy: primary.proxy} : {}),
+      },
       stream: streamCheck,
+      ...(proxyCheck ? {proxy: proxyCheck} : {}),
     };
   });
 
   // Optional Stage 5 for hybrid catalog + ratings plugins
+  let nextStageId = 5;
   if (hasRatings && s4.status === 'passed') {
-    await runRatingStage(5);
+    await runRatingStage(nextStageId++);
+  }
+
+  // Optional explicit proxy() stage when --proxy-path is supplied
+  if (hasExplicitProxy && stages.at(-1)?.status === 'passed') {
+    await runProxyStage(nextStageId++);
   }
 
   const passed = stages.length === expectedStages && stages.every(s => s.status === 'passed');
@@ -881,6 +1066,8 @@ function printReport(report) {
     }
     if (stage.status === 'passed' && stage.primarySource?.url) {
       console.log(`        stream: ${stage.primarySource.url}`);
+    } else if (stage.status === 'passed' && stage.primarySource?.proxy) {
+      console.log(`        proxy: ${stage.primarySource.proxy.path || '/stream'}`);
     }
     if (stage.status === 'passed' && stage.title === 'lookupRating' && stage.url) {
       console.log(`        rating: ${stage.url}`);
@@ -901,6 +1088,9 @@ async function main(argv) {
       'rating-title': {type: 'string'},
       'rating-year': {type: 'string'},
       'rating-media': {type: 'string'},
+      'proxy-path': {type: 'string'},
+      'proxy-params': {type: 'string'},
+      'proxy-range': {type: 'string'},
       timeout: {type: 'string'},
       unrestricted: {type: 'boolean'},
       'no-sandbox': {type: 'boolean'},
@@ -940,11 +1130,24 @@ async function main(argv) {
   }
   const unrestricted = Boolean(values.unrestricted || values['no-sandbox']);
 
+  let proxyParams = {};
+  if (values['proxy-params'] !== undefined) {
+    try {
+      const parsed = JSON.parse(values['proxy-params']);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error();
+      proxyParams = parsed;
+    } catch {
+      throw new Error('--proxy-params 必须是有效的 JSON 对象');
+    }
+  }
   const report = await smokePlugin(positionals[0], {
     query: values.query ?? '',
     ratingTitle: values['rating-title'] ?? '',
     ratingYear: values['rating-year'] ?? '',
     ratingMedia,
+    proxyPath: values['proxy-path'] ?? '',
+    proxyParams,
+    proxyRange: values['proxy-range'],
     settings,
     itemId: values.item,
     chapterId: values.chapter,

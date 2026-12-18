@@ -14,7 +14,7 @@
 
 [開発者ノート](https://hi-orbis.github.io/orbis-connector-starter/?lang=ja) · [Agent Skill](https://hi-orbis.github.io/orbis-connector-starter/?lang=ja#skill) · [Orbis 公式サイト](https://orbis.4-ox.com/?lang=ja) · [AI 用資料](https://hi-orbis.github.io/orbis-connector-starter/llms-full-ja.txt) · [パブリックドメインのサンプル](https://hi-orbis.github.io/orbis-connector-starter/index.json) · [セキュリティ](../SECURITY.md)
 
-利用許可のある電子図書館、映像・音楽カタログ、評価プラットフォーム、自前のサーバーを Orbis に接続できます。この SDK には 8 種類のテンプレート（`custom-protocol` と `rating-provider` を含む）、6 グループの `host.*` 基盤 API を備えたオフラインテスト用ホスト、配信用カタログのビルドツールが含まれます。コネクターはデータを提供し、閲覧・再生や進捗の管理は Orbis が担います。
+利用許可のある電子図書館、映像・音楽カタログ、評価プラットフォーム、自前のサーバーを Orbis に接続できます。この SDK には 8 種類のテンプレート（ループバック配信プロキシ対応 `custom-protocol` と `rating-provider` を含む）、7 グループの `host.*` 基盤 API（16 MiB 揮発メモリキャッシュ `host.cache`・`sm3`・非整列一括 AES-CTR・`proxy()` を含む）を備えたオフラインテスト用ホスト、配信用カタログのビルドツールが含まれます。コネクターはデータを提供し、閲覧・再生や進捗の管理は Orbis が担います。
 
 ## Orbis でカタログを購読し、インストールする
 
@@ -58,7 +58,7 @@ SDK のコード、テンプレート、開発者ガイドは [MIT ライセン�
 | 1 冊分の EPUB / TXT | [novel-ebook](../templates/novel-ebook/index.js) | 版ごとに目次を作成。`read` が `kind: 'ebook'` を返し、ネイティブリーダーで開く |
 | ページごとの画像 | [manga](../templates/manga/index.js) | ページ順に読む |
 | 映像・ライブ配信・音声ストリーム | [video](../templates/video/index.js) または [audio](../templates/audio/index.js) | 話・ライブ配信（リアルタイム弾幕・縦動画対応）や曲を選んで再生 |
-| 独自プロトコル / 署名・暗号化 API | [custom-protocol](../templates/custom-protocol/index.js) | 6 グループの `host.*` API（`http`/`storage`/`crypto`/`cookies`/`runtime`/`sleep`）と可視 WebView 確認を実装 |
+| 独自プロトコル / 署名・暗号化 API とループバック配信プロキシ | [custom-protocol](../templates/custom-protocol/index.js) | 7 グループの `host.*` API（`host.cache` 16 MiB ゼロコピーキャッシュ・`responseCacheKey`・`sm3`・一括非整列 AES-CTR）と汎用ループバック `proxy()` を実装 |
 | 外部評価・レビュープラットフォーム | [rating-provider](../templates/rating-provider/index.js) | `features: ["ratings"]` と `lookupRating` を宣言し、5/10/100 尺度・星分布・ネスト返信レビュー・複数プラットフォーム並列集約に対応 |
 
 リポジトリのルートで Node.js 20 以上を使います。npm の依存パッケージは不要です。例の URL にサービスはないため、許可された HTTPS オリジンに置き換えます。
@@ -73,7 +73,7 @@ npm run smoke -- plugins/my-books --query="海"
 npm run pack -- plugins/my-books my-books.zip
 ```
 
-`check` は公式テンプレートを検証し、`test` はリポジトリのテストを実行します。`smoke` は指定したコネクターを実際の接続先で検証します。順序はマニフェストと構文 → 一覧・検索 → 詳細・表紙・目次 → 閲覧・再生先の解決で、`ratings` 宣言時は `--rating-title` / `--rating-year` / `--rating-media` で `lookupRating` も自動検証します。ローカルサービスや独自 HTTP プロトコルの結合確認には `--unrestricted`（または `--no-sandbox`）・`--header`・`--cookie` を併用できます（[第 11 章](https://hi-orbis.github.io/orbis-connector-starter/?lang=ja#unrestricted)・[第 12 章](https://hi-orbis.github.io/orbis-connector-starter/?lang=ja#ratings)参照）。実行前に必ずコードを確認してください。既存の例は `npm run smoke -- plugins/gutendex --query=Austen` で試せます。
+`check` は公式テンプレートを検証し、`test` はリポジトリのテストを実行します。`smoke` は指定したコネクターを実際の接続先で検証します。順序はマニフェストと構文 → 一覧・検索 → 詳細・表紙・目次 → 閲覧・再生先の解決で、`proxy` 宣言時は `HEAD` / `Range` と `releaseAfterSend` を自動検証し、`ratings` 宣言時は `--rating-title` / `--rating-year` / `--rating-media` / `--proxy-path` にも対応します。ローカルサービスや独自 HTTP プロトコルの結合確認には `--unrestricted`（または `--no-sandbox`）・`--header`・`--cookie` を併用できます（[第 11 章](https://hi-orbis.github.io/orbis-connector-starter/?lang=ja#unrestricted)・[第 12 章](https://hi-orbis.github.io/orbis-connector-starter/?lang=ja#ratings)参照）。実行前に必ずコードを確認してください。既存の例は `npm run smoke -- plugins/gutendex --query=Austen` で試せます。
 
 ## AI で下書きを作る
 
@@ -99,7 +99,7 @@ npm run ai:create -- --id org.example.books --name "私の書庫" --type novel \
 
 ## Agent Skill で素早く開発する
 
-このリポジトリには標準 Agent Skill [`orbis-plugin-dev`](../skills/orbis-plugin-dev/SKILL.md) と早見表 [`api-cheatsheet.md`](../skills/orbis-plugin-dev/references/api-cheatsheet.md) を同梱しています。8 種類のテンプレート作成、全 `Plugin` / `Feature` / `host.*` API、応用機能（大規模フィルター、漫画タイル復元、ライブ弾幕・スタンプ、ネスト返信、マルチプラットフォーム評価、ログインと確認フロー）、オフラインテストとスモークテストの手順をまとめています。
+このリポジトリには標準 Agent Skill [`orbis-plugin-dev`](../skills/orbis-plugin-dev/SKILL.md) と早見表 [`api-cheatsheet.md`](../skills/orbis-plugin-dev/references/api-cheatsheet.md) を同梱しています。8 種類のテンプレート作成、全 `Plugin` / `Feature` / `host.*` API（`host.cache`・`sm3`・一括非整列 AES-CTR・ループバック `proxy()` を含む）、応用機能（大規模フィルター、漫画タイル復元、ライブ弾幕・スタンプ、ネスト返信、マルチプラットフォーム評価、ログインと確認フロー）、オフラインテストとスモークテストの手順をまとめています。
 
 [開発者ノートの Agent Skill セクション](https://hi-orbis.github.io/orbis-connector-starter/?lang=ja#skill)から `SKILL.md` をワンクリックでコピーするか、[orbis-plugin-dev-skill.zip](https://hi-orbis.github.io/orbis-connector-starter/orbis-plugin-dev-skill.zip) をダウンロードしてお使いのツールの skills ディレクトリへ展開できます。
 

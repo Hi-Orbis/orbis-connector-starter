@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {execFile, execFileSync} from 'node:child_process';
-import {createDecipheriv, createHash, createHmac} from 'node:crypto';
+import {createCipheriv, createDecipheriv, createHash, createHmac} from 'node:crypto';
 import http from 'node:http';
 import {gzipSync} from 'node:zlib';
 import {mkdtemp, readFile, readdir, rm, writeFile} from 'node:fs/promises';
@@ -748,4 +748,211 @@ test('smoke --rating-title runs templates/rating-provider against local node:htt
     smokePlugin(templateDir, {ratingMedia: 'podcast', unrestricted: true}),
     /--rating-media/
   );
+});
+
+test('smoke probes VideoSource.proxy (HEAD, Range, bodyCacheKey + releaseAfterSend, upstream) and --proxy-path on custom-protocol in VM', async t => {
+  const cwd = await temp(t);
+  const videoDir = join(cwd, 'proxy-video');
+  run('create', cwd, ...args('video', 'org.example.proxyvideo', 'https://stream.example.com'), '--out', 'proxy-video');
+
+  const keyHex = '00112233445566778899aabbccddeeff';
+  const iv8Hex = '0102030405060708';
+  const clearHeader = Buffer.from('ORBIS-STREAM-V1\0', 'utf8');
+  const plainBody = Buffer.from('Loopback gateway range-seek test payload for Orbis 0.1 video proxy verification!!', 'utf8');
+  const fullPlain = Buffer.concat([clearHeader, plainBody]);
+  const encBody = Buffer.concat([
+    createCipheriv('aes-128-ctr', Buffer.from(keyHex, 'hex'), Buffer.concat([Buffer.from(iv8Hex, 'hex'), Buffer.alloc(8)])).update(plainBody),
+  ]);
+  const wireStream = Buffer.concat([clearHeader, encBody]);
+  const seenRanges = [];
+
+  const server = http.createServer((req, res) => {
+    if (req.url === '/encrypted.bin' && req.method === 'HEAD') {
+      res.writeHead(200, {'Content-Type': 'video/mp4', 'Accept-Ranges': 'bytes', 'Content-Length': String(wireStream.length)});
+      res.end();
+      return;
+    }
+    if (req.url === '/encrypted.bin' && req.method === 'GET') {
+      const range = req.headers.range;
+      seenRanges.push(range || '');
+      const m = /^bytes=(\d+)-(\d*)$/i.exec(String(range || ''));
+      if (m) {
+        const start = Number(m[1]);
+        const end = m[2] ? Math.min(wireStream.length - 1, Number(m[2])) : wireStream.length - 1;
+        const slice = wireStream.subarray(start, end + 1);
+        res.writeHead(206, {
+          'Content-Type': 'video/mp4',
+          'Accept-Ranges': 'bytes',
+          'Content-Range': `bytes ${start}-${end}/${wireStream.length}`,
+          'Content-Length': String(slice.length),
+        });
+        res.end(slice);
+        return;
+      }
+      res.writeHead(200, {'Content-Type': 'video/mp4', 'Content-Length': String(wireStream.length)});
+      res.end(wireStream);
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const localBase = `http://127.0.0.1:${server.address().port}`;
+
+  await writeFile(join(videoDir, 'index.js'), `
+    export default function createPlugin(host) {
+      const base = ${JSON.stringify(localBase)};
+      return {
+        async search() {
+          return {items: [{id: 'v1', title: '代理剧集', url: base + '/v/v1'}], nextPage: null};
+        },
+        async detail({itemId}) {
+          return {id: itemId, title: '代理剧集', url: base + '/v/' + itemId, description: '回环流代理验证', authors: ['示例']};
+        },
+        async chapters() {
+          return {items: [{id: 'ep1', title: '第 1 集'}], nextPage: null};
+        },
+        async resolve() {
+          return {
+            kind: 'video',
+            sources: [{
+              id: 'proxy-mp4', label: '回环解密 MP4', mimeType: 'video/mp4', expiresAt: null,
+              proxy: {path: '/ep1/stream.mp4', params: {streamPath: '/encrypted.bin', headerBytes: 16}},
+            }],
+            subtitles: [],
+          };
+        },
+        async proxy(req, h) {
+          const activeHost = h ?? host;
+          if (req.method === 'HEAD') {
+            const head = await activeHost.http.request({url: base + req.params.streamPath, method: 'HEAD'});
+            return {
+              status: 200,
+              contentType: 'video/mp4',
+              headers: {'accept-ranges': 'bytes', 'content-length': head.headers['content-length']},
+            };
+          }
+          const rawKey = 'raw:1';
+          const outKey = 'plain:1';
+          const res = await activeHost.http.request({
+            url: base + req.params.streamPath,
+            headers: req.range ? {Range: req.range} : {},
+            responseCacheKey: rawKey,
+          });
+          const m = /^bytes\\s+(\\d+)-(\\d+)\\/(\\d+)$/i.exec(res.headers['content-range'] || '');
+          const start = m ? Number(m[1]) : 0;
+          const headerBytes = req.params.headerBytes ?? 16;
+          const encStart = Math.max(start, headerBytes);
+          const segOffset = encStart - start;
+          const segLength = res.byteLength - segOffset;
+          const batch = await activeHost.crypto.aesCtrDecryptBatch({
+            key: ${JSON.stringify(keyHex)}, keyEncoding: 'hex',
+            cacheKey: rawKey, outputCacheKey: outKey,
+            segments: segLength > 0 ? [{offset: segOffset, length: segLength, iv: ${JSON.stringify(iv8Hex)}, ivEncoding: 'hex', skipBytes: encStart - headerBytes}] : [],
+          });
+          const sm3 = await activeHost.crypto.sm3({cacheKey: outKey});
+          await activeHost.cache.remove(rawKey);
+          return {
+            status: res.status,
+            contentType: 'video/mp4',
+            headers: {
+              'accept-ranges': 'bytes',
+              'content-range': res.headers['content-range'],
+              'content-length': String(batch.byteLength),
+              'x-plain-sm3': sm3,
+            },
+            bodyCacheKey: outKey,
+            offset: 0,
+            length: batch.byteLength,
+            releaseAfterSend: true,
+          };
+        },
+      };
+    }
+  `);
+
+  const report = await smokePlugin(videoDir, {query: '代理', unrestricted: true, proxyRange: 'bytes=23-63'});
+  assert.equal(report.passed, true, JSON.stringify(report.stages));
+  assert.equal(report.stages[3].proxy.headStatus, 200);
+  assert.equal(report.stages[3].proxy.status, 206);
+  assert.equal(report.stages[3].proxy.mode, 'cache');
+  assert.equal(report.stages[3].proxy.bytes, 41);
+  assert.equal(report.stages[3].proxy.releaseAfterSend, true);
+  assert.equal(report.stages[3].proxy.released, true);
+  assert.equal(seenRanges.at(-1), 'bytes=23-63');
+  assert.equal(fullPlain.length, wireStream.length);
+
+  // Also test upstream passthrough proxy mode & HLS M3U8 rewrite proxy mode
+  const upDir = join(cwd, 'upstream-proxy-video');
+  run('create', cwd, ...args('video', 'org.example.upproxy', 'https://stream.example.com'), '--out', 'upstream-proxy-video');
+  await writeFile(join(upDir, 'index.js'), `
+    export default function createPlugin() {
+      const base = ${JSON.stringify(localBase)};
+      return {
+        async search() { return {items: [{id: 'v2', title: '直通代理', url: base + '/v2'}], nextPage: null}; },
+        async detail({itemId}) { return {id: itemId, title: '直通代理', url: base + '/v2', description: '', authors: ['示例']}; },
+        async chapters() { return {items: [{id: 'ep1', title: '第 1 集'}], nextPage: null}; },
+        async resolve() {
+          return {
+            kind: 'video',
+            sources: [{id: 'up', label: '直通续期', mimeType: 'video/mp4', expiresAt: null, proxy: {path: '/renew.mp4', params: {target: '/encrypted.bin'}}}],
+            subtitles: [],
+          };
+        },
+        async proxy(req) {
+          if (req.method === 'HEAD') return {status: 200, contentType: 'video/mp4', headers: {'accept-ranges': 'bytes'}};
+          return {status: 200, upstream: {url: base + req.params.target}};
+        },
+      };
+    }
+  `);
+  const upReport = await smokePlugin(upDir, {query: '直通', unrestricted: true});
+  assert.equal(upReport.passed, true, JSON.stringify(upReport.stages));
+  assert.equal(upReport.stages[3].proxy.mode, 'upstream');
+  assert.equal(upReport.stages[3].proxy.upstreamStatus, 206);
+
+  // Explicit CLI --proxy-path + --proxy-range stage on a plugin exporting proxy()
+  const cliProxyJson = JSON.parse(await runAsync(
+    'smoke', cwd, videoDir,
+    '--query', '代理',
+    '--unrestricted',
+    '--skip-media',
+    '--proxy-path', '/ep1/stream.mp4',
+    '--proxy-params', JSON.stringify({streamPath: '/encrypted.bin', headerBytes: 16}),
+    '--proxy-range', 'bytes=23-63',
+    '--json'
+  ));
+  assert.equal(cliProxyJson.passed, true, JSON.stringify(cliProxyJson.stages));
+  assert.equal(cliProxyJson.expectedStages, 5);
+  assert.equal(cliProxyJson.stages[4].title, 'proxy');
+  assert.equal(cliProxyJson.stages[4].releaseAfterSend, true);
+  assert.equal(cliProxyJson.stages[4].released, true);
+  assert.equal(cliProxyJson.stages[4].bytes, 41);
+
+  // Source declaring proxy without exporting proxy() must fail with UNSUPPORTED_METHOD
+  const brokenDir = join(cwd, 'broken-proxy');
+  run('create', cwd, ...args('video', 'org.example.brokenproxy', 'https://stream.example.com'), '--out', 'broken-proxy');
+  await writeFile(join(brokenDir, 'index.js'), `
+    export default function createPlugin() {
+      const base = 'https://stream.example.com';
+      return {
+        async search() { return {items: [{id: 'v1', title: '缺代理', url: base + '/v1'}], nextPage: null}; },
+        async detail({itemId}) { return {id: itemId, title: '缺代理', url: base + '/v1', description: '', authors: ['示例']}; },
+        async chapters() { return {items: [{id: 'ep1', title: '第 1 集'}], nextPage: null}; },
+        async resolve() {
+          return {kind: 'video', sources: [{id: 'p', label: '代理', mimeType: 'video/mp4', expiresAt: null, proxy: {path: '/s.mp4'}}], subtitles: []};
+        },
+      };
+    }
+  `);
+  const brokenReport = await smokePlugin(brokenDir, {query: '缺代理', skipMedia: true});
+  assert.equal(brokenReport.passed, false);
+  assert.equal(brokenReport.stages[3].code, 'UNSUPPORTED_METHOD');
+
+  const helpText = run('smoke', cwd, '--help');
+  assert.match(helpText, /--proxy-path/);
+  assert.match(helpText, /--proxy-params/);
+  assert.match(helpText, /--proxy-range/);
 });

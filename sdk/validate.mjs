@@ -189,7 +189,7 @@ export function validateMethods(plugin, manifest) {
     : ['search', 'detail', 'chapters', content, ...featureRequired];
   for (const method of new Set(required)) requireValue(typeof plugin[method] === 'function', 'Missing method: ' + method);
   for (const name of [
-    'search', 'detail', 'chapters', 'read', 'resolve', 'settings', 'lookupRating',
+    'search', 'detail', 'chapters', 'read', 'resolve', 'settings', 'lookupRating', 'proxy',
     'removeFromLibrary', 'qrLoginStart', 'qrLoginPoll', 'resolveShareUrl',
     'pollLiveDanmaku', 'parseLiveDanmaku', 'sendDanmaku', 'liveEmotes',
     'imageTransform', 'decodeImage', 'checkUpdate', 'logout',
@@ -198,13 +198,15 @@ export function validateMethods(plugin, manifest) {
   }
   return plugin;
 }
-export function validateResource(resource, manifest, {stream = false, unrestricted = false} = {}) {
+export function validateResource(resource, manifest, {stream = false, unrestricted = false, allowMissingUrl = false} = {}) {
   object(resource, 'resource required');
   const origins = manifest?.permissions?.network?.origins ?? [];
-  if (unrestricted) {
-    requireValue(unrestrictedUrlMatches(resource.url), 'valid http(s) resource URL required');
-  } else {
-    requireValue(originMatches(origins, resource.url), 'undeclared resource origin');
+  if (!allowMissingUrl || resource.url !== undefined) {
+    if (unrestricted) {
+      requireValue(unrestrictedUrlMatches(resource.url), 'valid http(s) resource URL required');
+    } else {
+      requireValue(originMatches(origins, resource.url), 'undeclared resource origin');
+    }
   }
   for (const [key, max] of [['language', 64], ['format', 64], ['label', 512], ['mimeType', 128]]) {
     if (resource[key] !== undefined) requireValue(typeof resource[key] === 'string' && resource[key].length <= max, 'invalid ' + key);
@@ -608,6 +610,66 @@ function byteRange(value, label) {
   text(value, label, 64);
   requireValue(/^\d+-\d+$/.test(value.trim()), label);
 }
+function validateProxyConfig(proxy) {
+  object(proxy, 'proxy must be an object');
+  if (proxy.path !== undefined) {
+    text(proxy.path, 'invalid proxy path', 1024);
+    requireValue(!/[\x00-\x20\x7f\\]/.test(proxy.path) && !proxy.path.includes('..'), 'invalid proxy path');
+  }
+  if (proxy.params !== undefined) {
+    object(proxy.params, 'proxy.params must be an object');
+    let serialized;
+    try { serialized = JSON.stringify(proxy.params); } catch { throw new Error('proxy.params must be JSON-serializable'); }
+    requireValue(typeof serialized === 'string' && new TextEncoder().encode(serialized).length <= 64 * 1024, 'proxy.params exceeds 64 KiB');
+  }
+}
+const forbiddenProxyResponseHeaders = new Set(['host', 'connection', 'transfer-encoding']);
+export function validateProxyResponse(value, manifest, options = {}) {
+  const opts = {unrestricted: Boolean(options?.unrestricted)};
+  object(value, 'proxy response must be an object');
+  if (value.status !== undefined) {
+    requireValue(Number.isSafeInteger(value.status) && value.status >= 100 && value.status <= 599, 'invalid proxy response status');
+  }
+  if (value.contentType !== undefined) {
+    text(value.contentType, 'invalid proxy contentType', 256);
+    requireValue(!/[\r\n\x00-\x1f\x7f]/.test(value.contentType), 'invalid proxy contentType');
+  }
+  if (value.headers !== undefined) {
+    object(value.headers, 'proxy response headers must be an object');
+    for (const [key, val] of Object.entries(value.headers)) {
+      const lower = key.toLowerCase();
+      requireValue(headerToken.test(key) && !forbiddenProxyResponseHeaders.has(lower) && !lower.startsWith('proxy-'), 'unsupported proxy response header: ' + key);
+      requireValue(typeof val === 'string' && val.length <= 8192 && !/[\r\n\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(val), 'invalid proxy response header value');
+    }
+  }
+  const modes = ['body', 'bodyBase64', 'bodyCacheKey', 'upstream'].filter(k => value[k] !== undefined);
+  requireValue(modes.length <= 1, 'proxy response may specify at most one of body, bodyBase64, bodyCacheKey, or upstream');
+  if (value.body !== undefined) {
+    requireValue(typeof value.body === 'string', 'proxy response body must be text');
+  }
+  if (value.bodyBase64 !== undefined) {
+    requireValue(typeof value.bodyBase64 === 'string', 'invalid proxy bodyBase64');
+    const body = value.bodyBase64.replace(/=+$/, '');
+    requireValue(/^[a-z0-9+/]*={0,2}$/i.test(value.bodyBase64) && body.length % 4 !== 1 &&
+      (body === value.bodyBase64 || (value.bodyBase64.length % 4 === 0 && body.length % 4 !== 0)), 'invalid proxy bodyBase64');
+    if (value.bodyBase64.length > 0) atob(value.bodyBase64);
+  }
+  if (value.bodyCacheKey !== undefined) {
+    text(value.bodyCacheKey, 'invalid proxy bodyCacheKey', 256);
+    requireValue(new TextEncoder().encode(value.bodyCacheKey).length <= 256, 'invalid proxy bodyCacheKey');
+  }
+  if (value.offset !== undefined) {
+    requireValue(Number.isSafeInteger(value.offset) && value.offset >= 0, 'invalid proxy offset');
+  }
+  if (value.length !== undefined) {
+    requireValue(Number.isSafeInteger(value.length) && value.length >= 0, 'invalid proxy length');
+  }
+  optionalType(value, 'releaseAfterSend', 'boolean');
+  if (value.upstream !== undefined) {
+    validateResource(value.upstream, manifest, {stream: true, ...opts});
+  }
+  return value;
+}
 export function validateRatingResult(result, manifest, options = {}) {
   const opts = {unrestricted: Boolean(options?.unrestricted)};
   if (result === null) return null;
@@ -654,6 +716,7 @@ export function validateRatingResult(result, manifest, options = {}) {
 export function validateResult(method, value, manifest, input = {}, options = {}) {
   const opts = {unrestricted: Boolean(options?.unrestricted ?? input?.unrestricted)};
   if (method === 'lookupRating') return validateRatingResult(value, manifest, opts);
+  if (method === 'proxy') return validateProxyResponse(value, manifest, opts);
   if (value === null && (method === 'imageTransform' || method === 'decodeImage')) return null;
   object(value, 'result must be an object');
   if (['search', 'latest', 'library', 'related', 'chapters', 'reviews'].includes(method)) {
@@ -891,7 +954,8 @@ export function validateResult(method, value, manifest, input = {}, options = {}
       (value.sources.length > 0 || audio && (value.fallbackQuery || value.previewOnly === true)) &&
       value.sources.length <= 30, manifest.mediaType + ' sources required');
     for (const source of value.sources) {
-      validateResource(source, manifest, {stream: true, ...opts});
+      if (!audio && source?.proxy !== undefined) validateProxyConfig(source.proxy);
+      validateResource(source, manifest, {stream: true, allowMissingUrl: !audio && source?.proxy !== undefined, ...opts});
       text(source.id, 'stream id required', audio ? Infinity : 1024);
       text(source.label, 'stream label required', audio ? Infinity : 100);
       const mime = audio

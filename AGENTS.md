@@ -7,12 +7,14 @@ Node.js ≥ 20，仅使用标准库；本地测试宿主运行在 Node 进程中
 ## Orbis 0.1 运行环境与开发约定
 
 1. 运行环境为标准 ECMAScript，不提供浏览器 DOM 或 Node 全局对象（无 `fetch`、`XMLHttpRequest`、`window`、`document`、`DOMParser`、`new URL()`、`Buffer`、`process`、`fs`、`setTimeout` 轮询或第三方 npm 依赖）。
-   请使用宿主注入的 6 组通用 `host.*` 能力：
-   `host.request` / `host.http.request`、`host.storage.{get,set,remove,keys,clear}`（支持 `ttlMs` 与 128 键 / 256 KB 配额）、
-   `host.crypto.*`（含 `sha512`/`hmacSha1`/`hmacSha512`/`aesGcm*`/`aesCtr*`/`gzip*`/`zlibDeflate`）、
+   请使用宿主注入的 7 组通用 `host.*` 能力：
+   `host.request` / `host.http.request`（支持 `responseCacheKey` / `responseCacheTtlMs` 将原始响应字节直写 `host.cache` 并保留完整响应元数据）、
+   `host.cache.{get,readSlice,set,copySlice,writeSlice,compose,concat,has,size,remove,keys,clear}`（每插件 16 MiB 纯内存易失 LRU 字节缓存，绝不落盘）、
+   `host.storage.{get,set,remove,keys,clear}`（支持 `ttlMs` 与 128 键 / 256 KB 配额）、
+   `host.crypto.*`（含 `sm3`、`md5`/`sha1`/`sha256`/`sha512` 二进制与 `cacheKey` 输入、`hmacSha1`/`hmacSha512`、`aesEncrypt`/`aesDecrypt` 可选 `padding:'none'`、`aesGcm*`、`aesCtr*`、`aesCtrEncryptBatch`/`aesCtrDecryptBatch` 支持 8/16 字节 IV 与非 16 字节对齐 `skipBytes`、`gzip*`/`zlibDeflate`）、
    `host.cookies.{get,set,clear}`、`host.runtime.{platform,apiVersion,unrestricted,userAgent}`、`host.sleep(ms)`（钳制 `0..10000` ms），
    以及 `host.html.{select,first,xpath,blocks}`、`host.charset.{encodeComponent,encodeForm}`、`host.random`、`host.error`。
-   自定义协议脚手架可直接从 `templates/custom-protocol/` 起步；通用多平台评分与口碑插件可直接从 `templates/rating-provider/` 起步。
+   自定义协议与回环流代理脚手架可直接从 `templates/custom-protocol/` 起步；通用多平台评分与口碑插件可直接从 `templates/rating-provider/` 起步。
 2. 网络模式与域名范围：
    - **默认隔离模式**：请求、图片、字幕、媒体流、登录页、`verifyUrl`、`Referer` 与 `Origin` 需匹配 `manifest.permissions.network.origins`。默认要求公网 HTTPS：使用精确 origin（无路径、无尾斜线）或子域通配 `https://*.sub.example.com`（不含根域），不支持 `https://*`、内网/私网/回环地址、`localhost`、裸 IP、失效证书及 HTTPS 降级跳转。
    - **旧站明文 HTTP 兼容**：用户在扩展设置开启「允许明文 HTTP 连接（旧站点兼容）」后，宿主放行已声明公网域名的明文 HTTP（支持指定端口与无账号凭据的公开 GET/POST，不附带账号 Cookie/Token）。
@@ -34,6 +36,7 @@ Node.js ≥ 20，仅使用标准库；本地测试宿主运行在 Node 进程中
    镜像使用当前 `baseUrl`；需要会话下载时声明 `account` 并在 `loginUi` 返回 `webLoginUrl` 和 `captureWebCookies:true`，由宿主为同源下载携带会话，不在 `resource.headers` 写入 Cookie，也不用临时链接当作版本 ID。
 6. 视频 `resolve` 支持 MP4/FLV/MKV/WebM/QuickTime/MPEG-TS/HLS/DASH（最多 30 条线路），
    可选 `live`、`liveDanmaku`（`wss` `json`/`length-prefixed-v1` 或 `poll` 降级）、`source.audio` 与 `source.danmaku`；
+   支持通用本地回环流代理：单条 `VideoSource` 可声明 `proxy: { path?, params? }`（此时 `url` 可省略，多条线路可携带不同 `params`）并导出可选 `proxy(input, host)` 方法承接 `VideoGateway` 原样透传的 `HEAD` 与 `Range` 请求（返回 `body` / `bodyBase64` / `bodyCacheKey` + `releaseAfterSend: true` / `upstream`，单次超时 30s 且 Seek 断开时联动取消在途请求），适用于动态 M3U8 改写、短效签名 URL Range 续期及自建私有加密流媒体的随机 Seek；
    竖屏视频在 `metadata` 标注 `orientation:'portrait'`、`aspectRatio:'9:16'`，清晰度 `height` 建议填短边。
 7. 执行模型与兼容格式：默认模式下，宿主通过 `network.origins` 管理网络权限、按插件隔离加密会话存储，且脚本不直接访问本地文件系统。
    除原生 `.zip` 插件与单文件 `.js` 扩展外，宿主也原生支持直接导入标准 CMS VOD 接口（`type: 0` XML / `type: 1` JSON，`/provide/vod/`）与纯数据单仓/多仓媒体清单（`sites` / `lives` / `urls` / `storeHouse`）；需要自定义鉴权或字段映射时，可用标准 Orbis `video` 插件封装（解析 `$$$` / `#` 多线路剧集并可选实现 `checkUpdate`）。宿主运行纯数据接口与跨端 JS 沙箱，不支持外部 `jar`/`spider` 原生字节码。

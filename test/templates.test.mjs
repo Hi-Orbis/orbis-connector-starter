@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {validateManifest, validateMethods, validateRatingResult, validateResource, validateResult} from '../sdk/validate.mjs';
-import {kinds, loadFixture, query, ratingQuery, itemId, chapterId, secondChapterId, api, ratingApi, media, expiry, ebookRoutes} from './fixtures.mjs';
+import {validateManifest, validateMethods, validateProxyResponse, validateRatingResult, validateResource, validateResult} from '../sdk/validate.mjs';
+import {kinds, loadFixture, query, ratingQuery, itemId, chapterId, secondChapterId, api, ratingApi, media, expiry, ebookRoutes, customProtocolStreamPlaintext} from './fixtures.mjs';
 
 test('novel read accepts EPUB/TXT resources only with declared origins and safe optional basenames', async () => {
   const {manifest} = await loadFixture('novel');
@@ -919,4 +919,103 @@ test('rating-provider template supports multi-signal matching, externalIds, mult
     response: {status: 200, headers: {}, body: '<html>blocked</html>'},
   });
   await assert.rejects(broken.plugin.lookupRating(ratingQuery), {code: 'PARSE_ERROR'});
+});
+
+test('loopback stream proxy contract validates VideoSource.proxy, omitted url, multi-line params and proxy responses', async () => {
+  const f = await loadFixture('video');
+  const manifest = f.manifest;
+  validateMethods({...f.plugin, proxy() {}}, manifest);
+  assert.throws(() => validateMethods({...f.plugin, proxy: 'bad'}, manifest), /proxy must be function/);
+
+  // VideoSource with proxy allows omitting url and supports distinct params per line
+  validateResult('resolve', {
+    kind: 'video',
+    sources: [
+      {
+        id: 'line-a', label: '1080P 代理', mimeType: 'video/mp4', expiresAt: null,
+        proxy: {path: '/line-a/stream.mp4', params: {streamId: 'a', keySlot: 1}},
+      },
+      {
+        id: 'line-b', label: 'HLS 改写', mimeType: 'application/vnd.apple.mpegurl', expiresAt: null,
+        proxy: {path: '/line-b/index.m3u8', params: {streamId: 'b', rewrite: true}},
+      },
+    ],
+    subtitles: [],
+  }, manifest);
+
+  // Without proxy, url stays mandatory
+  assert.throws(() => validateResult('resolve', {
+    kind: 'video',
+    sources: [{id: 'no-url', label: '无地址', mimeType: 'video/mp4', expiresAt: null}],
+    subtitles: [],
+  }, manifest), /origin/);
+
+  // Invalid proxy path or params
+  assert.throws(() => validateResult('resolve', {
+    kind: 'video',
+    sources: [{id: 'bad', label: 'bad', mimeType: 'video/mp4', expiresAt: null, proxy: {path: '/../etc/passwd'}}],
+    subtitles: [],
+  }, manifest), /proxy path/);
+  assert.throws(() => validateResult('resolve', {
+    kind: 'video',
+    sources: [{id: 'bad', label: 'bad', mimeType: 'video/mp4', expiresAt: null, proxy: {params: 'not-object'}}],
+    subtitles: [],
+  }, manifest), /proxy\.params/);
+
+  // validateProxyResponse modes: HEAD, body, bodyBase64, bodyCacheKey + releaseAfterSend, upstream
+  validateProxyResponse({status: 200, contentType: 'video/mp4', headers: {'Accept-Ranges': 'bytes', 'Content-Length': '128'}}, manifest);
+  validateProxyResponse({status: 200, contentType: 'application/vnd.apple.mpegurl', body: '#EXTM3U\n#EXT-X-ENDLIST\n'}, manifest);
+  validateProxyResponse({status: 206, contentType: 'video/mp4', headers: {'Content-Range': 'bytes 0-3/128'}, bodyBase64: 'AQIDBA=='}, manifest);
+  validateProxyResponse({
+    status: 206, contentType: 'video/mp4',
+    headers: {'Content-Range': 'bytes 23-63/128', 'Content-Length': '41'},
+    bodyCacheKey: 'proxy:plain:1', offset: 0, length: 41, releaseAfterSend: true,
+  }, manifest);
+  validateProxyResponse({status: 200, upstream: {url: media + '/signed.mp4', headers: {Referer: api + '/'}}}, manifest);
+
+  // Reject conflicting payload modes, bad status, or unauthorized upstream
+  assert.throws(() => validateProxyResponse({body: 'hi', bodyCacheKey: 'k1'}, manifest), /at most one/);
+  assert.throws(() => validateProxyResponse({status: 999}, manifest), /status/);
+  assert.throws(() => validateProxyResponse({upstream: {url: 'https://outside.invalid/x.mp4'}}, manifest), /origin/);
+  validateProxyResponse({upstream: {url: 'http://127.0.0.1:8080/x.mp4'}}, manifest, {unrestricted: true});
+});
+
+test('custom-protocol proxy() serves HEAD and non-aligned Range seeks via responseCacheKey, host.cache, SM3 and aesCtrDecryptBatch', async () => {
+  const f = await loadFixture('custom-protocol');
+
+  // 1. HEAD probe reports stream length and Accept-Ranges
+  const head = await f.invoke('proxy', {
+    method: 'HEAD', path: '/stream.mp4', subPath: 'stream.mp4', headers: {}, query: {}, params: {},
+  });
+  assert.equal(head.status, 200);
+  assert.equal(head.contentType, 'video/mp4');
+  assert.equal(head.headers['accept-ranges'], 'bytes');
+  assert.equal(head.headers['content-length'], String(customProtocolStreamPlaintext.length));
+
+  // 2. GET spanning clear header [0..16) + encrypted body [16..32)
+  const span = await f.invoke('proxy', {
+    method: 'GET', path: '/stream.mp4', subPath: 'stream.mp4',
+    range: 'bytes=0-31', headers: {range: 'bytes=0-31'}, query: {}, params: {},
+  });
+  assert.equal(span.status, 206);
+  assert.equal(span.headers['content-range'], 'bytes 0-31/128');
+  assert.equal(span.releaseAfterSend, true);
+  assert.match(span.headers['x-raw-sm3'], /^[0-9a-f]{64}$/);
+  assert.equal(
+    await f.host.cache.get(span.bodyCacheKey, {encoding: 'hex', offset: span.offset, length: span.length}),
+    customProtocolStreamPlaintext.subarray(0, 32).toString('hex')
+  );
+
+  // 3. GET non-16-byte-aligned random Seek (bytes=23-63 -> skipBytes=7; bytes=55-127 -> skipBytes=39)
+  for (const [start, end] of [[23, 63], [55, 127], [0, 15]]) {
+    const res = await f.invoke('proxy', {
+      method: 'GET', path: '/stream.mp4', subPath: 'stream.mp4',
+      range: `bytes=${start}-${end}`, headers: {range: `bytes=${start}-${end}`}, query: {}, params: {},
+    });
+    assert.equal(res.status, 206);
+    assert.equal(res.releaseAfterSend, true);
+    const decryptedHex = await f.host.cache.get(res.bodyCacheKey, {encoding: 'hex', offset: res.offset, length: res.length});
+    assert.equal(decryptedHex, customProtocolStreamPlaintext.subarray(start, end + 1).toString('hex'));
+    await f.host.cache.remove(res.bodyCacheKey);
+  }
 });

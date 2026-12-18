@@ -43,29 +43,51 @@ function encode(text, charset) {
   }
   return bytes;
 }
-const error = (code, message, extra = {}) => Object.assign(new Error(message), {code}, extra);
+const PLUGIN_ERROR = Symbol('orbis.pluginError');
+const error = (code, message, extra = {}) => Object.assign(new Error(message), {code, [PLUGIN_ERROR]: true}, extra);
 
 const cryptoInputLimit = 1024 * 1024;
+const MAX_CACHE_BYTES = 16 * 1024 * 1024;
+const MAX_CACHE_KEY_BYTES = 256;
+const MIN_CACHE_TTL_MS = 1000;
+const MAX_CACHE_TTL_MS = 3600000;
+const DEFAULT_CACHE_TTL_MS = 600000;
 const inflateOptions = {maxOutputLength: 2 * 1024 * 1024};
 const krcKey = [64, 71, 97, 119, 94, 50, 116, 71, 81, 54, 49, 45, 206, 210, 110, 105];
+const SM3_IV = Uint32Array.of(
+  0x7380166f, 0x4914b2b9, 0x172442d7, 0xda8a0600,
+  0xa96f30bc, 0x163138aa, 0xe38dee4d, 0xb0fb0e4e,
+);
 const cryptoText = (value, max = cryptoInputLimit) => {
   if (typeof value !== 'string' || value.length > max) throw Error();
   return value;
 };
-function cryptoBytes(value, encoding) {
-  const text = cryptoText(value);
+function decodeEncodedBytes(value, encoding, maxDecodedBytes = cryptoInputLimit) {
+  if (typeof value !== 'string') throw Error();
   if (encoding === 'base64') {
-    const normalized = text.replace(/%([a-fA-F0-9]{2})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
+    const maxChars = Math.ceil(maxDecodedBytes * 4 / 3) + 4;
+    if (value.length > maxChars) throw Error();
+    const normalized = value.replace(/%([a-fA-F0-9]{2})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
     const body = normalized.replace(/=+$/, '');
     if (!/^[\w+/-]*={0,2}$/.test(normalized) || body.length % 4 === 1 ||
         (body !== normalized && (normalized.length % 4 !== 0 || body.length % 4 === 0))) throw Error();
-    return Buffer.from(normalized, 'base64');
+    const out = Buffer.from(normalized, 'base64');
+    if (out.length > maxDecodedBytes) throw Error();
+    return out;
   }
-  if (encoding === 'hex' && text.length % 2 === 0 && /^[a-fA-F0-9]*$/.test(text)) {
-    return Buffer.from(text, 'hex');
+  if (encoding === 'hex') {
+    if (value.length > maxDecodedBytes * 2 || value.length % 2 !== 0 || !/^[a-fA-F0-9]*$/.test(value)) throw Error();
+    return Buffer.from(value, 'hex');
   }
-  if (encoding === 'utf8') return Buffer.from(text, 'utf8');
+  if (encoding === 'utf8') {
+    const out = Buffer.from(value, 'utf8');
+    if (out.length > maxDecodedBytes) throw Error();
+    return out;
+  }
   throw Error();
+}
+function cryptoBytes(value, encoding) {
+  return decodeEncodedBytes(cryptoText(value), encoding, cryptoInputLimit);
 }
 const cryptoUtf8 = bytes => new TextDecoder('utf-8', {fatal: true}).decode(bytes);
 function digestEncoding(encoding) {
@@ -74,22 +96,102 @@ function digestEncoding(encoding) {
 }
 function encodeBytes(bytes, encoding) {
   if (encoding === 'utf8') return cryptoUtf8(bytes);
-  if (encoding === 'base64' || encoding === 'hex') return bytes.toString(encoding);
+  if (encoding === 'base64' || encoding === 'hex') return Buffer.from(bytes).toString(encoding);
   throw Error();
+}
+function encodeDigest(bytes, encoding) {
+  const enc = digestEncoding(encoding);
+  return Buffer.from(bytes).toString(enc);
+}
+function rotl32(x, n) {
+  const k = n & 31;
+  return k === 0 ? (x >>> 0) : (((x << k) | (x >>> (32 - k))) >>> 0);
+}
+/** Pure-JS SM3 cryptographic hash (GB/T 32905-2016 / ISO/IEC 10118-3:2018). */
+function sm3Digest(bytes) {
+  const len = bytes.length;
+  const padLen = ((56 - ((len + 1) % 64)) + 64) % 64;
+  const total = len + 1 + padLen + 8;
+  const msg = Buffer.alloc(total);
+  msg.set(bytes, 0);
+  msg[len] = 0x80;
+  msg.writeBigUInt64BE(BigInt(len) * 8n, total - 8);
+
+  const v = new Uint32Array(SM3_IV);
+  const w = new Uint32Array(68);
+  const wp = new Uint32Array(64);
+
+  for (let off = 0; off < total; off += 64) {
+    for (let j = 0; j < 16; j++) w[j] = msg.readUInt32BE(off + j * 4);
+    for (let j = 16; j < 68; j++) {
+      const x = w[j - 16] ^ w[j - 9] ^ rotl32(w[j - 3], 15);
+      const p1 = (x ^ rotl32(x, 15) ^ rotl32(x, 23)) >>> 0;
+      w[j] = (p1 ^ rotl32(w[j - 13], 7) ^ w[j - 6]) >>> 0;
+    }
+    for (let j = 0; j < 64; j++) wp[j] = (w[j] ^ w[j + 4]) >>> 0;
+
+    let a = v[0], b = v[1], c = v[2], d = v[3];
+    let e = v[4], f = v[5], g = v[6], h = v[7];
+    for (let j = 0; j < 64; j++) {
+      const tj = j < 16 ? 0x79cc4519 : 0x7a879d8a;
+      const a12 = rotl32(a, 12);
+      const ss1 = rotl32((a12 + e + rotl32(tj, j)) >>> 0, 7);
+      const ss2 = (ss1 ^ a12) >>> 0;
+      const ff = j < 16 ? ((a ^ b ^ c) >>> 0) : (((a & b) | (a & c) | (b & c)) >>> 0);
+      const gg = j < 16 ? ((e ^ f ^ g) >>> 0) : (((e & f) | ((~e) & g)) >>> 0);
+      const tt1 = (ff + d + ss2 + wp[j]) >>> 0;
+      const tt2 = (gg + h + ss1 + w[j]) >>> 0;
+      d = c;
+      c = rotl32(b, 9);
+      b = a;
+      a = tt1;
+      h = g;
+      g = rotl32(f, 19);
+      f = e;
+      e = (tt2 ^ rotl32(tt2, 9) ^ rotl32(tt2, 17)) >>> 0;
+    }
+    v[0] = (v[0] ^ a) >>> 0;
+    v[1] = (v[1] ^ b) >>> 0;
+    v[2] = (v[2] ^ c) >>> 0;
+    v[3] = (v[3] ^ d) >>> 0;
+    v[4] = (v[4] ^ e) >>> 0;
+    v[5] = (v[5] ^ f) >>> 0;
+    v[6] = (v[6] ^ g) >>> 0;
+    v[7] = (v[7] ^ h) >>> 0;
+  }
+
+  const out = Buffer.alloc(32);
+  for (let i = 0; i < 8; i++) out.writeUInt32BE(v[i], i * 4);
+  return out;
+}
+function addCounter128(iv16, blocks) {
+  const out = Buffer.from(iv16);
+  let carry = BigInt(blocks);
+  for (let i = 15; i >= 0 && carry > 0n; i--) {
+    const sum = BigInt(out[i]) + (carry & 0xffn);
+    out[i] = Number(sum & 0xffn);
+    carry = (carry >> 8n) + (sum >> 8n);
+  }
+  return out;
 }
 function aes(input, encrypt) {
   if (!input || typeof input !== 'object') throw Error();
   const {mode, keyEncoding = 'utf8', ivEncoding = 'utf8',
+    padding = 'pkcs7',
     dataEncoding = encrypt ? 'utf8' : 'base64',
     outputEncoding = encrypt ? 'base64' : 'utf8'} = input;
   if (!['cbc', 'ecb'].includes(mode) ||
+      !['pkcs7', 'none'].includes(padding) ||
       !(encrypt ? ['utf8', 'hex', 'base64'] : ['hex', 'base64']).includes(dataEncoding) ||
       !(encrypt ? ['base64', 'hex'] : ['utf8', 'base64', 'hex']).includes(outputEncoding)) throw Error();
   const key = cryptoBytes(input.key, keyEncoding);
   const iv = mode === 'cbc' ? cryptoBytes(input.iv, ivEncoding) : null;
   if (![16, 24, 32].includes(key.length) || (iv && iv.length !== 16)) throw Error();
+  const data = cryptoBytes(input.data, dataEncoding);
+  if (padding === 'none' && (data.length === 0 || data.length % 16 !== 0)) throw Error();
   const cipher = (encrypt ? createCipheriv : createDecipheriv)('aes-' + key.length * 8 + '-' + mode, key, iv);
-  const out = Buffer.concat([cipher.update(cryptoBytes(input.data, dataEncoding)), cipher.final()]);
+  if (padding === 'none') cipher.setAutoPadding(false);
+  const out = Buffer.concat([cipher.update(data), cipher.final()]);
   return encodeBytes(out, outputEncoding);
 }
 function aesGcm(input, encrypt) {
@@ -171,29 +273,121 @@ function inflate(text, krc = false, outputEncoding = 'utf8') {
   }
   return encodeBytes(output, outputEncoding);
 }
-const cryptoMethods = {
-  md5: text => createHash('md5').update(cryptoText(text)).digest('hex'),
-  sha1: text => createHash('sha1').update(cryptoText(text)).digest('hex'),
-  sha256: (text, encoding = 'hex') => createHash('sha256').update(cryptoText(text)).digest(digestEncoding(encoding)),
-  sha512: (text, encoding = 'hex') => createHash('sha512').update(cryptoText(text)).digest(digestEncoding(encoding)),
-  hmacSha1: (key, text, encoding = 'hex') => createHmac('sha1', cryptoText(key)).update(cryptoText(text)).digest(digestEncoding(encoding)),
-  hmacSha256: (key, text, encoding = 'hex') => createHmac('sha256', cryptoText(key)).update(cryptoText(text)).digest(digestEncoding(encoding)),
-  hmacSha512: (key, text, encoding = 'hex') => createHmac('sha512', cryptoText(key)).update(cryptoText(text)).digest(digestEncoding(encoding)),
-  base64Encode: text => Buffer.from(cryptoText(text)).toString('base64'),
-  base64Decode: text => cryptoUtf8(cryptoBytes(text, 'base64')),
-  aesEncrypt: input => aes(input, true),
-  aesDecrypt: input => aes(input, false),
-  aesGcmEncrypt: input => aesGcm(input, true),
-  aesGcmDecrypt: input => aesGcm(input, false),
-  aesCtrEncrypt: input => aesCtr(input, true),
-  aesCtrDecrypt: input => aesCtr(input, false),
-  rsaModPow: modPow,
-  gzipCompress: (data, inputEncoding = 'utf8') => gzipSync(cryptoBytes(data, inputEncoding)).toString('base64'),
-  gzipDecompress: (text, outputEncoding = 'utf8') => encodeBytes(gunzipSync(cryptoBytes(text, 'base64'), inflateOptions), outputEncoding),
-  zlibDeflate: (data, inputEncoding = 'utf8') => deflateSync(cryptoBytes(data, inputEncoding)).toString('base64'),
-  zlibInflate: (text, outputEncoding = 'utf8') => inflate(text, false, outputEncoding),
-  krcDecode: text => inflate(text, true, 'utf8'),
-};
+function aesCtrBatch(input, encrypt, cacheStore) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw Error();
+  const {keyEncoding = 'utf8', dataEncoding = 'base64', outputEncoding = 'base64'} = input;
+  if (!Array.isArray(input.segments)) throw Error();
+  const key = cryptoBytes(input.key, keyEncoding);
+  if (![16, 24, 32].includes(key.length)) throw Error();
+  const hasCache = input.cacheKey !== undefined;
+  const hasData = input.data !== undefined;
+  if (hasCache === hasData) throw Error();
+  let src;
+  if (hasCache) {
+    src = cacheStore.readBytes(input.cacheKey);
+  } else {
+    if (!['base64', 'hex'].includes(dataEncoding)) throw Error();
+    src = decodeEncodedBytes(input.data, dataEncoding, MAX_CACHE_BYTES);
+  }
+  const out = Buffer.from(src);
+  const alg = 'aes-' + key.length * 8 + '-ctr';
+  for (const seg of input.segments) {
+    if (!seg || typeof seg !== 'object' || Array.isArray(seg)) throw Error();
+    const {offset, length, iv, ivEncoding = 'hex', skipBytes = 0} = seg;
+    if (!Number.isSafeInteger(offset) || offset < 0 ||
+        !Number.isSafeInteger(length) || length < 0 ||
+        !Number.isSafeInteger(skipBytes) || skipBytes < 0 ||
+        offset + length > out.length) throw Error();
+    if (!['hex', 'base64', 'utf8'].includes(ivEncoding)) throw Error();
+    const ivRaw = cryptoBytes(iv, ivEncoding);
+    if (ivRaw.length !== 8 && ivRaw.length !== 16) throw Error();
+    if (length === 0) continue;
+    const iv16 = ivRaw.length === 8 ? Buffer.concat([ivRaw, Buffer.alloc(8)]) : Buffer.from(ivRaw);
+    const blockOffset = Math.floor(skipBytes / 16);
+    const byteRemainder = skipBytes % 16;
+    const counter = addCounter128(iv16, BigInt(blockOffset));
+    const cipher = (encrypt ? createCipheriv : createDecipheriv)(alg, key, counter);
+    if (byteRemainder > 0) cipher.update(Buffer.alloc(byteRemainder));
+    const transformed = Buffer.concat([cipher.update(out.subarray(offset, offset + length)), cipher.final()]);
+    transformed.copy(out, offset);
+  }
+  if (input.outputCacheKey !== undefined) {
+    cacheStore.writeBytes(input.outputCacheKey, out, input.ttlMs);
+    return {cacheKey: input.outputCacheKey, byteLength: out.length};
+  }
+  if (!['base64', 'hex'].includes(outputEncoding)) throw Error();
+  return encodeBytes(out, outputEncoding);
+}
+function resolveHashArgs(input, options, allowStringOptions, cacheStore) {
+  let opts = {};
+  if (options !== undefined) {
+    if (typeof options === 'string') {
+      if (!allowStringOptions) throw Error();
+      opts = {outputEncoding: digestEncoding(options)};
+    } else if (options && typeof options === 'object' && !Array.isArray(options)) {
+      opts = options;
+    } else {
+      throw Error();
+    }
+  }
+  if (typeof input === 'string') {
+    const inputEncoding = opts.inputEncoding ?? 'utf8';
+    const outputEncoding = digestEncoding(opts.outputEncoding ?? opts.encoding ?? 'hex');
+    const bytes = decodeEncodedBytes(input, inputEncoding, MAX_CACHE_BYTES);
+    return {bytes, outputEncoding};
+  }
+  if (input && typeof input === 'object' && !Array.isArray(input)) {
+    const outputEncoding = digestEncoding(input.outputEncoding ?? input.encoding ?? opts.outputEncoding ?? 'hex');
+    const hasCache = input.cacheKey !== undefined;
+    const hasData = input.data !== undefined;
+    const hasText = input.text !== undefined;
+    if ((hasCache && (hasData || hasText)) || (hasData && hasText) || (!hasCache && !hasData && !hasText)) {
+      throw Error();
+    }
+    if (hasCache) {
+      const bytes = cacheStore.readBytes(input.cacheKey, input.offset, input.length);
+      return {bytes, outputEncoding};
+    }
+    const raw = hasData ? input.data : input.text;
+    const inputEncoding = input.inputEncoding ?? opts.inputEncoding ?? 'utf8';
+    const bytes = decodeEncodedBytes(raw, inputEncoding, MAX_CACHE_BYTES);
+    return {bytes, outputEncoding};
+  }
+  throw Error();
+}
+function createCryptoMethods(cacheStore) {
+  const hashWith = (alg, allowStringOptions) => (input, options) => {
+    const {bytes, outputEncoding} = resolveHashArgs(input, options, allowStringOptions, cacheStore);
+    if (alg === 'sm3') return encodeDigest(sm3Digest(bytes), outputEncoding);
+    return createHash(alg).update(bytes).digest(outputEncoding);
+  };
+  return {
+    md5: hashWith('md5', false),
+    sha1: hashWith('sha1', false),
+    sha256: hashWith('sha256', true),
+    sha512: hashWith('sha512', true),
+    sm3: hashWith('sm3', false),
+    hmacSha1: (key, text, encoding = 'hex') => createHmac('sha1', cryptoText(key)).update(cryptoText(text)).digest(digestEncoding(encoding)),
+    hmacSha256: (key, text, encoding = 'hex') => createHmac('sha256', cryptoText(key)).update(cryptoText(text)).digest(digestEncoding(encoding)),
+    hmacSha512: (key, text, encoding = 'hex') => createHmac('sha512', cryptoText(key)).update(cryptoText(text)).digest(digestEncoding(encoding)),
+    base64Encode: text => Buffer.from(cryptoText(text)).toString('base64'),
+    base64Decode: text => cryptoUtf8(cryptoBytes(text, 'base64')),
+    aesEncrypt: input => aes(input, true),
+    aesDecrypt: input => aes(input, false),
+    aesGcmEncrypt: input => aesGcm(input, true),
+    aesGcmDecrypt: input => aesGcm(input, false),
+    aesCtrEncrypt: input => aesCtr(input, true),
+    aesCtrDecrypt: input => aesCtr(input, false),
+    aesCtrEncryptBatch: input => aesCtrBatch(input, true, cacheStore),
+    aesCtrDecryptBatch: input => aesCtrBatch(input, false, cacheStore),
+    rsaModPow: modPow,
+    gzipCompress: (data, inputEncoding = 'utf8') => gzipSync(cryptoBytes(data, inputEncoding)).toString('base64'),
+    gzipDecompress: (text, outputEncoding = 'utf8') => encodeBytes(gunzipSync(cryptoBytes(text, 'base64'), inflateOptions), outputEncoding),
+    zlibDeflate: (data, inputEncoding = 'utf8') => deflateSync(cryptoBytes(data, inputEncoding)).toString('base64'),
+    zlibInflate: (text, outputEncoding = 'utf8') => inflate(text, false, outputEncoding),
+    krcDecode: text => inflate(text, true, 'utf8'),
+  };
+}
 function checkCharset(charset) {
   if (!['utf-8', 'gbk', 'gb18030', 'latin1'].includes(charset)) throw error('BAD_INPUT', '未知字符集：' + charset);
 }
@@ -306,6 +500,300 @@ function createStorage({now = Date.now} = {}) {
     async clear() {
       entries.clear();
       totalBytes = 0;
+    },
+  };
+}
+
+export function createCacheStore({now = Date.now, maxBytes = MAX_CACHE_BYTES} = {}) {
+  const entries = new Map(); // key -> {bytes: Buffer, expiresAt: number, pins: number, pendingRemove: boolean}
+  let totalBytes = 0;
+
+  function checkKey(key) {
+    if (typeof key !== 'string' || key.length === 0 || Buffer.byteLength(key, 'utf8') > MAX_CACHE_KEY_BYTES) {
+      throw error('BAD_INPUT', '缓存键名必须为 1–256 字节的非空字符串');
+    }
+  }
+
+  function resolveTtl(ttlMs) {
+    if (ttlMs === undefined) return DEFAULT_CACHE_TTL_MS;
+    if (typeof ttlMs !== 'number' || !Number.isFinite(ttlMs) || ttlMs < MIN_CACHE_TTL_MS || ttlMs > MAX_CACHE_TTL_MS) {
+      throw error('BAD_INPUT', '缓存 ttlMs 必须在 1000 到 3600000 毫秒之间');
+    }
+    return Math.trunc(ttlMs);
+  }
+
+  function checkOptions(options) {
+    if (options !== undefined && (!options || typeof options !== 'object' || Array.isArray(options))) {
+      throw error('BAD_INPUT', '缓存选项必须是对象');
+    }
+    return options ?? {};
+  }
+
+  function prune() {
+    const t = now();
+    for (const [k, entry] of entries) {
+      if (entry.pins === 0 && t >= entry.expiresAt) {
+        entries.delete(k);
+        totalBytes -= entry.bytes.length;
+      }
+    }
+  }
+
+  function touch(key, entry) {
+    entries.delete(key);
+    entries.set(key, entry);
+  }
+
+  function writeBytes(key, rawBytes, ttlMs) {
+    checkKey(key);
+    const effectiveTtl = resolveTtl(ttlMs);
+    const buf = Buffer.from(rawBytes);
+    if (buf.length > maxBytes) {
+      throw error('BAD_INPUT', '单条缓存数据超出 16 MiB 上限');
+    }
+    prune();
+    const prev = entries.get(key);
+    if (prev && prev.pins > 0) {
+      throw error('BAD_INPUT', '目标缓存键正在发送中且已锁定：' + key);
+    }
+    const prevLen = prev ? prev.bytes.length : 0;
+    let projected = totalBytes - prevLen + buf.length;
+    if (projected > maxBytes) {
+      for (const [k, entry] of [...entries.entries()]) {
+        if (k === key || entry.pins > 0) continue;
+        entries.delete(k);
+        totalBytes -= entry.bytes.length;
+        projected = totalBytes - prevLen + buf.length;
+        if (projected <= maxBytes) break;
+      }
+    }
+    if (projected > maxBytes) {
+      throw error('BAD_INPUT', '内存缓存容量不足（16 MiB 上限）');
+    }
+    if (prev) {
+      entries.delete(key);
+      totalBytes -= prevLen;
+    }
+    entries.set(key, {bytes: buf, expiresAt: now() + effectiveTtl, pins: 0, pendingRemove: false});
+    totalBytes += buf.length;
+    return buf.length;
+  }
+
+  function readBytes(key, offset = 0, length) {
+    checkKey(key);
+    if (!Number.isSafeInteger(offset) || offset < 0) {
+      throw error('BAD_INPUT', 'offset 必须是非负整数');
+    }
+    if (length !== undefined && (!Number.isSafeInteger(length) || length < 0)) {
+      throw error('BAD_INPUT', 'length 必须是非负整数');
+    }
+    prune();
+    const entry = entries.get(key);
+    if (!entry) throw error('NOT_FOUND', '缓存键不存在或已过期：' + key);
+    touch(key, entry);
+    if (offset > entry.bytes.length) {
+      throw error('BAD_INPUT', '缓存切片偏移超出数据长度');
+    }
+    const end = length === undefined ? entry.bytes.length : Math.min(entry.bytes.length, offset + length);
+    return entry.bytes.subarray(offset, end);
+  }
+
+  function resolveSliceSource(source) {
+    if (!source || typeof source !== 'object' || Array.isArray(source)) {
+      throw error('BAD_INPUT', '切片源必须是对象');
+    }
+    const hasKey = source.cacheKey !== undefined;
+    const hasData = source.data !== undefined;
+    if (hasKey === hasData) {
+      throw error('BAD_INPUT', '切片源必须且只能指定 cacheKey 或 data 之一');
+    }
+    if (hasKey) {
+      return Buffer.from(readBytes(source.cacheKey, source.offset ?? 0, source.length));
+    }
+    const enc = source.encoding ?? 'base64';
+    try {
+      return decodeEncodedBytes(source.data, enc, maxBytes);
+    } catch {
+      throw error('BAD_INPUT', '切片数据或编码无效');
+    }
+  }
+
+  function composeImpl(destKey, parts, options) {
+    checkKey(destKey);
+    const opts = checkOptions(options);
+    const ttlMs = resolveTtl(opts.ttlMs);
+    if (!Array.isArray(parts)) throw error('BAD_INPUT', 'parts 必须是数组');
+    const chunks = [];
+    let total = 0;
+    for (const part of parts) {
+      const chunk = resolveSliceSource(part);
+      total += chunk.length;
+      if (total > maxBytes) throw error('BAD_INPUT', '拼接结果超出 16 MiB 缓存上限');
+      chunks.push(chunk);
+    }
+    return writeBytes(destKey, Buffer.concat(chunks, total), ttlMs);
+  }
+
+  return {
+    api: {
+      async get(key, options) {
+        checkKey(key);
+        const opts = checkOptions(options);
+        const encoding = opts.encoding ?? 'utf8';
+        if (!['utf8', 'base64', 'hex'].includes(encoding)) {
+          throw error('BAD_INPUT', '无效的缓存编码：' + encoding);
+        }
+        const offset = opts.offset ?? 0;
+        const length = opts.length;
+        if (!Number.isSafeInteger(offset) || offset < 0) throw error('BAD_INPUT', 'offset 必须是非负整数');
+        if (length !== undefined && (!Number.isSafeInteger(length) || length < 0)) {
+          throw error('BAD_INPUT', 'length 必须是非负整数');
+        }
+        prune();
+        const entry = entries.get(key);
+        if (!entry) return null;
+        touch(key, entry);
+        if (offset > entry.bytes.length) throw error('BAD_INPUT', '缓存切片偏移超出数据长度');
+        const end = length === undefined ? entry.bytes.length : Math.min(entry.bytes.length, offset + length);
+        try {
+          return encodeBytes(entry.bytes.subarray(offset, end), encoding);
+        } catch {
+          throw error('BAD_INPUT', '缓存字节无法按 ' + encoding + ' 解码');
+        }
+      },
+      async readSlice(key, offset, length, encoding = 'base64') {
+        checkKey(key);
+        if (!Number.isSafeInteger(offset) || offset < 0) throw error('BAD_INPUT', 'offset 必须是非负整数');
+        if (!Number.isSafeInteger(length) || length < 0) throw error('BAD_INPUT', 'length 必须是非负整数');
+        if (!['base64', 'hex', 'utf8'].includes(encoding)) {
+          throw error('BAD_INPUT', '无效的缓存编码：' + encoding);
+        }
+        prune();
+        const entry = entries.get(key);
+        if (!entry) return null;
+        touch(key, entry);
+        if (offset > entry.bytes.length) throw error('BAD_INPUT', '缓存切片偏移超出数据长度');
+        const end = Math.min(entry.bytes.length, offset + length);
+        try {
+          return encodeBytes(entry.bytes.subarray(offset, end), encoding);
+        } catch {
+          throw error('BAD_INPUT', '缓存字节无法按 ' + encoding + ' 解码');
+        }
+      },
+      async set(key, value, options) {
+        checkKey(key);
+        const opts = checkOptions(options);
+        const encoding = opts.encoding ?? 'utf8';
+        if (typeof value !== 'string') throw error('BAD_INPUT', '缓存值必须是字符串');
+        if (!['utf8', 'base64', 'hex'].includes(encoding)) {
+          throw error('BAD_INPUT', '无效的缓存编码：' + encoding);
+        }
+        let raw;
+        try {
+          raw = decodeEncodedBytes(value, encoding, maxBytes);
+        } catch {
+          throw error('BAD_INPUT', '缓存值编码无效或超出 16 MiB 上限');
+        }
+        return writeBytes(key, raw, opts.ttlMs);
+      },
+      async copySlice(srcKey, offset, length, destKey, options) {
+        checkKey(srcKey);
+        checkKey(destKey);
+        const opts = checkOptions(options);
+        const ttlMs = resolveTtl(opts.ttlMs);
+        const slice = Buffer.from(readBytes(srcKey, offset, length));
+        return writeBytes(destKey, slice, ttlMs);
+      },
+      async writeSlice(destKey, offset, source, options) {
+        checkKey(destKey);
+        if (!Number.isSafeInteger(offset) || offset < 0) throw error('BAD_INPUT', 'offset 必须是非负整数');
+        const opts = checkOptions(options);
+        const ttlMs = resolveTtl(opts.ttlMs);
+        const patch = resolveSliceSource(source);
+        prune();
+        const existing = entries.get(destKey)?.bytes ?? Buffer.alloc(0);
+        const nextLen = Math.max(existing.length, offset + patch.length);
+        if (nextLen > maxBytes) throw error('BAD_INPUT', '写入后缓存超出 16 MiB 上限');
+        const next = Buffer.alloc(nextLen);
+        existing.copy(next, 0);
+        patch.copy(next, offset);
+        return writeBytes(destKey, next, ttlMs);
+      },
+      async compose(destKey, parts, options) {
+        return composeImpl(destKey, parts, options);
+      },
+      async concat(destKey, parts, options) {
+        return composeImpl(destKey, parts, options);
+      },
+      async has(key) {
+        checkKey(key);
+        prune();
+        return entries.has(key);
+      },
+      async size(key) {
+        checkKey(key);
+        prune();
+        const entry = entries.get(key);
+        if (!entry) return null;
+        touch(key, entry);
+        return entry.bytes.length;
+      },
+      async remove(key) {
+        checkKey(key);
+        prune();
+        const entry = entries.get(key);
+        if (!entry) return false;
+        if (entry.pins > 0) {
+          entry.pendingRemove = true;
+          return true;
+        }
+        entries.delete(key);
+        totalBytes -= entry.bytes.length;
+        return true;
+      },
+      async keys() {
+        prune();
+        return [...entries.keys()];
+      },
+      async clear() {
+        for (const [k, entry] of [...entries.entries()]) {
+          if (entry.pins > 0) {
+            entry.pendingRemove = true;
+          } else {
+            entries.delete(k);
+            totalBytes -= entry.bytes.length;
+          }
+        }
+      },
+    },
+    readBytes,
+    writeBytes,
+    totalBytes() {
+      prune();
+      return totalBytes;
+    },
+    isPinned(key) {
+      const entry = entries.get(key);
+      return Boolean(entry && entry.pins > 0);
+    },
+    acquire(key) {
+      checkKey(key);
+      prune();
+      const entry = entries.get(key);
+      if (!entry) return null;
+      touch(key, entry);
+      entry.pins += 1;
+      return entry.bytes;
+    },
+    release(key, {removeAfter = false} = {}) {
+      const entry = entries.get(key);
+      if (!entry) return;
+      if (entry.pins > 0) entry.pins -= 1;
+      if (removeAfter) entry.pendingRemove = true;
+      if (entry.pins === 0 && (entry.pendingRemove || now() >= entry.expiresAt)) {
+        entries.delete(key);
+        totalBytes -= entry.bytes.length;
+      }
     },
   };
 }
@@ -466,6 +954,7 @@ export function createTestHost({
   unrestricted = false,
   manageCookies = true,
   cookieStore: externalCookieStore,
+  cacheStore: externalCacheStore,
   runtime,
   signal,
   getSignal,
@@ -478,6 +967,8 @@ export function createTestHost({
       matches(manifest?.permissions.network.origins ?? [new URL(url).origin], url);
   };
   const cookieStore = externalCookieStore ?? createCookieStore({allowed, unrestricted, now});
+  const cacheStore = externalCacheStore ?? createCacheStore({now});
+  const cryptoMethods = createCryptoMethods(cacheStore);
   const storage = createStorage({now});
   const runtimeInfo = Object.freeze({
     platform: String(runtime?.platform ?? 'node'),
@@ -543,6 +1034,21 @@ export function createTestHost({
       }
       if (cookieMode !== 'isolated') {
         throw error('PERMISSION_DENIED', '默认沙箱模式仅支持 isolated Cookie 模式');
+      }
+    }
+
+    const responseCacheKey = input.responseCacheKey;
+    const responseCacheTtlMs = input.responseCacheTtlMs;
+    if (responseCacheKey !== undefined) {
+      if (typeof responseCacheKey !== 'string' || responseCacheKey.length === 0 ||
+          Buffer.byteLength(responseCacheKey, 'utf8') > MAX_CACHE_KEY_BYTES) {
+        throw error('BAD_INPUT', 'responseCacheKey 必须为 1–256 字节的非空字符串');
+      }
+    }
+    if (responseCacheTtlMs !== undefined) {
+      if (typeof responseCacheTtlMs !== 'number' || !Number.isFinite(responseCacheTtlMs) ||
+          responseCacheTtlMs < MIN_CACHE_TTL_MS || responseCacheTtlMs > MAX_CACHE_TTL_MS) {
+        throw error('BAD_INPUT', 'responseCacheTtlMs 必须在 1000 到 3600000 毫秒之间');
       }
     }
 
@@ -649,6 +1155,33 @@ export function createTestHost({
         if (byteLen > input.maxBytes) throw error('HTTP_ERROR', `响应体超出 maxBytes (${input.maxBytes}) 限制`);
       }
 
+      if (responseCacheKey !== undefined) {
+        const rawBytes = body instanceof Uint8Array
+          ? Buffer.from(body)
+          : typeof body === 'string'
+            ? Buffer.from(body, 'utf8')
+            : Buffer.alloc(0);
+        cacheStore.writeBytes(responseCacheKey, rawBytes, responseCacheTtlMs ?? DEFAULT_CACHE_TTL_MS);
+        const metaHeaders = unrestricted
+          ? rawHeaders
+          : Object.fromEntries(Object.entries(rawHeaders)
+            .filter(([k]) => [
+              'content-type', 'content-range', 'content-length', 'accept-ranges',
+              'retry-after', 'etag', 'last-modified',
+            ].includes(k)));
+        return {
+          status: response.status,
+          url: response.url ?? response.finalUrl ?? currentUrl,
+          headers: metaHeaders,
+          setCookies: unrestricted ? setCookies : [],
+          protocol: response.protocol ?? 'http/1.1',
+          body: '',
+          bodyCacheKey: responseCacheKey,
+          byteLength: rawBytes.length,
+          bodyLength: rawBytes.length,
+        };
+      }
+
       if (responseEncoding === 'base64') {
         if (body instanceof Uint8Array) {
           body = Buffer.from(body).toString('base64');
@@ -676,7 +1209,10 @@ export function createTestHost({
       }
 
       const headers = Object.fromEntries(Object.entries(rawHeaders)
-        .filter(([k]) => ['content-type', 'retry-after', 'etag', 'last-modified'].includes(k)));
+        .filter(([k]) => [
+          'content-type', 'content-range', 'content-length', 'accept-ranges',
+          'retry-after', 'etag', 'last-modified',
+        ].includes(k)));
       return {status: response.status, headers, body};
     }
 
@@ -697,7 +1233,10 @@ export function createTestHost({
     html: createFixtureHtml(error, allowed, unrestricted),
     crypto: Object.fromEntries(Object.entries(cryptoMethods).map(([name, fn]) => [name, async (...args) => {
       try { return fn(...args); }
-      catch { throw error('BAD_INPUT', '加密或解码参数无效'); }
+      catch (err) {
+        if (err?.[PLUGIN_ERROR]) throw err;
+        throw error('BAD_INPUT', '加密或解码参数无效');
+      }
     }])),
     charset: {
       async encodeComponent(text, charset) { return component(text, charset); },
@@ -706,6 +1245,7 @@ export function createTestHost({
         return Object.entries(fields).map(([k, v]) => component(k, charset, true) + '=' + component(v, charset, true)).join('&');
       },
     },
+    cache: cacheStore.api,
     storage,
     cookies: cookieStore.api,
     runtime: runtimeInfo,
@@ -734,8 +1274,17 @@ export function createBridgeHost(native) {
     local('fanfan_html', operation, {content, selector, options});
   const charset = (operation, fields) => local('fanfan_charset', operation, fields);
   const crypt = (operation, fields) => local('fanfan_crypto', operation, fields);
+  const cacheCall = (operation, fields) => local('fanfan_cache', operation, fields);
   const storageCall = (operation, fields) => local('fanfan_storage', operation, fields);
   const cookieCall = (operation, fields) => local('fanfan_cookies', operation, fields);
+  const hashCall = (operation, input, options, legacyEncoding) => {
+    if (typeof input === 'string') {
+      if (options === undefined) return crypt(operation, legacyEncoding ? {text: input, encoding: undefined} : {text: input});
+      if (typeof options === 'string') return crypt(operation, {text: input, encoding: options});
+      return crypt(operation, {text: input, ...options});
+    }
+    return crypt(operation, options && typeof options === 'object' ? {...input, ...options} : input);
+  };
   const runtimeInfo = Object.freeze({
     platform: String(native.runtime?.platform ?? 'unknown'),
     apiVersion: '0.1',
@@ -747,6 +1296,25 @@ export function createBridgeHost(native) {
     random: native.random?.bind(native),
     runtime: runtimeInfo,
     sleep: async ms => { await local('fanfan_sleep', 'sleep', {ms}); },
+    cache: {
+      get: (key, options) => cacheCall('get', options ? {key, options} : {key}),
+      readSlice: (key, offset, length, encoding) => cacheCall('readSlice',
+        encoding === undefined ? {key, offset, length} : {key, offset, length, encoding}),
+      set: (key, value, options) => cacheCall('set', options ? {key, value, options} : {key, value}),
+      copySlice: (srcKey, offset, length, destKey, options) => cacheCall('copySlice',
+        options ? {srcKey, offset, length, destKey, options} : {srcKey, offset, length, destKey}),
+      writeSlice: (destKey, offset, source, options) => cacheCall('writeSlice',
+        options ? {destKey, offset, source, options} : {destKey, offset, source}),
+      compose: (destKey, parts, options) => cacheCall('compose',
+        options ? {destKey, parts, options} : {destKey, parts}),
+      concat: (destKey, parts, options) => cacheCall('concat',
+        options ? {destKey, parts, options} : {destKey, parts}),
+      has: key => cacheCall('has', {key}),
+      size: key => cacheCall('size', {key}),
+      remove: key => cacheCall('remove', {key}),
+      keys: () => cacheCall('keys', {}),
+      clear: async () => { await cacheCall('clear', {}); },
+    },
     storage: {
       get: key => storageCall('get', {key}),
       set: async (key, value, options) => {
@@ -772,10 +1340,11 @@ export function createBridgeHost(native) {
       encodeForm: (fields, encoding = 'utf-8') => charset('encodeForm', {fields, charset: encoding}),
     },
     crypto: {
-      md5: text => crypt('md5', {text}),
-      sha1: text => crypt('sha1', {text}),
-      sha256: (text, encoding) => crypt('sha256', {text, encoding}),
-      sha512: (text, encoding) => crypt('sha512', {text, encoding}),
+      md5: (input, options) => hashCall('md5', input, options, false),
+      sha1: (input, options) => hashCall('sha1', input, options, false),
+      sha256: (input, options) => hashCall('sha256', input, options, true),
+      sha512: (input, options) => hashCall('sha512', input, options, true),
+      sm3: (input, options) => hashCall('sm3', input, options, false),
       hmacSha1: (key, text, encoding) => crypt('hmacSha1', {key, text, encoding}),
       hmacSha256: (key, text, encoding) => crypt('hmacSha256', {key, text, encoding}),
       hmacSha512: (key, text, encoding) => crypt('hmacSha512', {key, text, encoding}),
@@ -787,6 +1356,8 @@ export function createBridgeHost(native) {
       aesGcmDecrypt: input => crypt('aesGcmDecrypt', input),
       aesCtrEncrypt: input => crypt('aesCtrEncrypt', input),
       aesCtrDecrypt: input => crypt('aesCtrDecrypt', input),
+      aesCtrEncryptBatch: input => crypt('aesCtrEncryptBatch', input),
+      aesCtrDecryptBatch: input => crypt('aesCtrDecryptBatch', input),
       rsaModPow: input => crypt('rsaModPow', input),
       gzipCompress: (text, inputEncoding) => crypt('gzipCompress', inputEncoding === undefined ? {text} : {text, inputEncoding}),
       gzipDecompress: (text, outputEncoding) => crypt('gzipDecompress', outputEncoding === undefined ? {text} : {text, outputEncoding}),

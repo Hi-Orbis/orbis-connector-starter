@@ -10,7 +10,7 @@
   ],
   "author": "Orbis模板",
   "license": "UNLICENSED",
-  "description": "演示基于 6 组 host.* 底层能力封装自定义请求客户端的中立参考模板（需按需开启单插件信任或非沙箱模式）。",
+  "description": "演示基于 7 组 host.* 底层能力（含 host.cache 16 MiB 零拷贝字节缓存、SM3、批量非对齐 AES-CTR）与通用本地回环流代理 proxy() 的中立参考模板（需按需开启单插件信任或非沙箱模式）。",
   "features": [
     "browse"
   ],

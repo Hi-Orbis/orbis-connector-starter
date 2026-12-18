@@ -45,7 +45,7 @@ The `novel` template works with the offline test in chapter 7. Before going onli
 | [manga](../templates/manga/index.js) | Map images and any required Referer in page order. Declare the CDN. | `read` returns `{kind:'manga',pages:[{url:'https://img.example.com/page-1.jpg'}]}`. |
 | [video](../templates/video/index.js) | Separate seasons, episodes and streams. Return MP4, FLV, MKV, WebM, QuickTime, MPEG-TS, HLS or DASH from `resolve` (with optional live/danmaku and portrait metadata), and list subtitles separately or `[]`. | Switch streams for an episode or live room. |
 | [audio](../templates/audio/index.js) | Distinguish albums, playlists and tracks. Return authorized audio from `resolve` and use milliseconds for `durationMs`. | Play a full track or mark a preview `trial:true`. |
-| [custom-protocol](../templates/custom-protocol/index.js) | Adapt protocol handshake, signing, encryption and routes; pass `--unrestricted` during local debugging. | Exercise all six `host.*` capability groups over a custom protocol. |
+| [custom-protocol](../templates/custom-protocol/index.js) | Adapt protocol handshake, signing, encryption, memory cache and loopback proxy routes; pass `--unrestricted` during local debugging. | Exercise all seven `host.*` capability groups and `proxy()` random Range Seek end-to-end. |
 | [rating-provider](../templates/rating-provider/index.js) | Declare `features: ["ratings"]`, map search/ID matching, multi-scale scores, distributions and nested reviews. | `lookupRating` returns a multi-scale rating payload or `null` when unmatched. |
 
 All connectors use `search({query,page,filter})`, `detail({itemId})` and `chapters({itemId,page})`. Lists and contents return `{items,nextPage}`. Start at page 1; end with `nextPage: null`. Use stable source IDs for works, chapters, episodes and tracks, never titles, indexes or temporary URLs. Limit contents to 1,000 entries per page and 10,000 distinct IDs overall. Implement the methods behind declared features such as `browse`, `filters` and `lyrics`. The detail ID must match the input. See the [type definitions](../sdk/fanfan.d.ts).
@@ -849,20 +849,21 @@ npm run smoke -- ./plugins/my-plugin --query="sea" --no-sandbox --json
 | `BAD_INPUT` with `bodyEncoding: 'base64'` | Verify `body` is valid Base64 with no stray newlines or illegal characters. |
 | Large response hits `maxBytes` | Unrestricted requests accept `maxBytes` up to `33554432` (32 MB); stream larger media files via the native downloader or player. |
 
-### Six general `host.*` capabilities and the `custom-protocol` starter template
+### Seven general `host.*` capabilities and the `custom-protocol` starter template
 
-Beyond basic HTTP and HTML helpers, the Orbis 0.1 runtime and local test/smoke hosts (`createTestHost` and `scripts/smoke.mjs`) expose **six aligned groups of general `host.*` primitives** so plugins can handle caching, RFC signing/encryption, compression, session cookies, runtime introspection, and polite backoff without any browser or Node globals:
+Beyond basic HTTP and HTML helpers, the Orbis 0.1 runtime and local test/smoke hosts (`createTestHost` and `scripts/smoke.mjs`) expose **seven aligned groups of general `host.*` primitives** so plugins can handle caching, zero-copy streaming bytes, RFC/GB signing and encryption, compression, session cookies, runtime introspection, and polite backoff without any browser or Node globals:
 
 | Capability group | Methods / properties | Behavior & bounds |
 | --- | --- | --- |
-| `host.http` | `host.http.request(req)` (alias of `host.request`) | Custom HTTP methods (`GET`/`POST`/`PUT`/`DELETE`/`PATCH`/`HEAD`), custom headers, `followRedirects: false`, `cookieMode`, `base64` binary payloads, and `maxBytes` (up to 32 MB in unrestricted mode) |
+| `host.http` | `host.http.request(req)` (alias of `host.request`) | Custom HTTP methods (`GET`/`POST`/`PUT`/`DELETE`/`PATCH`/`HEAD`), custom headers, `followRedirects: false`, `cookieMode`, `base64` binary payloads, `maxBytes` (up to 32 MB in unrestricted mode), and **`responseCacheKey` / `responseCacheTtlMs`** (`1000..3600000` ms, default `600000`) to write raw response bytes directly into `host.cache` with `body: ''`, `bodyCacheKey`, `byteLength`/`bodyLength`, and full metadata headers (`content-range`, `content-length`, `accept-ranges`, `content-type`) |
+| `host.cache` | `get`, `readSlice`, `set`, `copySlice`, `writeSlice`, `compose` / `concat`, `has`, `size`, `remove`, `keys`, `clear` | Per-plugin **16 MiB pure in-memory volatile LRU byte cache (never persisted to disk)** for zero-copy slicing, patching, and composing binary segments without Base64 JS heap churn |
 | `host.storage` | `get(key)`, `set(key, value, {ttlMs?})`, `remove(key)`, `keys()`, `clear()` | Isolated per-plugin key-value store with optional `ttlMs` expiration; quota capped at **128 keys / 256 KiB total** |
-| `host.crypto` | Added `sha512`, `hmacSha1`, `hmacSha512`, `aesGcmEncrypt`, `aesGcmDecrypt`, `aesCtrEncrypt`, `aesCtrDecrypt`, `gzipCompress`, `gzipDecompress`, `zlibDeflate` | Standard RFC digests, HMACs, AES-128/192/256-GCM (16-byte auth tag appended, optional `aad`), AES-CTR (16-byte IV), and gzip/zlib streams bounded at 2 MiB output |
+| `host.crypto` | `sm3`, upgraded `md5`/`sha1`/`sha256`/`sha512` (binary + `cacheKey`), `hmacSha1`/`hmacSha512`, `aesEncrypt`/`aesDecrypt` (`padding: 'pkcs7' \| 'none'`), `aesGcm*`, `aesCtr*`, **`aesCtrEncryptBatch`/`aesCtrDecryptBatch`**, `gzip*`, `zlibDeflate` | Standard GB/T 32905-2016 `sm3`, binary & `cacheKey` hashing, no-padding AES, batch unaligned AES-CTR (8/16-byte IVs, arbitrary `skipBytes >= 0`, `cacheKey` → `outputCacheKey`), and gzip/zlib streams bounded at 2 MiB output |
 | `host.cookies` | `get(url)`, `set(url, cookieHeader)`, `clear(url?)` | Domain-scoped session cookie helper supporting `Set-Cookie` attributes and `k=v; ...` pairs, synchronized with the plugin jar; strict sandbox still checks origins and blocks defense cookies |
 | `host.runtime` | Frozen readonly object: `platform`, `apiVersion: '0.1'`, `unrestricted`, `userAgent` | Synchronously reports host platform, API version, whether unrestricted mode is active, and default UA |
 | `host.sleep` | `sleep(ms)` | Cancellable bounded delay clamped to `0..10000` ms for polite short-backoff retries (rejects with `CANCELLED` on abort) |
 
-The ready-to-run [custom-protocol](../templates/custom-protocol/index.js) template demonstrates all six groups together (encrypted handshake + manual 302 redirect + `host.storage` token/route caching with TTL + `hmacSha512` request signing + `gzipDecompress` binary response decoding + `host.cookies` / `host.runtime` / `host.sleep` orchestration + `ACCESS_DENIED` with `verifyUrl` for visible WebView user verification):
+The ready-to-run [custom-protocol](../templates/custom-protocol/index.js) template demonstrates all seven groups together with the loopback `proxy()` hook (encrypted handshake + manual 302 redirect + `host.storage` token/route caching with TTL + `hmacSha512` request signing + `gzipDecompress` binary response decoding + `responseCacheKey` / `host.cache` / `sm3({cacheKey})` / `aesCtrDecryptBatch(skipBytes)` + random Range Seek via `proxy()` + `ACCESS_DENIED` with `verifyUrl` for visible WebView user verification):
 
 ```sh
 # 1. Scaffold a custom-protocol connector
@@ -935,6 +936,58 @@ export const snippets = {
       },
     },
   }),
+};
+```
+
+### 16 MiB volatile memory cache, crypto upgrades, and universal loopback stream proxy (`host.cache` / `proxy()`)
+
+For general streaming scenarios such as dynamic M3U8 playlist rewriting, short-lived signed URL `Range` renewal, and random Range Seek over self-hosted privately encrypted streams, Orbis 0.1 provides zero-copy host byte handles and a universal loopback stream proxy contract:
+
+| Area | APIs / fields | Behavior & guarantees |
+| --- | --- | --- |
+| Direct HTTP -> cache write | `host.http.request({ responseCacheKey, responseCacheTtlMs? })` | TTL `1000..3600000` ms (default `600000`). Writes raw response bytes directly into `host.cache` and returns `body: ''`, `bodyCacheKey`, `byteLength`/`bodyLength`, plus `content-range`, `content-length`, `accept-ranges`, `content-type` (and full headers in relaxed mode) |
+| 16 MiB volatile byte cache | `host.cache.{get, readSlice, set, copySlice, writeSlice, compose, concat, has, size, remove, keys, clear}` | Per-plugin **16 MiB pure in-memory LRU cache, never written to disk**. `readSlice` defaults to `'base64'`; `writeSlice` / `compose` / `concat` accept both `{ cacheKey, offset?, length? }` and `{ data, encoding? }` sources |
+| Crypto upgrades | `host.crypto.sm3`, upgraded `md5`/`sha1`/`sha256`/`sha512`, `aesEncrypt`/`aesDecrypt(padding)`, `aesCtrEncryptBatch`/`aesCtrDecryptBatch` | `sm3` defaults to 64-char lowercase hex; all five hashes accept binary `inputEncoding` and `{ cacheKey, offset?, length? }` (keeping string 2nd-arg compatibility on `sha256`/`sha512`); AES supports `padding: 'pkcs7' \| 'none'` (positive multiple of 16 bytes for `'none'`); batch AES-CTR supports 8/16-byte IVs, arbitrary non-16-byte-aligned `skipBytes >= 0`, and `outputCacheKey` zero-copy output |
+| Universal loopback proxy | `VideoSource.proxy: { path?, params? }` + exported `proxy(input, host)` | When `proxy` is set, `url` may be omitted and multiple lines in one `resolve()` may carry distinct `params`. `VideoGateway` forwards `HEAD` and raw `Range` verbatim, supports `body` / `bodyBase64` / `bodyCacheKey` (`releaseAfterSend: true` pins the cache key against LRU eviction while streaming and releases it automatically on send/disconnect) or `upstream`, enforces a 30 s per-request timeout, and cancels in-flight requests on player seek/disconnect |
+
+```js
+// Random Range Seek over a self-hosted privately encrypted stream (neutral example.com, zero Base64 heap churn)
+export const streamProxyExample = {
+  resolve: async ({chapterId}) => ({
+    kind: 'video',
+    sources: [{
+      id: 'private-mp4', label: '1080P Loopback Proxy', mimeType: 'video/mp4', expiresAt: null,
+      proxy: {path: `/${encodeURIComponent(chapterId)}/stream.mp4`, params: {streamPath: '/streams/demo.bin', headerBytes: 16}},
+    }],
+    subtitles: [],
+  }),
+  proxy: async (req, host) => {
+    const upstream = 'https://stream.example.com' + req.params.streamPath;
+    if (req.method === 'HEAD') {
+      const head = await host.http.request({url: upstream, method: 'HEAD'});
+      return {status: 200, contentType: 'video/mp4', headers: {'accept-ranges': 'bytes', 'content-length': head.headers['content-length']}};
+    }
+    const rawKey = 'raw:' + (await host.crypto.sm3(`${req.path}|${req.range || 'full'}`)).slice(0, 16);
+    const outKey = 'plain:' + rawKey.slice(4);
+    const res = await host.http.request({url: upstream, headers: req.range ? {Range: req.range} : {}, responseCacheKey: rawKey, responseCacheTtlMs: 60_000});
+    try {
+      const start = Number(/^bytes\s+(\d+)-/i.exec(res.headers['content-range'] || '')?.[1] ?? 0);
+      const headerBytes = req.params.headerBytes ?? 16;
+      const encStart = Math.max(start, headerBytes);
+      const segOffset = encStart - start;
+      const batch = await host.crypto.aesCtrDecryptBatch({
+        key: '00112233445566778899aabbccddeeff', keyEncoding: 'hex', cacheKey: rawKey, outputCacheKey: outKey,
+        segments: [{offset: segOffset, length: res.byteLength - segOffset, iv: '0102030405060708', ivEncoding: 'hex', skipBytes: encStart - headerBytes}],
+      });
+      return {
+        status: res.status === 206 ? 206 : 200, contentType: 'video/mp4',
+        headers: {'accept-ranges': 'bytes', 'content-range': res.headers['content-range'], 'content-length': String(batch.byteLength)},
+        bodyCacheKey: outKey, offset: 0, length: batch.byteLength, releaseAfterSend: true,
+      };
+    } finally {
+      await host.cache.remove(rawKey);
+    }
+  },
 };
 ```
 

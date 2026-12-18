@@ -39,18 +39,28 @@ export interface Request {
   cookieMode?: 'isolated' | 'manual' | 'shared';
   /** Optional response size cap in bytes (unrestricted mode supports up to 32 MiB / 33,554,432 bytes). */
   maxBytes?: number;
+  /** Write raw response bytes directly into host.cache instead of returning them through the JS heap. */
+  responseCacheKey?: string;
+  /** Optional TTL in ms (1,000..3,600,000; default 600,000) when responseCacheKey is set. */
+  responseCacheTtlMs?: number;
 }
 export interface Response {
   status: number;
   /** Final URL after redirects (or the requested URL when followRedirects is false). */
   url?: string;
-  /** Header names are normalized to lower case; unrestricted / relaxed mode returns full response headers. */
+  /** Header names are normalized to lower case; standard metadata headers (including content-range, content-length, accept-ranges, content-type) are retained, and unrestricted / relaxed mode returns full response headers. */
   headers: Record<string, string>;
   /** Raw Set-Cookie header values (returned in unrestricted / manual cookie mode). */
   setCookies?: string[];
   /** Negotiated wire protocol when available, e.g. 'h2' or 'http/1.1'. */
   protocol?: string;
   body: string;
+  /** Cache key populated when responseCacheKey is enabled (body is ''). */
+  bodyCacheKey?: string;
+  /** Raw response byte length when responseCacheKey is enabled. */
+  byteLength?: number;
+  /** Alias of byteLength when responseCacheKey is enabled. */
+  bodyLength?: number;
 }
 export interface HostHttp {
   /** Alias of host.request(...) for plugins building custom HTTP protocol clients. */
@@ -94,9 +104,25 @@ export interface HostCharset {
 }
 export type DigestEncoding = 'hex' | 'base64' | 'base64url';
 export type ByteEncoding = 'utf8' | 'hex' | 'base64';
+export interface CryptoHashInput {
+  data?: string;
+  text?: string;
+  inputEncoding?: ByteEncoding;
+  cacheKey?: string;
+  offset?: number;
+  length?: number;
+  outputEncoding?: DigestEncoding;
+  encoding?: DigestEncoding;
+}
+export interface CryptoHashOptions {
+  inputEncoding?: ByteEncoding;
+  outputEncoding?: DigestEncoding;
+}
 export interface AesInput {
   mode: 'cbc' | 'ecb'; key: string; iv?: string; data: string;
   keyEncoding?: ByteEncoding; ivEncoding?: ByteEncoding;
+  /** Block padding scheme; defaults to 'pkcs7'. 'none' requires a positive multiple of 16 bytes. */
+  padding?: 'pkcs7' | 'none';
 }
 export interface AesGcmInput {
   key: string; iv: string; data: string; aad?: string;
@@ -105,6 +131,56 @@ export interface AesGcmInput {
 export interface AesCtrInput {
   key: string; iv: string; data: string;
   keyEncoding?: ByteEncoding; ivEncoding?: ByteEncoding;
+}
+export interface AesCtrBatchSegment {
+  offset: number;
+  length: number;
+  /** 8-byte (64-bit nonce + 64-bit zero counter) or 16-byte initial counter block. */
+  iv: string;
+  /** Defaults to 'hex'. */
+  ivEncoding?: 'hex' | 'base64' | 'utf8';
+  /** Byte offset into this segment's CTR keystream (supports non-16-byte-aligned values >= 0). */
+  skipBytes?: number;
+}
+export interface AesCtrBatchInput {
+  key: string;
+  keyEncoding?: ByteEncoding;
+  data?: string;
+  dataEncoding?: 'base64' | 'hex';
+  cacheKey?: string;
+  outputCacheKey?: string;
+  outputEncoding?: 'base64' | 'hex';
+  /** Optional TTL in ms (1,000..3,600,000; default 600,000) when outputCacheKey is set. */
+  ttlMs?: number;
+  segments: AesCtrBatchSegment[];
+}
+export interface AesCtrBatchResult {
+  cacheKey: string;
+  byteLength: number;
+}
+export type CacheSliceSource =
+  | {cacheKey: string; offset?: number; length?: number}
+  | {data: string; encoding?: 'base64' | 'hex' | 'utf8'};
+export interface HostCache {
+  /** Read bytes from the 16 MiB volatile in-memory LRU cache (never persisted to disk); default encoding is 'utf8'. */
+  get(key: string, options?: {encoding?: ByteEncoding; offset?: number; length?: number}): Promise<string | null>;
+  /** Read a byte slice from a cache entry (default encoding: 'base64'); returns null when absent or expired. */
+  readSlice(key: string, offset: number, length: number, encoding?: 'base64' | 'hex' | 'utf8'): Promise<string | null>;
+  /** Store bytes into the volatile memory cache (default encoding: 'utf8', TTL 1,000..3,600,000 ms, default 600,000 ms); returns byte length. */
+  set(key: string, value: string, options?: {encoding?: ByteEncoding; ttlMs?: number}): Promise<number>;
+  /** Copy a byte slice from srcKey into destKey without crossing the JS heap; returns copied byte length. */
+  copySlice(srcKey: string, offset: number, length: number, destKey: string, options?: {ttlMs?: number}): Promise<number>;
+  /** Write bytes from another cache slice or encoded string into destKey at offset; returns resulting byte length. */
+  writeSlice(destKey: string, offset: number, source: CacheSliceSource, options?: {ttlMs?: number}): Promise<number>;
+  /** Concatenate ordered byte sources into destKey without crossing the JS heap; returns resulting byte length. */
+  compose(destKey: string, parts: CacheSliceSource[], options?: {ttlMs?: number}): Promise<number>;
+  /** Alias of compose(destKey, parts, options). */
+  concat(destKey: string, parts: CacheSliceSource[], options?: {ttlMs?: number}): Promise<number>;
+  has(key: string): Promise<boolean>;
+  size(key: string): Promise<number | null>;
+  remove(key: string): Promise<boolean>;
+  keys(): Promise<string[]>;
+  clear(): Promise<void>;
 }
 export interface HostStorage {
   /** Read a cached value by key; returns null when absent or expired. */
@@ -131,17 +207,19 @@ export interface HostRuntime {
   readonly userAgent: string;
 }
 export interface HostCrypto {
-  md5(text: string): Promise<string>;
-  sha1(text: string): Promise<string>;
+  md5(input: string | CryptoHashInput, options?: CryptoHashOptions): Promise<string>;
+  sha1(input: string | CryptoHashInput, options?: CryptoHashOptions): Promise<string>;
   /** Digest encodings default to hex; base64url is unpadded (OAuth PKCE). */
-  sha256(text: string, encoding?: DigestEncoding): Promise<string>;
-  sha512(text: string, encoding?: DigestEncoding): Promise<string>;
+  sha256(input: string | CryptoHashInput, options?: DigestEncoding | CryptoHashOptions): Promise<string>;
+  sha512(input: string | CryptoHashInput, options?: DigestEncoding | CryptoHashOptions): Promise<string>;
+  /** SM3 cryptographic hash (GB/T 32905-2016 / ISO/IEC 10118-3:2018); defaults to 64-char lowercase hex. */
+  sm3(input: string | CryptoHashInput, options?: CryptoHashOptions): Promise<string>;
   hmacSha1(key: string, text: string, encoding?: DigestEncoding): Promise<string>;
   hmacSha256(key: string, text: string, encoding?: DigestEncoding): Promise<string>;
   hmacSha512(key: string, text: string, encoding?: DigestEncoding): Promise<string>;
   base64Encode(text: string): Promise<string>;
   base64Decode(text: string): Promise<string>;
-  /** AES-128/192/256 with PKCS#7; CBC requires a 16-byte IV. */
+  /** AES-128/192/256 CBC/ECB with PKCS#7 (default) or padding:'none'; CBC requires a 16-byte IV. */
   aesEncrypt(input: AesInput & {dataEncoding?: ByteEncoding; outputEncoding?: 'base64' | 'hex'}): Promise<string>;
   aesDecrypt(input: AesInput & {dataEncoding?: 'base64' | 'hex'; outputEncoding?: ByteEncoding}): Promise<string>;
   /** Authenticated AES-128/192/256-GCM (12-byte IV recommended); output appends the 16-byte auth tag. */
@@ -151,6 +229,10 @@ export interface HostCrypto {
   /** AES-128/192/256-CTR with a 16-byte initial counter block (IV). */
   aesCtrEncrypt(input: AesCtrInput & {dataEncoding?: ByteEncoding; outputEncoding?: 'base64' | 'hex'}): Promise<string>;
   aesCtrDecrypt(input: AesCtrInput & {dataEncoding?: 'base64' | 'hex'; outputEncoding?: ByteEncoding}): Promise<string>;
+  /** Batch AES-CTR encryption over multiple segments supporting 8/16-byte IVs, non-16-byte-aligned skipBytes and host.cache handles. */
+  aesCtrEncryptBatch(input: AesCtrBatchInput): Promise<AesCtrBatchResult | string>;
+  /** Batch AES-CTR decryption over multiple segments supporting 8/16-byte IVs, non-16-byte-aligned skipBytes and host.cache handles. */
+  aesCtrDecryptBatch(input: AesCtrBatchInput): Promise<AesCtrBatchResult | string>;
   /** Raw integer modular exponentiation, without an RSA padding scheme. */
   rsaModPow(input: {messageHex: string; exponentHex: string; modulusHex: string; padHexLength?: number}): Promise<string>;
   /** Gzip-compress input (default UTF-8) and return Base64 bytes. */
@@ -168,6 +250,8 @@ export interface Host {
   request(request: Request): Promise<Response>;
   /** HTTP client namespace (alias of host.request). */
   http: HostHttp;
+  /** Per-plugin 16 MiB volatile in-memory LRU byte cache (never persisted to disk). */
+  cache: HostCache;
   /** Isolated per-plugin key-value cache with optional TTL and quota limits (128 keys / 256 KiB). */
   storage: HostStorage;
   /** Domain-scoped session cookie helper synchronized with the plugin cookie jar. */
@@ -408,36 +492,74 @@ export interface LiveDanmakuResult {
   comments: LiveDanmakuComment[];
   cursor?: string;
 }
+export interface VideoSourceProxy {
+  /** Virtual path on the local loopback VideoGateway (e.g. '/stream.mp4' or '/index.m3u8'). */
+  path?: string;
+  /** Per-line opaque parameters forwarded to plugin.proxy(). */
+  params?: Record<string, unknown>;
+}
+export type VideoSource = Omit<Resource, 'url'> & {
+  /** Direct playback URL; may be omitted when proxy is declared. */
+  url?: string;
+  /** Route playback through the host's local loopback VideoGateway backed by plugin.proxy(). */
+  proxy?: VideoSourceProxy;
+  id: string; label: string;
+  mimeType:
+    | 'video/mp4'
+    | 'video/x-flv'
+    | 'video/x-matroska'
+    | 'video/webm'
+    | 'video/quicktime'
+    | 'video/mp2t'
+    | 'application/vnd.apple.mpegurl'
+    | 'application/dash+xml';
+  live?: boolean;
+  liveDanmaku?: LiveDanmakuConfig;
+  danmaku?: Resource[];
+  audio?: Resource & {initRange?: string; indexRange?: string; codecs?: string};
+  initRange?: string;
+  indexRange?: string;
+  codecs?: string;
+  quality?: string;
+  line?: string;
+  height?: number;
+  bandwidth?: number;
+  trial?: boolean;
+  /** Unix epoch milliseconds, null when unknown; not a cache lifetime guarantee. */
+  expiresAt: number | null;
+};
+export interface PluginProxyRequest extends PluginInput {
+  method: 'GET' | 'HEAD';
+  path: string;
+  subPath: string;
+  range?: string;
+  headers: Record<string, string>;
+  query: Record<string, string>;
+  params: Record<string, unknown>;
+}
+export interface PluginProxyUpstream {
+  url: string;
+  headers?: Record<string, string>;
+}
+export interface PluginProxyResponse {
+  status?: number;
+  contentType?: string;
+  headers?: Record<string, string>;
+  body?: string;
+  bodyBase64?: string;
+  bodyCacheKey?: string;
+  offset?: number;
+  length?: number;
+  /** Lock bodyCacheKey against LRU eviction while streaming and automatically release after send or disconnect. */
+  releaseAfterSend?: boolean;
+  /** Delegate streaming directly to an upstream URL through VideoGateway. */
+  upstream?: PluginProxyUpstream;
+}
 export interface VideoContent {
   kind: 'video';
   live?: boolean;
   liveDanmaku?: LiveDanmakuConfig;
-  sources: (Resource & {
-    id: string; label: string;
-    mimeType:
-      | 'video/mp4'
-      | 'video/x-flv'
-      | 'video/x-matroska'
-      | 'video/webm'
-      | 'video/quicktime'
-      | 'video/mp2t'
-      | 'application/vnd.apple.mpegurl'
-      | 'application/dash+xml';
-    live?: boolean;
-    liveDanmaku?: LiveDanmakuConfig;
-    danmaku?: Resource[];
-    audio?: Resource & {initRange?: string; indexRange?: string; codecs?: string};
-    initRange?: string;
-    indexRange?: string;
-    codecs?: string;
-    quality?: string;
-    line?: string;
-    height?: number;
-    bandwidth?: number;
-    trial?: boolean;
-    /** Unix epoch milliseconds, null when unknown; not a cache lifetime guarantee. */
-    expiresAt: number | null;
-  })[];
+  sources: VideoSource[];
   /** Return [] if the episode has no subtitles. */
   subtitles: (Resource & {
     label: string; language?: string;
@@ -601,6 +723,8 @@ export interface Plugin {
   }): Promise<{dataBase64?: string; mimeType?: string; imageTransform?: ImageTransform} | ImageTransform | null>;
   resolve?(input: ResolveInput): Promise<VideoContent | AudioContent>;
   resolveShareUrl?(input: ResolveInput & {url: string; shareUrl: string}): Promise<VideoContent>;
+  /** Optional local loopback stream proxy handler invoked by VideoGateway (HEAD/Range passthrough, 30s timeout, cancel-on-seek). */
+  proxy?(input: PluginProxyRequest, host: Host): Promise<PluginProxyResponse>;
   /** Required when manifest.features contains lyrics. */
   lyrics?(input: ChapterInput & AudioSettingsInput): Promise<Lyrics>;
   searchDanmaku?(input: {query: string; episode?: number} & AudioSettingsInput): Promise<{animes: DanmakuAnime[]}>;

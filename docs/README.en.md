@@ -14,7 +14,7 @@
 
 [Developer Notebook](https://hi-orbis.github.io/orbis-connector-starter/?lang=en) · [Agent Skill](https://hi-orbis.github.io/orbis-connector-starter/?lang=en#skill) · [Orbis](https://orbis.4-ox.com/?lang=en) · [AI context](https://hi-orbis.github.io/orbis-connector-starter/llms-full-en.txt) · [Public domain examples](https://hi-orbis.github.io/orbis-connector-starter/index.json) · [Security](../SECURITY.md)
 
-Connect Orbis to a library, media catalog, ratings service or self-hosted service you have permission to use. This standalone SDK includes eight templates (including `custom-protocol` and `rating-provider`), an offline test host covering all six `host.*` capability groups, and tools for publishing your own subscription catalog. Connectors supply data. Orbis handles reading, playback and progress.
+Connect Orbis to a library, media catalog, ratings service or self-hosted service you have permission to use. This standalone SDK includes eight templates (including `custom-protocol` with loopback stream proxy and `rating-provider`), an offline test host covering all seven `host.*` capability groups (including 16 MiB volatile `host.cache`, `sm3`, batch unaligned AES-CTR and `proxy()`), and tools for publishing your own subscription catalog. Connectors supply data. Orbis handles reading, playback and progress.
 
 ## Subscribe and install in Orbis
 
@@ -58,7 +58,7 @@ SDK code, templates and the developer handbook are open-sourced under the [MIT L
 | Whole EPUB or TXT files | [novel-ebook](../templates/novel-ebook/index.js) | One entry per edition. `read` returns `kind: 'ebook'` and the native reader opens the file. |
 | Page images | [manga](../templates/manga/index.js) | Pages in order |
 | Video, live or audio streams | [video](../templates/video/index.js) or [audio](../templates/audio/index.js) | Episodes, live streams (with live danmaku & portrait metadata) or tracks |
-| Custom protocol / signed encrypted API | [custom-protocol](../templates/custom-protocol/index.js) | Demonstrates all 6 `host.*` groups (`http`/`storage`/`crypto`/`cookies`/`runtime`/`sleep`) and visible WebView verification |
+| Custom protocol / signed encrypted API & loopback stream proxy | [custom-protocol](../templates/custom-protocol/index.js) | Demonstrates all 7 `host.*` groups (`host.cache` 16 MiB zero-copy byte handles, `responseCacheKey`, `sm3`, batch unaligned AES-CTR) and the universal loopback `proxy()` hook |
 | Third-party ratings & reviews platform | [rating-provider](../templates/rating-provider/index.js) | Declares `features: ["ratings"]` and `lookupRating` for 5/10/100 scales, star distributions, nested reviews and concurrent multi-provider aggregation |
 
 Run from the repository root with Node.js 20 or later. No npm dependencies are needed. Replace the example domain with an authorized HTTPS origin; the example has no live service.
@@ -73,7 +73,7 @@ npm run smoke -- plugins/my-books --query="sea"
 npm run pack -- plugins/my-books my-books.zip
 ```
 
-`check` validates the official templates. `test` runs the repository tests. `smoke` makes live requests for the selected connector: manifest and syntax → listing/search → details, cover and contents → reading or stream resolution (and automatically checks `lookupRating` with `--rating-title` / `--rating-year` / `--rating-media` when `ratings` is declared). Pass `--unrestricted` (or `--no-sandbox`), `--header` and `--cookie` to test local services or custom HTTP stacks (see [chapter 11](https://hi-orbis.github.io/orbis-connector-starter/?lang=en#unrestricted) and [chapter 12](https://hi-orbis.github.io/orbis-connector-starter/?lang=en#ratings)). Run only reviewed scripts. To try a working example, run `npm run smoke -- plugins/gutendex --query=Austen`.
+`check` validates the official templates. `test` runs the repository tests. `smoke` makes live requests for the selected connector: manifest and syntax → listing/search → details, cover and contents → reading or stream resolution (automatically probing `HEAD` / `Range` and `releaseAfterSend` when a source declares `proxy`, and checking `lookupRating` with `--rating-title` / `--rating-year` / `--rating-media` / `--proxy-path` when applicable). Pass `--unrestricted` (or `--no-sandbox`), `--header` and `--cookie` to test local services or custom HTTP stacks (see [chapter 11](https://hi-orbis.github.io/orbis-connector-starter/?lang=en#unrestricted) and [chapter 12](https://hi-orbis.github.io/orbis-connector-starter/?lang=en#ratings)). Run only reviewed scripts. To try a working example, run `npm run smoke -- plugins/gutendex --query=Austen`.
 
 ## Draft a connector with AI
 
@@ -99,7 +99,7 @@ The in-app assistant produces only declarative JSON selection rules that you can
 
 ## Develop faster with the Agent Skill
 
-This repository ships a ready-to-use Agent Skill [`orbis-plugin-dev`](../skills/orbis-plugin-dev/SKILL.md) and compact API reference [`api-cheatsheet.md`](../skills/orbis-plugin-dev/references/api-cheatsheet.md) covering all 8 templates, `Plugin` / `Feature` / `host.*` APIs, advanced workflows (grouped filters, manga tile transforms, live danmaku & emotes, nested replies, multi-platform ratings, sign-in & verification), offline unit tests and local smoke testing.
+This repository ships a ready-to-use Agent Skill [`orbis-plugin-dev`](../skills/orbis-plugin-dev/SKILL.md) and compact API reference [`api-cheatsheet.md`](../skills/orbis-plugin-dev/references/api-cheatsheet.md) covering all 8 templates, `Plugin` / `Feature` / `host.*` APIs (including `host.cache`, `sm3`, batch unaligned AES-CTR and loopback `proxy()`), advanced workflows (grouped filters, manga tile transforms, live danmaku & emotes, nested replies, multi-platform ratings, sign-in & verification), offline unit tests and local smoke testing.
 
 You can copy `SKILL.md` in one click from the [Agent Skill section of the Developer Notebook](https://hi-orbis.github.io/orbis-connector-starter/?lang=en#skill), or download [orbis-plugin-dev-skill.zip](https://hi-orbis.github.io/orbis-connector-starter/orbis-plugin-dev-skill.zip) and unzip it into your coding assistant's skills directory:
 

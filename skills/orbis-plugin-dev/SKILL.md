@@ -23,7 +23,7 @@ Pick the template that matches the target source:
 | Page-by-page comic / image chapters | `manga` | `manga` | `read` -> `{ kind: 'manga', pages }` (+ optional `imageTransform`) |
 | VOD episodes, multi-line streams, or live rooms | `video` | `video` | `resolve` -> `{ kind: 'video', sources, subtitles, live?, liveDanmaku? }` |
 | Albums, playlists, tracks, synced lyrics | `audio` | `audio` | `resolve` -> `{ kind: 'audio', sources }` (+ optional `lyrics`) |
-| Signed / encrypted / custom HTTP protocol API | `custom-protocol` | `novel` (or any) | Demonstrates all 6 `host.*` capability groups + `--unrestricted` |
+| Signed / encrypted / custom HTTP protocol API & loopback stream proxy | `custom-protocol` | `novel` (or any) | Demonstrates all 7 `host.*` groups (`host.cache`, `sm3`, batch AES-CTR) + `proxy()` + `--unrestricted` |
 | External ratings & community reviews provider | `rating-provider` | `video` (or any) | `features: ["ratings"]` + `lookupRating(input)` (no catalog methods needed) |
 
 Scaffold from the `orbis-connector-starter` repository root:
@@ -62,7 +62,7 @@ Swap `--template`, `--id`, `--name`, `--origin`, and `--out` for your plugin.
 
 ### `Plugin` Methods Quick Reference
 
-- **Catalog & Content**: `search({ query, page, filter, field, authorId, tagId })`, `detail({ itemId })`, `chapters({ itemId, page })`, `read({ itemId, chapterId })` (`novel`/`manga`), `resolve({ itemId, chapterId, title, artist, durationMs, preferredLevel })` (`video`/`audio`), `resolveShareUrl({ url, shareUrl })`.
+- **Catalog & Content**: `search({ query, page, filter, field, authorId, tagId })`, `detail({ itemId })`, `chapters({ itemId, page })`, `read({ itemId, chapterId })` (`novel`/`manga`), `resolve({ itemId, chapterId, title, artist, durationMs, preferredLevel })` (`video`/`audio`), `resolveShareUrl({ url, shareUrl })`, `proxy(input, host)` (optional local loopback stream proxy for `VideoSource.proxy`).
 - **Discovery & Config**: `latest({ page })`, `filters({ filter })`, `settings()`, `related({ itemId, relation, page })`, `checkUpdate({ itemId, url })`.
 - **Media, Live & Images**: `lyrics({ itemId, chapterId })`, `comments({ itemId, chapterId, page })`, `searchDanmaku({ query, episode })`, `getDanmaku({ episodeId, animeId, title, episode })`, `pollLiveDanmaku({ itemId, chapterId, cursor })`, `parseLiveDanmaku({ frames })`, `sendDanmaku({ itemId, chapterId, text, color, mode, emoteId })`, `liveEmotes({ itemId, chapterId })`, `imageTransform({ url, itemId, chapterId, pageIndex, width, height })`, `decodeImage({ url, itemId, chapterId, pageIndex, dataBase64, mimeType, width, height })`.
 - **Reviews & Social**: `reviews({ itemId, chapterId, threadId, sort, page })`, `postReview({ itemId, chapterId, threadId, parentId, replyToId, replyToAuthor, title, content, spoiler })`, `likeReview({ itemId, reviewId, chapterId, threadId, liked })`, `recommend({ itemId })`.
@@ -77,9 +77,10 @@ Swap `--template`, `--id`, `--name`, `--origin`, and `--out` for your plugin.
 
 | Namespace | Methods / Properties | Notes |
 | --- | --- | --- |
-| `host.http.request` / `host.request` | `request({ url, method?, headers?, body?, bodyEncoding?, responseEncoding?, charset?, followRedirects?, cookieMode?, maxBytes? })` | Returns `{ status, url?, headers, setCookies?, protocol?, body }`. No `response.json()`; parse `response.body` with `JSON.parse` and throw `PARSE_ERROR` on failure. |
+| `host.http.request` / `host.request` | `request({ url, method?, headers?, body?, bodyEncoding?, responseEncoding?, responseCacheKey?, responseCacheTtlMs?, charset?, followRedirects?, cookieMode?, maxBytes? })` | Returns `{ status, url?, headers, setCookies?, protocol?, body, bodyCacheKey?, byteLength?, bodyLength? }`. Setting `responseCacheKey` (TTL `1000..3600000` ms, default `600000`) writes raw bytes directly to `host.cache` with `body: ''` and retains `content-range`/`content-length`/`accept-ranges`/`content-type`. No `response.json()`; parse `response.body` with `JSON.parse`. |
+| `host.cache` | `get(key, opts?)`, `readSlice(key, offset, length, enc?)`, `set(key, val, opts?)`, `copySlice(src, off, len, dst, opts?)`, `writeSlice(dst, off, src, opts?)`, `compose(dst, parts, opts?)` / `concat(...)`, `has(key)`, `size(key)`, `remove(key)`, `keys()`, `clear()` | Per-plugin **16 MiB volatile in-memory LRU byte cache** (never persisted to disk). Ideal for zero-copy streaming ranges, binary slicing, and composing decrypted buffers without Base64 heap churn. |
 | `host.storage` | `get(key)`, `set(key, value, { ttlMs? })`, `remove(key)`, `keys()`, `clear()` | Isolated UTF-8 KV cache per plugin; quota 128 keys / 256 KiB total. |
-| `host.crypto` | `md5`, `sha1`, `sha256`, `sha512`, `hmacSha1`, `hmacSha256`, `hmacSha512`, `base64Encode`, `base64Decode`, `aesEncrypt`/`aesDecrypt` (`cbc`/`ecb`), `aesGcmEncrypt`/`aesGcmDecrypt`, `aesCtrEncrypt`/`aesCtrDecrypt`, `rsaModPow`, `gzipCompress`/`gzipDecompress`, `zlibDeflate`/`zlibInflate`, `krcDecode` | All async. Digests default to lowercase hex (`'hex' | 'base64' | 'base64url'`). Decompression output cap: 2 MiB. |
+| `host.crypto` | `md5`, `sha1`, `sha256`, `sha512`, `sm3`, `hmacSha1`, `hmacSha256`, `hmacSha512`, `base64Encode`, `base64Decode`, `aesEncrypt`/`aesDecrypt` (`cbc`/`ecb`, `padding?: 'pkcs7' \| 'none'`), `aesGcmEncrypt`/`aesGcmDecrypt`, `aesCtrEncrypt`/`aesCtrDecrypt`, `aesCtrEncryptBatch`/`aesCtrDecryptBatch`, `rsaModPow`, `gzipCompress`/`gzipDecompress`, `zlibDeflate`/`zlibInflate`, `krcDecode` | All async. `sm3` (GB/T 32905-2016) and upgraded `md5`/`sha1`/`sha256`/`sha512` accept binary `inputEncoding` (`'utf8' \| 'hex' \| 'base64'`) and `{ cacheKey, offset?, length? }`. `aesCtrEncryptBatch`/`aesCtrDecryptBatch` support 8/16-byte IVs, arbitrary non-16-byte-aligned `skipBytes >= 0`, and direct `cacheKey` -> `outputCacheKey` handles. Decompression output cap: 2 MiB. |
 | `host.cookies` | `get(url)`, `set(url, cookieHeader)`, `clear(url?)` | Domain-scoped cookie helper synced with plugin jar. |
 | `host.html` | `select(html, css)`, `first(html, css)`, `xpath(html, expr)`, `blocks(html, selector, { baseUrl?, referer?, imageAttrs?, removeSelectors? })` | Static snapshots (`{ text, html, outerHtml, attrs }`). Read attributes via `node.attrs.href`, not `getAttribute`. |
 | `host.charset` | `encodeComponent(text, charset?)`, `encodeForm(fields, charset?)` | Supports `'utf-8'`, `'gbk'`, `'gb18030'`, `'latin1'`. Do not double-encode. |
@@ -141,6 +142,14 @@ Attach a declarative `imageTransform` directly on each page `Resource` when the 
 - Return nested child comments via `Review.replies` (setting `parentId` and `replyToAuthor` on each child reply).
 - Support direct replies in `postReview({ itemId, chapterId, threadId, parentId, replyToId, replyToAuthor, title, content, spoiler })`.
 
+### Loopback Stream Proxy & Zero-Copy Byte Cache (`host.cache` + `proxy()`)
+
+Use `VideoSource.proxy` and the optional exported `proxy(input, host)` handler for generic streaming protocols such as dynamic M3U8 playlist rewriting, short-lived signed URL `Range` renewal, or random Range Seek over self-hosted privately encrypted streams:
+
+- On each `VideoSource` in `resolve()`, set `proxy: { path?: '/stream.mp4', params?: { ... } }` (`url` may be omitted; multiple lines in one `resolve()` may each carry distinct `proxy.params`).
+- Export `async proxy(input, host)` receiving `{ method: 'GET' | 'HEAD', path, subPath, range?, headers, query, params }` verbatim from `VideoGateway` (30 s per-request timeout; in-flight upstream requests cancel automatically when the player seeks or disconnects).
+- Fetch large slices directly into `host.cache` with `host.http.request({ url, headers: { Range }, responseCacheKey, responseCacheTtlMs })`, hash or transform in place via `host.crypto.sm3({ cacheKey })` and `host.crypto.aesCtrDecryptBatch({ cacheKey, outputCacheKey, segments: [{ offset, length, iv, skipBytes }] })`, and return `{ status, contentType, headers, bodyCacheKey, offset, length, releaseAfterSend: true }` (or `body`, `bodyBase64`, or `upstream: { url, headers }`). Setting `releaseAfterSend: true` pins the cache entry against LRU eviction while streaming and releases it automatically once sent or disconnected.
+
 ### Multi-Platform Ratings (`features: ["ratings"]` & `lookupRating`)
 
 - Pure rating plugins only need `"features": ["ratings"]`, `lookupRating(input)`, and optional `settings()` (e.g. API key, language, scale).
@@ -198,17 +207,18 @@ npm test
 # Standard sandbox smoke test
 npm run smoke -- plugins/example-books --query="sea"
 
-# Relaxed / unrestricted mode (custom HTTP methods, headers, local dev server)
+# Relaxed / unrestricted mode (custom HTTP methods, headers, local dev server, proxy hook)
 npm run smoke -- plugins/example-proto --query="sea" --unrestricted \
   --settings='{"baseUrl":"http://127.0.0.1:8080"}' \
-  --header "X-Proto-Version: 2" --cookie "sid=dev"
+  --header "X-Proto-Version: 2" --cookie "sid=dev" \
+  --proxy-path="/stream.mp4" --proxy-range="bytes=23-63"
 
 # Universal rating provider smoke test
 npm run smoke -- plugins/example-ratings \
   --rating-title="Starlight Letter" --rating-year=2026 --rating-media=video --json
 ```
 
-Useful `smoke` flags: `--item=<id>`, `--chapter=<id>`, `--skip-media`, `--timeout=15000`, `--settings='{...}'`, `--json`.
+Useful `smoke` flags: `--item=<id>`, `--chapter=<id>`, `--proxy-path=<path>`, `--proxy-params='{...}'`, `--proxy-range='bytes=0-16383'`, `--skip-media`, `--timeout=15000`, `--settings='{...}'`, `--json`. Video sources declaring `proxy` are automatically probed (`HEAD` + `GET Range` + `releaseAfterSend` verification) during Stage 4.
 
 ### 3. Package & Publish
 

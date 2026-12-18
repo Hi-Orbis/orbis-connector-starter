@@ -45,7 +45,7 @@ npm run create -- --template novel --id org.example.books \
 | [manga](../templates/manga/index.js) | 将每话的图片和必要的 Referer 按页序映射；在清单加入 CDN | `read` 返回 `{kind:'manga',pages:[{url:'https://img.example.com/page-1.jpg'}]}` |
 | [video](../templates/video/index.js) | 把一季、一集与线路分开；`resolve` 支持 MP4、FLV、MKV、WebM、QuickTime、MPEG-TS、HLS 或 DASH，可附直播/实时弹幕与竖屏元数据，字幕独立列出（无字幕返回 `[]`） | 一集或直播间可切到真实可用线路 |
 | [audio](../templates/audio/index.js) | 把专辑、歌单和曲目区分开；`resolve` 给真实授权音频，`durationMs` 用毫秒 | 一首曲能完整播放，或明确标记试听 `trial:true` |
-| [custom-protocol](../templates/custom-protocol/index.js) | 调整协议握手、签名、加解密与路由；本地联调加 `--unrestricted` | 用 6 组 `host.*` 底层能力跑通自定义协议全链路 |
+| [custom-protocol](../templates/custom-protocol/index.js) | 调整协议握手、签名、加解密、内存缓存与回环流代理路由；本地联调加 `--unrestricted` | 用 7 组 `host.*` 底层能力与 `proxy()` 跑通自定义协议及随机 Range Seek 全链路 |
 | [rating-provider](../templates/rating-provider/index.js) | 声明 `features: ["ratings"]`，映射外部评分平台检索、评分刻度、星级分布与短评 | `lookupRating` 返回多刻度评分、分布与嵌套短评，未命中返回 `null` |
 
 `search({query,page,filter})`、`detail({itemId})`、`chapters({itemId,page})` 是共同入口。列表和目录用 `{items,nextPage}`，从第 1 页开始，末页写 `null`。作品、章、集、曲的 ID 使用来源的稳定标识，不用标题、数组下标或临时播放 URL。目录每页最多 1,000 条，总计最多 10,000 个不同 ID。加了 `browse`、`filters`、`lyrics` 等清单能力时，应实现对应方法；详情 ID 与输入必须一致。完整字段见 [类型契约](../sdk/fanfan.d.ts)。
@@ -851,20 +851,21 @@ npm run smoke -- ./plugins/my-plugin --query="sea" --no-sandbox --json
 | `bodyEncoding: 'base64'` 报 `BAD_INPUT` | 检查传入的 `body` 是否为合法 Base64 字符串（勿带多余换行或非法字符） |
 | 大响应触发 `maxBytes` 错误 | 非沙箱模式单次请求可声明最大 `33554432`（32 MB）的 `maxBytes`，超大媒体文件仍应交由原生下载器或播放器流式拉取 |
 
-### 6 组通用 `host.*` 底层能力与 `custom-protocol` 脚手架模板
+### 7 组通用 `host.*` 底层能力与 `custom-protocol` 脚手架模板
 
-除了基础网络与解析原语，Orbis 0.1 宿主与离线/实测工具链（`createTestHost`、`scripts/smoke.mjs`）1:1 对齐提供以下 **6 组通用 `host.*` 底层能力**，帮助插件以标准 RFC 方式编排缓存、签名、加解密、压缩、会话与退避，无需依赖任何浏览器或 Node 全局对象：
+除了基础网络与解析原语，Orbis 0.1 宿主与离线/实测工具链（`createTestHost`、`scripts/smoke.mjs`）1:1 对齐提供以下 **7 组通用 `host.*` 底层能力**，帮助插件以标准 RFC / 国标方式编排缓存、签名、加解密、压缩、会话与退避，无需依赖任何浏览器或 Node 全局对象：
 
 | 能力组 | 核心方法 / 属性 | 说明与约束 |
 | --- | --- | --- |
-| `host.http` | `host.http.request(req)`（等价于 `host.request`） | 支持自定义 HTTP 方法（`GET`/`POST`/`PUT`/`DELETE`/`PATCH`/`HEAD`）、自定义协议头、`followRedirects: false`、`cookieMode`、`base64` 二进制收发与 `maxBytes`（非沙箱最高 32 MB） |
+| `host.http` | `host.http.request(req)`（等价于 `host.request`） | 支持自定义 HTTP 方法（`GET`/`POST`/`PUT`/`DELETE`/`PATCH`/`HEAD`）、自定义协议头、`followRedirects: false`、`cookieMode`、`base64` 二进制收发、`maxBytes`（非沙箱最高 32 MB）以及 **`responseCacheKey` / `responseCacheTtlMs`**（`1000..3600000` ms，默认 `600000`，将原始响应字节直写 `host.cache`，返回 `body: ''`、`bodyCacheKey`、`byteLength`/`bodyLength` 与 `content-range`/`content-length`/`accept-ranges` 等元数据） |
+| `host.cache` | `get`、`readSlice`、`set`、`copySlice`、`writeSlice`、`compose` / `concat`、`has`、`size`、`remove`、`keys`、`clear` | 每插件 **16 MiB 纯内存易失 LRU 字节缓存（绝不落盘）**，支持在宿主侧零拷贝切片、原地写入与多片段拼接，避免大块二进制经 Base64 往返 JS 堆 |
 | `host.storage` | `get(key)`、`set(key, value, {ttlMs?})`、`remove(key)`、`keys()`、`clear()` | 插件隔离的 KV 缓存，支持按 `ttlMs` 自动过期；单插件配额上限 **128 个键 / 总计 256 KB** |
-| `host.crypto` | 新增 `sha512`、`hmacSha1`、`hmacSha512`、`aesGcmEncrypt`、`aesGcmDecrypt`、`aesCtrEncrypt`、`aesCtrDecrypt`、`gzipCompress`、`gzipDecompress`、`zlibDeflate` | 标准 RFC 摘要、HMAC、AES-128/192/256-GCM（附 16 字节认证标签，支持 `aad`）、AES-CTR（16 字节 IV）及带 2 MiB 解压上限保护的 gzip / zlib 编解码 |
+| `host.crypto` | `sm3`、`md5`/`sha1`/`sha256`/`sha512`（支持二进制与 `cacheKey`）、`hmacSha1`/`hmacSha512`、`aesEncrypt`/`aesDecrypt`（支持 `padding: 'pkcs7' \| 'none'`）、`aesGcm*`、`aesCtr*`、**`aesCtrEncryptBatch`/`aesCtrDecryptBatch`**、`gzip*`、`zlibDeflate` | 标准 GB/T 32905-2016 `sm3`、支持 `inputEncoding` 与 `cacheKey` 的摘要、无填充 AES、`aesCtr*Batch`（支持 8/16 字节 IV、任意非 16 字节对齐 `skipBytes >= 0` 与 `cacheKey` → `outputCacheKey` 零拷贝转换）及带 2 MiB 解压上限的 gzip/zlib |
 | `host.cookies` | `get(url)`、`set(url, cookieHeader)`、`clear(url?)` | 按域名作用域管理会话 Cookie（支持 `Set-Cookie` 属性与 `k=v; ...` 串），与插件 Cookie 罐同步；默认沙箱下仍校验域名并拦截防御 Cookie |
 | `host.runtime` | 只读冻结对象：`platform`、`apiVersion: '0.1'`、`unrestricted`、`userAgent` | 同步返回当前宿主平台标识、API 版本、是否处于非沙箱宽松模式及默认 UA |
 | `host.sleep` | `sleep(ms)` | 可取消的有界休眠，自动钳制在 `0..10000` ms，适合短时 `429`/`503` 礼貌退避（取消时抛出 `CANCELLED`） |
 
-开箱即用的 [custom-protocol](../templates/custom-protocol/index.js) 模板完整示范了上述 6 组能力（加密握手 + 302 跳转 + `host.storage` 令牌/线路缓存 + `hmacSha512` 请求签名 + `gzipDecompress` 响应解压 + `host.cookies` / `host.runtime` / `host.sleep` 编排 + 遇 `403` 规范抛出带 `verifyUrl` 的 `ACCESS_DENIED`）：
+开箱即用的 [custom-protocol](../templates/custom-protocol/index.js) 模板完整示范了上述 7 组能力与 `proxy()` 回环流代理（加密握手 + 302 跳转 + `host.storage` 令牌/线路缓存 + `hmacSha512` 请求签名 + `gzipDecompress` 响应解压 + `responseCacheKey` / `host.cache` / `sm3({cacheKey})` / `aesCtrDecryptBatch(skipBytes)` + `proxy()` 随机 Range Seek + 遇 `403` 规范抛出带 `verifyUrl` 的 `ACCESS_DENIED`）：
 
 ```sh
 # 1. 创建自定义协议连接器脚手架
@@ -937,6 +938,58 @@ export const snippets = {
       },
     },
   }),
+};
+```
+
+### 16 MiB 易失内存缓存、密码学补强与通用本地回环流代理（`host.cache` / `proxy()`）
+
+面向动态 M3U8 改写、短效签名 URL 的 Range 续期，以及自建私有加密流媒体的随机 Seek 等通用流协议场景，Orbis 0.1 提供零拷贝内存字节句柄与本地回环流代理契约：
+
+| 能力模块 | 核心接口 / 字段 | 行为与约束 |
+| --- | --- | --- |
+| HTTP 内存缓存直写 | `host.http.request({ responseCacheKey, responseCacheTtlMs? })` | TTL 范围 `1000..3600000` ms（默认 `600000`），原始响应字节直写 `host.cache`，返回 `body: ''`、`bodyCacheKey`、`byteLength`/`bodyLength` 与 `content-range`、`content-length`、`accept-ranges`、`content-type` 等完整响应元数据 |
+| 16 MiB 易失字节缓存 | `host.cache.{get, readSlice, set, copySlice, writeSlice, compose, concat, has, size, remove, keys, clear}` | 每插件独立 **16 MiB 纯内存 LRU 缓存，绝不落盘**；`readSlice` 默认 `'base64'`；`writeSlice` / `compose` / `concat` 支持混合 `{ cacheKey, offset?, length? }` 与 `{ data, encoding? }` |
+| 密码学补强 | `host.crypto.sm3`、升级 `md5`/`sha1`/`sha256`/`sha512`、`aesEncrypt`/`aesDecrypt(padding)`、`aesCtrEncryptBatch`/`aesCtrDecryptBatch` | `sm3` 默认 64 位小写 hex；5 种哈希均支持二进制 `inputEncoding` 与 `{ cacheKey, offset?, length? }`（`sha256`/`sha512` 兼容既有字符串第二参数）；AES 支持 `padding: 'pkcs7' \| 'none'`（无填充需 16 字节正整数倍）；批量 AES-CTR 支持 8/16 字节 IV、任意非 16 字节对齐 `skipBytes >= 0` 以及 `outputCacheKey` 零拷贝输出 |
+| 通用回环流代理 | `VideoSource.proxy: { path?, params? }` + 插件导出 `proxy(input, host)` | 声明 `proxy` 时 `url` 可省略，同一次 `resolve()` 的多条线路可携带不同 `params`；`VideoGateway` 原样透传 `HEAD` 与原始 `Range`，返回 `body` / `bodyBase64` / `bodyCacheKey`（配 `releaseAfterSend: true` 在发送期间锁定缓存防 LRU 驱逐、发送完或断连后自动释放）或 `upstream`；单次超时 30s 且播放器 Seek 断开时联动取消在途请求 |
+
+```js
+// 自建私有加密流媒体随机 Range Seek 示例（全中立 example.com，零 Base64 进出 JS 堆）
+export const streamProxyExample = {
+  resolve: async ({chapterId}) => ({
+    kind: 'video',
+    sources: [{
+      id: 'private-mp4', label: '1080P 回环代理', mimeType: 'video/mp4', expiresAt: null,
+      proxy: {path: `/${encodeURIComponent(chapterId)}/stream.mp4`, params: {streamPath: '/streams/demo.bin', headerBytes: 16}},
+    }],
+    subtitles: [],
+  }),
+  proxy: async (req, host) => {
+    const upstream = 'https://stream.example.com' + req.params.streamPath;
+    if (req.method === 'HEAD') {
+      const head = await host.http.request({url: upstream, method: 'HEAD'});
+      return {status: 200, contentType: 'video/mp4', headers: {'accept-ranges': 'bytes', 'content-length': head.headers['content-length']}};
+    }
+    const rawKey = 'raw:' + (await host.crypto.sm3(`${req.path}|${req.range || 'full'}`)).slice(0, 16);
+    const outKey = 'plain:' + rawKey.slice(4);
+    const res = await host.http.request({url: upstream, headers: req.range ? {Range: req.range} : {}, responseCacheKey: rawKey, responseCacheTtlMs: 60_000});
+    try {
+      const start = Number(/^bytes\s+(\d+)-/i.exec(res.headers['content-range'] || '')?.[1] ?? 0);
+      const headerBytes = req.params.headerBytes ?? 16;
+      const encStart = Math.max(start, headerBytes);
+      const segOffset = encStart - start;
+      const batch = await host.crypto.aesCtrDecryptBatch({
+        key: '00112233445566778899aabbccddeeff', keyEncoding: 'hex', cacheKey: rawKey, outputCacheKey: outKey,
+        segments: [{offset: segOffset, length: res.byteLength - segOffset, iv: '0102030405060708', ivEncoding: 'hex', skipBytes: encStart - headerBytes}],
+      });
+      return {
+        status: res.status === 206 ? 206 : 200, contentType: 'video/mp4',
+        headers: {'accept-ranges': 'bytes', 'content-range': res.headers['content-range'], 'content-length': String(batch.byteLength)},
+        bodyCacheKey: outKey, offset: 0, length: batch.byteLength, releaseAfterSend: true,
+      };
+    } finally {
+      await host.cache.remove(rawKey);
+    }
+  },
 };
 ```
 
