@@ -39,6 +39,7 @@ mediaType은 novel, manga, video, audio 중 하나입니다. novel-html과 novel
 - 다중 하위 도메인 QR 로그인은 qrLoginPoll.cookiesByOrigin으로 선언된 출처별 쿠키를 배포하며 cf_*/__cf*/_cfuvid 방어 쿠키나 예약 헤더를 넣지 않습니다.
 - 표준 CMS VOD API(/provide/vod/)를 감쌀 때는 $$$로 경로를, #와 $로 에피소드를 분리하고 스트림 주소가 origins에 속하는지 검증하며 선택적으로 checkUpdate를 구현합니다. jar/spider 바이트코드에 의존하지 않습니다.
 - 비샌드박스 / 완화 네트워크 모드(단일 플러그인 신뢰 또는 전역 해제 시 활성화)는 host.http.request 커스텀 메서드(PUT/DELETE/PATCH/HEAD), 커스텀 헤더, base64 페이로드, followRedirects:false, cookieMode:'manual'|'shared', maxBytes(최대 32 MB)를 지원합니다. 로컬 검증에는 npm run smoke -- plugins/<dir> --unrestricted를 사용하세요.
+- 6개 범용 host.* 기본 API 그룹과 템플릿: host.http 외에 host.storage(get/set+ttlMs/remove/keys/clear, 최대 128키 / 256 KB), host.crypto 신규 RFC 프리미티브(sha512/hmacSha1/hmacSha512/aesGcmEncrypt/Decrypt/aesCtrEncrypt/Decrypt/gzipCompress/Decompress/zlibDeflate), host.cookies(get/set/clear), 동결된 host.runtime(platform/apiVersion/unrestricted/userAgent), 취소 가능한 host.sleep(ms)(0..10000 ms)를 제공하며, 커스텀 프로토콜은 templates/custom-protocol/에서 시작할 수 있습니다.
 - 신규 기능 요약: 라이브 상호작용(sendDanmaku·liveEmotes·liveDanmaku.emotes·확장 DanmakuComment), 중첩 답글(postReview의 parentId/replyToId/replyToAuthor 및 Review.replies), 만화 타일 복원(Resource.imageTransform 및 imageTransform/decodeImage 훅), 대규모 필터(FilterGroup.optionGroups 및 {keep:true}).
 - 401 → AUTH_REQUIRED, 403 → ACCESS_DENIED(봇 차단·Cloudflare 검증 시 승인된 verifyUrl 첨부), 404 → NOT_FOUND, 429 → RATE_LIMITED.
 

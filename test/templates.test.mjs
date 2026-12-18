@@ -661,3 +661,86 @@ test('new capabilities validate live interaction, nested reviews, manga imageTra
   }
   assert.throws(() => validateResource({url: 'http://127.0.0.1:8080/a.png', headers: {'X-Bad': 'v\r\nX-Inject: 1'}}, manga.manifest, {unrestricted: true}), /invalid header/);
 });
+
+test('custom-protocol template orchestrates all 6 host.* capabilities end-to-end (handshake, caching, signing, gzip, backoff, verifyUrl)', async () => {
+  const slept = [];
+  const f = await loadFixture('custom-protocol', {
+    hostOptions: {
+      runtime: {platform: 'ios', userAgent: 'Orbis-CustomProto/0.1'},
+      onSleep: ms => { slept.push(ms); },
+    },
+  });
+
+  // settings exposes configurable baseUrl
+  const settings = await f.invoke('settings', {});
+  assert.equal(settings.items[0].role, 'baseUrl');
+
+  // latest triggers handshake (AES-GCM + HMAC-SHA512 + 302 redirect + Set-Cookie -> host.cookies + host.storage TTL)
+  const latest = await f.invoke('latest', {page: 1});
+  assert.equal(latest.items[0].id, itemId);
+  assert.equal(await f.host.storage.get('proto:token'), 'tok-live-1');
+  assert.equal(await f.host.storage.get('proto:route'), '/v2');
+  assert.equal(await f.host.cookies.get('https://api.example.com'), 'proto_sid=sid-1');
+
+  // search uses PUT and reuses cached token from host.storage (no second handshake)
+  const beforeSearch = f.calls.length;
+  const search = await f.invoke('search', {query, page: 1});
+  assert.equal(search.items[0].id, itemId);
+  assert.equal(search.nextPage, 2);
+  assert.equal(f.calls.length, beforeSearch + 1);
+  assert.equal(f.calls.at(-1).method, 'PUT');
+  assert.equal(f.calls.at(-1).headers['X-Client-Platform'], 'ios');
+  assert.equal(f.calls.at(-1).headers['X-Client-Api'], '0.1');
+  assert.equal(f.calls.at(-1).headers['X-Client-Mode'], 'unrestricted');
+  assert.equal(f.calls.at(-1).headers['User-Agent'], 'Orbis-CustomProto/0.1');
+
+  // detail + chapters (chapters exercises transient 503 polite host.sleep backoff & retry)
+  const detail = await f.invoke('detail', {itemId});
+  assert.equal(detail.id, itemId);
+  const chapters = await f.invoke('chapters', {itemId, page: 1});
+  assert.equal(chapters.items[0].id, chapterId);
+  assert.deepEqual(slept, [5]);
+
+  // read sends base64 POST payload and decompresses gzip base64 response via host.crypto.gzipDecompress
+  const content = await f.invoke('read', {itemId, chapterId});
+  assert.equal(content.kind, 'novel');
+  assert.equal(content.blocks[0].text, '海风翻开了第一页。');
+  assert.equal(content.blocks[1].type, 'image');
+  assert.equal(content.blocks[2].text, '远处，灯塔亮了。');
+
+  // 403 with X-Verify-Path surfaces ACCESS_DENIED with visible WebView verifyUrl (never bypasses)
+  const gated = await loadFixture('custom-protocol', {
+    response: {status: 403, headers: {'X-Verify-Path': '/security/check'}, body: ''},
+  });
+  await assert.rejects(gated.plugin.latest({page: 1}), err => {
+    assert.equal(err.code, 'ACCESS_DENIED');
+    assert.equal(err.verifyUrl, 'https://api.example.com/security/check');
+    return true;
+  });
+
+  // 401 clears cached session token and cookies, then throws AUTH_REQUIRED
+  const expired = await loadFixture('custom-protocol', {
+    response: {status: 401, headers: {}, body: ''},
+  });
+  await expired.host.storage.set('proto:token', 'stale-token');
+  await expired.host.storage.set('proto:route', '/v2');
+  await expired.host.cookies.set('https://api.example.com', 'proto_sid=old');
+  await assert.rejects(expired.plugin.latest({page: 1}), {code: 'AUTH_REQUIRED'});
+  assert.equal(await expired.host.storage.get('proto:token'), null);
+  assert.equal(await expired.host.cookies.get('https://api.example.com'), '');
+
+  // Long 429 cooldown is surfaced as RATE_LIMITED without sleeping
+  const limitedSlept = [];
+  const limited = await loadFixture('custom-protocol', {
+    hostOptions: {onSleep: ms => { limitedSlept.push(ms); }},
+    response: {status: 429, headers: {'Retry-After': '60'}, body: ''},
+  });
+  await limited.host.storage.set('proto:token', 'tok');
+  await limited.host.storage.set('proto:route', '/v2');
+  await assert.rejects(limited.plugin.latest({page: 1}), err => {
+    assert.equal(err.code, 'RATE_LIMITED');
+    assert.equal(err.retryAfterMs, 60000);
+    return true;
+  });
+  assert.deepEqual(limitedSlept, []);
+});

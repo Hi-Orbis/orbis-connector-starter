@@ -98,20 +98,69 @@ export interface AesInput {
   mode: 'cbc' | 'ecb'; key: string; iv?: string; data: string;
   keyEncoding?: ByteEncoding; ivEncoding?: ByteEncoding;
 }
+export interface AesGcmInput {
+  key: string; iv: string; data: string; aad?: string;
+  keyEncoding?: ByteEncoding; ivEncoding?: ByteEncoding; aadEncoding?: ByteEncoding;
+}
+export interface AesCtrInput {
+  key: string; iv: string; data: string;
+  keyEncoding?: ByteEncoding; ivEncoding?: ByteEncoding;
+}
+export interface HostStorage {
+  /** Read a cached value by key; returns null when absent or expired. */
+  get(key: string): Promise<string | null>;
+  /** Store a UTF-8 string value (optional ttlMs expiry; quota: 128 keys / 256 KiB total). */
+  set(key: string, value: string, options?: {ttlMs?: number}): Promise<void>;
+  remove(key: string): Promise<void>;
+  /** Return all non-expired keys in this plugin's isolated storage. */
+  keys(): Promise<string[]>;
+  clear(): Promise<void>;
+}
+export interface HostCookies {
+  /** Return Cookie header string ("k=v; ...") matching the URL's domain scope. */
+  get(url: string): Promise<string>;
+  /** Parse and store a Set-Cookie or "k=v; ..." header for the URL's domain scope. */
+  set(url: string, cookieHeader: string): Promise<void>;
+  /** Clear cookies for the given URL's domain scope, or all plugin cookies when omitted. */
+  clear(url?: string): Promise<void>;
+}
+export interface HostRuntime {
+  readonly platform: string;
+  readonly apiVersion: '0.1';
+  readonly unrestricted: boolean;
+  readonly userAgent: string;
+}
 export interface HostCrypto {
   md5(text: string): Promise<string>;
   sha1(text: string): Promise<string>;
   /** Digest encodings default to hex; base64url is unpadded (OAuth PKCE). */
   sha256(text: string, encoding?: DigestEncoding): Promise<string>;
+  sha512(text: string, encoding?: DigestEncoding): Promise<string>;
+  hmacSha1(key: string, text: string, encoding?: DigestEncoding): Promise<string>;
   hmacSha256(key: string, text: string, encoding?: DigestEncoding): Promise<string>;
+  hmacSha512(key: string, text: string, encoding?: DigestEncoding): Promise<string>;
   base64Encode(text: string): Promise<string>;
   base64Decode(text: string): Promise<string>;
   /** AES-128/192/256 with PKCS#7; CBC requires a 16-byte IV. */
   aesEncrypt(input: AesInput & {dataEncoding?: ByteEncoding; outputEncoding?: 'base64' | 'hex'}): Promise<string>;
   aesDecrypt(input: AesInput & {dataEncoding?: 'base64' | 'hex'; outputEncoding?: ByteEncoding}): Promise<string>;
+  /** Authenticated AES-128/192/256-GCM (12-byte IV recommended); output appends the 16-byte auth tag. */
+  aesGcmEncrypt(input: AesGcmInput & {dataEncoding?: ByteEncoding; outputEncoding?: 'base64' | 'hex'}): Promise<string>;
+  /** Decrypt AES-GCM payload with appended 16-byte tag, or supply tag/tagEncoding separately. */
+  aesGcmDecrypt(input: AesGcmInput & {tag?: string; tagEncoding?: ByteEncoding; dataEncoding?: 'base64' | 'hex'; outputEncoding?: ByteEncoding}): Promise<string>;
+  /** AES-128/192/256-CTR with a 16-byte initial counter block (IV). */
+  aesCtrEncrypt(input: AesCtrInput & {dataEncoding?: ByteEncoding; outputEncoding?: 'base64' | 'hex'}): Promise<string>;
+  aesCtrDecrypt(input: AesCtrInput & {dataEncoding?: 'base64' | 'hex'; outputEncoding?: ByteEncoding}): Promise<string>;
   /** Raw integer modular exponentiation, without an RSA padding scheme. */
   rsaModPow(input: {messageHex: string; exponentHex: string; modulusHex: string; padHexLength?: number}): Promise<string>;
-  zlibInflate(base64Data: string): Promise<string>;
+  /** Gzip-compress input (default UTF-8) and return Base64 bytes. */
+  gzipCompress(data: string, inputEncoding?: ByteEncoding): Promise<string>;
+  /** Decompress Base64 gzip stream (capped at 2 MiB output; default UTF-8). */
+  gzipDecompress(base64Data: string, outputEncoding?: ByteEncoding): Promise<string>;
+  /** Zlib-compress input (RFC 1950, default UTF-8) and return Base64 bytes. */
+  zlibDeflate(data: string, inputEncoding?: ByteEncoding): Promise<string>;
+  /** Decompress Base64 zlib or raw deflate stream (capped at 2 MiB output; default UTF-8). */
+  zlibInflate(base64Data: string, outputEncoding?: ByteEncoding): Promise<string>;
   krcDecode(base64Data: string): Promise<string>;
 }
 export interface Host {
@@ -119,6 +168,14 @@ export interface Host {
   request(request: Request): Promise<Response>;
   /** HTTP client namespace (alias of host.request). */
   http: HostHttp;
+  /** Isolated per-plugin key-value cache with optional TTL and quota limits (128 keys / 256 KiB). */
+  storage: HostStorage;
+  /** Domain-scoped session cookie helper synchronized with the plugin cookie jar. */
+  cookies: HostCookies;
+  /** Frozen runtime metadata describing the active host platform and network mode. */
+  runtime: HostRuntime;
+  /** Bounded cancellable delay clamped to 0..10,000 ms for polite retry/backoff. */
+  sleep(ms: number): Promise<void>;
   /** ACCESS_DENIED / CAPTCHA_REQUIRED 可附白名单 verifyUrl，由用户在可见的应用内 WebView 完成验证。 */
   error(code: ErrorCode, message: string, extra?: {retryAfterMs?: number; verifyUrl?: string}): PluginError;
   html: HostHtml;

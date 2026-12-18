@@ -14,7 +14,7 @@
 
 [Developer Notebook](https://hi-orbis.github.io/orbis-connector-starter/?lang=en) · [Orbis](https://orbis.4-ox.com/?lang=en) · [AI context](https://hi-orbis.github.io/orbis-connector-starter/llms-full-en.txt) · [Public domain examples](https://hi-orbis.github.io/orbis-connector-starter/index.json) · [Security](../SECURITY.md)
 
-Connect Orbis to a library, media catalog or self-hosted service you have permission to use. This standalone SDK includes six templates, an offline test host and tools for publishing your own subscription catalog. Connectors supply data. Orbis handles reading, playback and progress.
+Connect Orbis to a library, media catalog or self-hosted service you have permission to use. This standalone SDK includes seven templates (including `custom-protocol`), an offline test host covering all six `host.*` capability groups, and tools for publishing your own subscription catalog. Connectors supply data. Orbis handles reading, playback and progress.
 
 ## Subscribe and install in Orbis
 
@@ -42,7 +42,7 @@ These connectors become active in Orbis only after you import them. The ZIP file
 
 | Goal | Read |
 | --- | --- |
-| Open your first item in ten minutes | [Six templates and quick start](https://hi-orbis.github.io/orbis-connector-starter/?lang=en#start) · [Feature matrix](https://hi-orbis.github.io/orbis-connector-starter/?lang=en#features) |
+| Open your first item in ten minutes | [Seven templates and quick start](https://hi-orbis.github.io/orbis-connector-starter/?lang=en#start) · [Feature matrix](https://hi-orbis.github.io/orbis-connector-starter/?lang=en#features) |
 | Read web pages or APIs | [Selectors, JSON, SSR and GBK](https://hi-orbis.github.io/orbis-connector-starter/?lang=en#data) |
 | Add accounts and playback | [WebView, QR & verification drawer](https://hi-orbis.github.io/orbis-connector-starter/?lang=en#login) · [Mirrors, live streams & vertical video](https://hi-orbis.github.io/orbis-connector-starter/?lang=en#lines) · [Cryptography and synced lyrics](https://hi-orbis.github.io/orbis-connector-starter/?lang=en#lyrics) |
 | Test and distribute | [Testing and diagnostics](https://hi-orbis.github.io/orbis-connector-starter/?lang=en#test) · [Publish a catalog](https://hi-orbis.github.io/orbis-connector-starter/?lang=en#publish) · [Single-file .js compatibility](https://hi-orbis.github.io/orbis-connector-starter/?lang=en#compat) · [Standard CMS VOD & pure-data manifests](https://hi-orbis.github.io/orbis-connector-starter/?lang=en#cms-vod) · [Unrestricted mode & custom request client](https://hi-orbis.github.io/orbis-connector-starter/?lang=en#unrestricted) |
@@ -58,6 +58,7 @@ SDK code, templates and the developer handbook are open-sourced under the [MIT L
 | Whole EPUB or TXT files | [novel-ebook](../templates/novel-ebook/index.js) | One entry per edition. `read` returns `kind: 'ebook'` and the native reader opens the file. |
 | Page images | [manga](../templates/manga/index.js) | Pages in order |
 | Video, live or audio streams | [video](../templates/video/index.js) or [audio](../templates/audio/index.js) | Episodes, live streams (with live danmaku & portrait metadata) or tracks |
+| Custom protocol / signed encrypted API | [custom-protocol](../templates/custom-protocol/index.js) | Demonstrates all 6 `host.*` groups (`http`/`storage`/`crypto`/`cookies`/`runtime`/`sleep`) and visible WebView verification |
 
 Run from the repository root with Node.js 20 or later. No npm dependencies are needed. Replace the example domain with an authorized HTTPS origin; the example has no live service.
 

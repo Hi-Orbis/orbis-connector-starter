@@ -14,7 +14,7 @@
 
 [線上開發手冊](https://hi-orbis.github.io/orbis-connector-starter/?lang=zh-TW) · [Orbis 應用官網](https://orbis.4-ox.com/?lang=zh-TW) · [AI 參考資料](https://hi-orbis.github.io/orbis-connector-starter/llms-full-zh-TW.txt) · [公版示範來源](https://hi-orbis.github.io/orbis-connector-starter/index.json) · [安全與合規](../SECURITY.md)
 
-將你有權存取的書庫、影音目錄或自架服務連上 Orbis。這套獨立的 SDK 提供 6 種連接器範本、離線測試環境，以及自行建置和發布訂閱目錄的工具。連接器只提供資料；閱讀、播放和進度由 Orbis 管理。
+將你有權存取的書庫、影音目錄或自架服務連上 Orbis。這套獨立的 SDK 提供 7 種連接器範本（含 `custom-protocol` 自訂協定範本）、完整 6 組 `host.*` 離線測試環境，以及自行建置和發布訂閱目錄的工具。連接器只提供資料；閱讀、播放和進度由 Orbis 管理。
 
 ## 在 Orbis 中訂閱與安裝（免費訂閱來源目錄）
 
@@ -42,7 +42,7 @@ https://hi-orbis.github.io/orbis-connector-starter/index.json
 
 | 我想做什麼 | 從這裡開始 |
 | --- | --- |
-| 10 分鐘開啟第一部作品 | [六種範本與快速上手](https://hi-orbis.github.io/orbis-connector-starter/?lang=zh-TW#start) · [選用功能表](https://hi-orbis.github.io/orbis-connector-starter/?lang=zh-TW#features) |
+| 10 分鐘開啟第一部作品 | [七種範本與快速上手](https://hi-orbis.github.io/orbis-connector-starter/?lang=zh-TW#start) · [選用功能表](https://hi-orbis.github.io/orbis-connector-starter/?lang=zh-TW#features) |
 | 讀取網頁或 API | [選擇器、JSON、SSR 與 GBK](https://hi-orbis.github.io/orbis-connector-starter/?lang=zh-TW#data) |
 | 接入帳號與播放 | [WebView、掃碼與安全驗證抽屜](https://hi-orbis.github.io/orbis-connector-starter/?lang=zh-TW#login) · [鏡像站、多線路、直播與直式影片](https://hi-orbis.github.io/orbis-connector-starter/?lang=zh-TW#lines) · [加密與同步歌詞](https://hi-orbis.github.io/orbis-connector-starter/?lang=zh-TW#lyrics) |
 | 驗證和散布 | [測試與疑難排解](https://hi-orbis.github.io/orbis-connector-starter/?lang=zh-TW#test) · [發布訂閱](https://hi-orbis.github.io/orbis-connector-starter/?lang=zh-TW#publish) · [單一檔案 .js 相容](https://hi-orbis.github.io/orbis-connector-starter/?lang=zh-TW#compat) · [標準 CMS VOD 與純資料清單](https://hi-orbis.github.io/orbis-connector-starter/?lang=zh-TW#cms-vod) · [非沙箱模式與自建請求規範](https://hi-orbis.github.io/orbis-connector-starter/?lang=zh-TW#unrestricted) |
@@ -58,6 +58,7 @@ SDK 程式碼、範本與開發手冊以 [MIT](../LICENSE) 授權條款開源；
 | 整本 EPUB / TXT 書庫 | [novel-ebook](../templates/novel-ebook/index.js) | 每個版本一個目錄項，`read` 回傳 `kind: 'ebook'`，原生閱讀器開啟檔案 |
 | 逐頁圖片 | [manga](../templates/manga/index.js) | 按頁閱讀 |
 | 影片、直播或音訊串流 | [video](../templates/video/index.js) 或 [audio](../templates/audio/index.js) | 按集、直播間或曲目播放，支援即時彈幕與直式劇場流 |
+| 自訂協定 / 簽章加密 API | [custom-protocol](../templates/custom-protocol/index.js) | 示範 6 組 `host.*` 底層能力（`http`/`storage`/`crypto`/`cookies`/`runtime`/`sleep`）與可見 WebView 驗證 |
 
 在這個目錄用 Node.js 20 或更新版本執行，無需安裝 npm 依賴。先換成獲授權的 HTTPS 網域；範例網址沒有線上服務。
 

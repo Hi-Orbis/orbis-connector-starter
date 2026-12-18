@@ -1,10 +1,13 @@
 import {readFile} from 'node:fs/promises';
+import {createDecipheriv, createHmac} from 'node:crypto';
+import {gzipSync} from 'node:zlib';
 import {validateManifest, validateMethods, validateResult} from '../sdk/validate.mjs';
 import {createTestHost} from '../sdk/host-helpers.mjs';
 
 export const kinds = ['novel', 'manga', 'video', 'audio'];
-export const templates = ['novel', 'novel-html', 'novel-ebook', 'manga', 'video', 'audio'];
+export const templates = ['novel', 'novel-html', 'novel-ebook', 'manga', 'video', 'audio', 'custom-protocol'];
 export const api = 'https://catalog.example.invalid';
+export const customApi = 'https://api.example.com';
 export const media = 'https://media.example.invalid';
 export const query = '星海 & 风';
 export const itemId = 'work/一';
@@ -77,6 +80,105 @@ export function htmlRoutes(count = 3) {
     [api + webItem + '2.html', '<div id="content"><img _src="/img/plate.jpg"></div>'],
   ]);
 }
+export function customProtocolHandler(origin = customApi, {simulateBackoff = true} = {}) {
+  const secret = 'orbis-example-hmac-secret';
+  const cipherKey = Buffer.from('0123456789abcdef0123456789abcdef', 'utf8');
+  let chapterAttempts = 0;
+  let handshakes = 0;
+  const work = {id: itemId, title: '星海来信', cover: origin + '/media/cover.jpg', authors: ['示例作者']};
+
+  function verifySignature(req) {
+    const ts = req.headers['X-Timestamp'];
+    const sig = req.headers['X-Signature'];
+    const expected = createHmac('sha512', secret)
+      .update(`${req.method}\n${req.url}\n${ts}\n${req.body ?? ''}`)
+      .digest('hex');
+    if (sig !== expected) throw new Error('Invalid X-Signature on ' + req.url);
+  }
+
+  return function handle(req) {
+    verifySignature(req);
+    const u = new URL(req.url);
+    if (u.pathname === '/v2/handshake' && req.method === 'POST') {
+      handshakes++;
+      if (req.bodyEncoding !== 'base64') throw new Error('Expected base64 handshake body');
+      const envelope = JSON.parse(Buffer.from(req.body, 'base64').toString('utf8'));
+      const raw = Buffer.from(envelope.payload, 'base64');
+      const decipher = createDecipheriv('aes-256-gcm', cipherKey, Buffer.from(envelope.iv, 'hex'));
+      decipher.setAAD(Buffer.from('orbis-proto-v2', 'utf8'));
+      decipher.setAuthTag(raw.subarray(raw.length - 16));
+      const plain = JSON.parse(Buffer.concat([decipher.update(raw.subarray(0, raw.length - 16)), decipher.final()]).toString('utf8'));
+      if (plain.apiVersion !== '0.1') throw new Error('Unexpected handshake apiVersion');
+      return {
+        status: 302,
+        headers: {Location: '/v2/handshake/complete'},
+        setCookies: ['proto_sid=sid-' + handshakes + '; Path=/; HttpOnly'],
+        body: '',
+      };
+    }
+    if (u.pathname === '/v2/handshake/complete' && req.method === 'GET') {
+      if (!String(req.headers.Cookie || '').includes('proto_sid=sid-')) {
+        return {status: 401, headers: {}, body: ''};
+      }
+      return {
+        status: 200,
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({token: 'tok-live-' + handshakes, route: '/v2', ttlMs: 600000}),
+      };
+    }
+    if (!String(req.headers['X-Session-Token'] || '').startsWith('tok-live-')) {
+      return {status: 401, headers: {}, body: ''};
+    }
+    if (u.pathname === '/v2/latest' && req.method === 'GET') {
+      return {status: 200, headers: {'Content-Type': 'application/json'}, body: JSON.stringify({items: [work], nextPage: null})};
+    }
+    if (u.pathname === '/v2/search' && req.method === 'PUT') {
+      const payload = JSON.parse(req.body);
+      if (payload.query === 'empty') {
+        return {status: 200, headers: {'Content-Type': 'application/json'}, body: JSON.stringify({items: [], nextPage: null})};
+      }
+      const items = payload.page === 1 ? [work] : [{...work, id: 'work/二', title: '灯塔守望'}];
+      return {status: 200, headers: {'Content-Type': 'application/json'}, body: JSON.stringify({items, nextPage: payload.page === 1 ? 2 : null})};
+    }
+    if (u.pathname === '/v2/items/' + encodedItem && req.method === 'GET') {
+      return {
+        status: 200,
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({...work, description: '自定义协议离线夹具中的原创演示内容。'}),
+      };
+    }
+    if (u.pathname === '/v2/items/' + encodedItem + '/chapters' && req.method === 'GET') {
+      chapterAttempts++;
+      if (simulateBackoff && chapterAttempts === 1) {
+        return {status: 503, headers: {'X-Retry-After-Ms': '5'}, body: ''};
+      }
+      const p = Number(u.searchParams.get('page') || '1');
+      return {
+        status: 200,
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(p === 1
+          ? {items: [{id: chapterId, title: '第一章'}], nextPage: 2}
+          : {items: [{id: secondChapterId, title: '第二章'}], nextPage: null}),
+      };
+    }
+    if (u.pathname === '/v2/chapters/read' && req.method === 'POST') {
+      if (req.bodyEncoding !== 'base64' || req.responseEncoding !== 'base64') {
+        throw new Error('Expected base64 request/response for /v2/chapters/read');
+      }
+      const payload = JSON.parse(Buffer.from(req.body, 'base64').toString('utf8'));
+      if (!payload.itemId || !payload.chapterId) return {status: 404, headers: {}, body: ''};
+      const compressed = gzipSync(Buffer.from(JSON.stringify({
+        blocks: [
+          {type: 'paragraph', text: '海风翻开了第一页。'},
+          {type: 'image', url: origin + '/media/illustration.jpg'},
+          {type: 'paragraph', text: '远处，灯塔亮了。'},
+        ],
+      }), 'utf8'));
+      return {status: 200, headers: {'Content-Type': 'application/octet-stream'}, body: compressed};
+    }
+    throw new Error('Missing custom-protocol fixture: ' + req.method + ' ' + req.url);
+  };
+}
 // Import executes developer-owned JS with Node privileges. Never load an untrusted plugin here.
 export async function loadFixture(kind, options = {}) {
   if (!templates.includes(kind)) throw new Error('Unknown template');
@@ -92,13 +194,19 @@ export async function loadFixture(kind, options = {}) {
   }
   const {default: createPlugin} = await import(entry);
   const calls = [];
-  const routes = options.routes ?? (kind === 'novel-html' ? htmlRoutes() : fixtureRoutes(kind));
+  const isCustom = kind === 'custom-protocol';
+  const unrestricted = options.unrestricted ?? isCustom;
+  const routes = options.routes ?? (kind === 'novel-html' ? htmlRoutes() : isCustom ? null : fixtureRoutes(kind));
+  const customHandler = isCustom ? (options.handler ?? customProtocolHandler(options.origin ?? customApi, options)) : null;
   const host = createTestHost({
     manifest,
+    unrestricted,
+    ...(options.hostOptions ?? {}),
     async request(request) {
       calls.push(request);
       if (options.errorCode) throw host.error(options.errorCode, '夹具请求失败');
       if (options.response) return options.response;
+      if (customHandler) return customHandler(request);
       if ((request.method ?? 'GET') !== 'GET') throw new Error('Fixture supports GET only');
       if (!routes.has(request.url)) throw new Error('Missing fixture: ' + request.url);
       const body = routes.get(request.url);
@@ -109,7 +217,7 @@ export async function loadFixture(kind, options = {}) {
   return {
     manifest, plugin, calls, host,
     async invoke(method, input) {
-      return validateResult(method, await plugin[method](input), manifest, input);
+      return validateResult(method, await plugin[method](input), manifest, input, {unrestricted});
     },
   };
 }

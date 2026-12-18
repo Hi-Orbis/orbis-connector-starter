@@ -14,10 +14,10 @@ const host = `${types.match(/export type Charset = (.*);/)[0].slice(7)}
 type NovelBlock = {type:'paragraph'; text:string} | {type:'image'; resource:{url:string}};
 ${types.slice(types.indexOf('export interface Request'), types.indexOf('export type MetadataScalar'))
   .replace(/\/\*\*.*?\*\/\s*/gs, '').replaceAll('export ', '')
-  .replace(/interface (?!Host\b|HostCrypto\b|HostHtml\b)[^{]+\{[^{}]+\}/g, s => s.replace(/\s+/g,' ')).trim()}`;
+  .replace(/interface (?!Host\b|HostCrypto\b|HostHtml\b|HostStorage\b|HostCookies\b|HostRuntime\b)[^{]+\{[^{}]+\}/g, s => s.replace(/\s+/g,' ')).trim()}`;
 
 const fence = (lang, code) => '```' + lang + '\n' + code.trimEnd() + '\n```';
-const examples = await Promise.all(['novel-html','novel-ebook','novel','manga','video','audio'].map(async name => {
+const examples = await Promise.all(['novel-html','novel-ebook','novel','manga','video','audio','custom-protocol'].map(async name => {
   const root = 'templates/' + name + '/';
   return '## ' + name + '\n\nmanifest.json\n' + fence('json', await read(root + 'manifest.json')) +
     '\n\nindex.js\n' + fence('js', await read(root + 'index.js'));
@@ -36,7 +36,7 @@ function href(path) {
   if (path === 'AGENTS.md') return '#ai';
   if (path === 'index.json' || path === 'dist/') return './index.json';
   if (/^plugins\/[\w-]+\/$/.test(path)) path += 'index.js';
-  if (!/^(LICENSE|SECURITY\.md|CONTRIBUTING\.md|sdk\/host-helpers\.mjs|(?:plugins|templates)\/[\w-]+\/index\.js)$/.test(path))
+  if (!/^(LICENSE|SECURITY\.md|CONTRIBUTING\.md|sdk\/host-helpers\.mjs|(?:plugins|templates)\/[\w-]+\/(?:index\.js|README\.md))$/.test(path))
     throw Error('Unknown documentation link: ' + path);
   sources.add(path);
   return './' + path.replaceAll('/', '-') + '.txt';

@@ -845,6 +845,57 @@ npm run smoke -- ./plugins/my-plugin --query="sea" --no-sandbox --json
 | `bodyEncoding: 'base64'` で `BAD_INPUT` | 改行や不正文字を含まない有効な Base64 文字列か確認してください |
 | 大きな応答で `maxBytes` エラー | 非サンドボックスモードの上限は `33554432`（32 MB）です。より大きいメディアはネイティブのダウンローダー／プレーヤーに委ねてください |
 
+### 6 グループの汎用 `host.*` 基盤 API と `custom-protocol` テンプレート
+
+Orbis 0.1 ホストとローカル検証環境（`createTestHost`・`scripts/smoke.mjs`）は、以下の **6 グループの汎用 `host.*` 基盤 API** を 1:1 で提供します。ブラウザーや Node のグローバル API に頼らず、キャッシュ・RFC 署名暗号・圧縮・Cookie・実行環境参照・礼儀正しいバックオフを完結できます。
+
+| API グループ | 主なメソッド / プロパティ | 仕様と制限 |
+| --- | --- | --- |
+| `host.http` | `host.http.request(req)`（`host.request` の別名） | 独自 HTTP メソッド（`GET`/`POST`/`PUT`/`DELETE`/`PATCH`/`HEAD`）、独自ヘッダー、`followRedirects: false`、`cookieMode`、`base64` バイナリ送受信、`maxBytes`（非サンドボックス最大 32 MB） |
+| `host.storage` | `get(key)`、`set(key, value, {ttlMs?})`、`remove(key)`、`keys()`、`clear()` | プラグイン単位の独立 KV キャッシュ（`ttlMs` 期限切れ対応、上限 **128 キー / 合計 256 KB**） |
+| `host.crypto` | 追加：`sha512`、`hmacSha1`、`hmacSha512`、`aesGcmEncrypt`、`aesGcmDecrypt`、`aesCtrEncrypt`、`aesCtrDecrypt`、`gzipCompress`、`gzipDecompress`、`zlibDeflate` | 標準 RFC ハッシュ・HMAC・AES-128/192/256-GCM（16 バイト認証タグ付与、`aad` 対応）・AES-CTR（16 バイト IV）・2 MiB 上限付き gzip / zlib 圧縮展開 |
+| `host.cookies` | `get(url)`、`set(url, cookieHeader)`、`clear(url?)` | ドメイン単位の Cookie 管理（`Set-Cookie` 属性と `k=v; ...` 形式対応、Cookie ジャーと同期）。既定サンドボックスではオリジン検証と防御 Cookie 遮断を維持 |
+| `host.runtime` | 読み取り専用の凍結オブジェクト：`platform`、`apiVersion: '0.1'`、`unrestricted`、`userAgent` | ホストのプラットフォーム、API バージョン、非サンドボックス緩和モードの有無、既定 UA を同期参照 |
+| `host.sleep` | `sleep(ms)` | `0..10000` ms にクランプされるキャンセル可能な待機（中断時は `CANCELLED`） |
+
+すぐ試せる [custom-protocol](../templates/custom-protocol/index.js) テンプレートでは、これら 6 グループすべて（暗号化ハンドシェイク・302 手動処理・`host.storage` トークン/経路キャッシュ・`hmacSha512` 署名・`gzipDecompress` 展開・`host.cookies` / `host.runtime` / `host.sleep` 制御・403 時の `verifyUrl` 付き `ACCESS_DENIED`）を中立な例として実装しています。
+
+```sh
+# 1. カスタムプロトコル用テンプレートを作成
+npm run create -- --template custom-protocol \
+  --id org.example.myproto --name "独自プロトコル源" \
+  --origin https://api.example.com --out plugins/my-proto
+
+# 2. ローカル検証サーバー向けに非サンドボックスで 4 段階スモークテストを実行
+npm run smoke -- plugins/my-proto --query="sea" --unrestricted \
+  --settings='{"baseUrl":"http://127.0.0.1:8080"}'
+```
+
+```js
+// 6 グループの host.* API の組み合わせ例（中立ドメインのみ、Node/ブラウザー依存なし）
+const mode = host.runtime.unrestricted ? 'unrestricted' : 'sandbox';
+let token = await host.storage.get('proto:token');
+if (!token) {
+  const iv = Array.from(new Uint8Array(host.random(12)), b => b.toString(16).padStart(2, '0')).join('');
+  const sealed = await host.crypto.aesGcmEncrypt({
+    key: '0123456789abcdef0123456789abcdef', iv, ivEncoding: 'hex', aad: 'proto-v2',
+    data: JSON.stringify({platform: host.runtime.platform, mode}),
+  });
+  const sig = await host.crypto.hmacSha512('example-secret', sealed, 'hex');
+  const res = await host.http.request({
+    url: 'https://api.example.com/v2/handshake', method: 'POST',
+    headers: {'X-Signature': sig, 'User-Agent': host.runtime.userAgent},
+    body: sealed, followRedirects: false, cookieMode: 'manual',
+  });
+  if (res.setCookies?.[0]) await host.cookies.set('https://api.example.com', res.setCookies[0]);
+  token = JSON.parse(res.body).token;
+  await host.storage.set('proto:token', token, {ttlMs: 300_000});
+}
+await host.sleep(20);
+const compressed = await host.crypto.gzipCompress('{"ok":true}');
+const restored = await host.crypto.gzipDecompress(compressed);
+```
+
 ### 新規プロトコル早見表：ライブ対話・ネスト返信・漫画タイル復元・大規模フィルター
 
 | 領域 | 追加された型・メソッド・フィールド | 概要 |

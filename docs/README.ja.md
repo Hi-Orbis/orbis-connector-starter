@@ -14,7 +14,7 @@
 
 [開発者ノート](https://hi-orbis.github.io/orbis-connector-starter/?lang=ja) · [Orbis 公式サイト](https://orbis.4-ox.com/?lang=ja) · [AI 用資料](https://hi-orbis.github.io/orbis-connector-starter/llms-full-ja.txt) · [パブリックドメインのサンプル](https://hi-orbis.github.io/orbis-connector-starter/index.json) · [セキュリティ](../SECURITY.md)
 
-利用許可のある電子図書館、映像・音楽カタログ、自前のサーバーを Orbis に接続できます。この SDK には 6 種類のテンプレート、オフラインのテスト用ホスト、配信用カタログのビルドツールが含まれます。コネクターはデータを提供し、閲覧・再生や進捗の管理は Orbis が担います。
+利用許可のある電子図書館、映像・音楽カタログ、自前のサーバーを Orbis に接続できます。この SDK には 7 種類のテンプレート（`custom-protocol` を含む）、6 グループの `host.*` 基盤 API を備えたオフラインテスト用ホスト、配信用カタログのビルドツールが含まれます。コネクターはデータを提供し、閲覧・再生や進捗の管理は Orbis が担います。
 
 ## Orbis でカタログを購読し、インストールする
 
@@ -42,7 +42,7 @@ https://hi-orbis.github.io/orbis-connector-starter/index.json
 
 | やりたいこと | 参照先 |
 | --- | --- |
-| 10 分で最初の作品を開く | [6 種類のテンプレートと手順](https://hi-orbis.github.io/orbis-connector-starter/?lang=ja#start) · [機能一覧](https://hi-orbis.github.io/orbis-connector-starter/?lang=ja#features) |
+| 10 分で最初の作品を開く | [7 種類のテンプレートと手順](https://hi-orbis.github.io/orbis-connector-starter/?lang=ja#start) · [機能一覧](https://hi-orbis.github.io/orbis-connector-starter/?lang=ja#features) |
 | ページや API のデータを読む | [セレクター、JSON、SSR、GBK](https://hi-orbis.github.io/orbis-connector-starter/?lang=ja#data) |
 | ログインや再生に対応する | [WebView・QR・確認ドロワー](https://hi-orbis.github.io/orbis-connector-starter/?lang=ja#login) · [ミラー・ライブ配信・縦長動画](https://hi-orbis.github.io/orbis-connector-starter/?lang=ja#lines) · [暗号処理と同期歌詞](https://hi-orbis.github.io/orbis-connector-starter/?lang=ja#lyrics) |
 | 動作を確認して配布する | [テストとトラブル対処](https://hi-orbis.github.io/orbis-connector-starter/?lang=ja#test) · [カタログの公開](https://hi-orbis.github.io/orbis-connector-starter/?lang=ja#publish) · [単一 .js ファイルとの互換性](https://hi-orbis.github.io/orbis-connector-starter/?lang=ja#compat) · [標準 CMS VOD と純データマニフェスト](https://hi-orbis.github.io/orbis-connector-starter/?lang=ja#cms-vod) · [非サンドボックスと独自リクエスト仕様](https://hi-orbis.github.io/orbis-connector-starter/?lang=ja#unrestricted) |
@@ -58,6 +58,7 @@ SDK のコード、テンプレート、開発者ガイドは [MIT ライセン�
 | 1 冊分の EPUB / TXT | [novel-ebook](../templates/novel-ebook/index.js) | 版ごとに目次を作成。`read` が `kind: 'ebook'` を返し、ネイティブリーダーで開く |
 | ページごとの画像 | [manga](../templates/manga/index.js) | ページ順に読む |
 | 映像・ライブ配信・音声ストリーム | [video](../templates/video/index.js) または [audio](../templates/audio/index.js) | 話・ライブ配信（リアルタイム弾幕・縦動画対応）や曲を選んで再生 |
+| 独自プロトコル / 署名・暗号化 API | [custom-protocol](../templates/custom-protocol/index.js) | 6 グループの `host.*` API（`http`/`storage`/`crypto`/`cookies`/`runtime`/`sleep`）と可視 WebView 確認を実装 |
 
 リポジトリのルートで Node.js 20 以上を使います。npm の依存パッケージは不要です。例の URL にサービスはないため、許可された HTTPS オリジンに置き換えます。
 

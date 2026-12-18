@@ -845,6 +845,57 @@ npm run smoke -- ./plugins/my-plugin --query="sea" --no-sandbox --json
 | `bodyEncoding: 'base64'` 報 `BAD_INPUT` | 檢查傳入的 `body` 是否為合法 Base64 字串（勿帶多餘換行或非法字元） |
 | 大回應觸發 `maxBytes` 錯誤 | 非沙箱模式單次請求可宣告最大 `33554432`（32 MB）的 `maxBytes`，超大媒體檔案仍應交由原生下載器或播放器串流拉取 |
 
+### 6 組通用 `host.*` 底層能力與 `custom-protocol` 範本
+
+除了基礎網路與解析原語，Orbis 0.1 宿主與離線/實測工具鏈（`createTestHost`、`scripts/smoke.mjs`）1:1 對齊提供以下 **6 組通用 `host.*` 底層能力**，協助外掛以標準 RFC 方式編排快取、簽章、加解密、壓縮、工作階段與退避，無須依賴任何瀏覽器或 Node 全域物件：
+
+| 能力組 | 核心方法 / 屬性 | 說明與限制 |
+| --- | --- | --- |
+| `host.http` | `host.http.request(req)`（等價於 `host.request`） | 支援自訂 HTTP 方法（`GET`/`POST`/`PUT`/`DELETE`/`PATCH`/`HEAD`）、自訂協定頭、`followRedirects: false`、`cookieMode`、`base64` 二進位收發與 `maxBytes`（非沙箱最高 32 MB） |
+| `host.storage` | `get(key)`、`set(key, value, {ttlMs?})`、`remove(key)`、`keys()`、`clear()` | 外掛隔離的 KV 快取，支援按 `ttlMs` 自動過期；單外掛配額上限 **128 個鍵 / 總計 256 KB** |
+| `host.crypto` | 新增 `sha512`、`hmacSha1`、`hmacSha512`、`aesGcmEncrypt`、`aesGcmDecrypt`、`aesCtrEncrypt`、`aesCtrDecrypt`、`gzipCompress`、`gzipDecompress`、`zlibDeflate` | 標準 RFC 摘要、HMAC、AES-128/192/256-GCM（附 16 位元組驗證標籤，支援 `aad`）、AES-CTR（16 位元組 IV）及帶 2 MiB 解壓上限保護的 gzip / zlib 編解碼 |
+| `host.cookies` | `get(url)`、`set(url, cookieHeader)`、`clear(url?)` | 按網域作用域管理工作階段 Cookie（支援 `Set-Cookie` 屬性與 `k=v; ...` 字串），與外掛 Cookie 罐同步；預設沙箱仍校驗網域並攔截防禦 Cookie |
+| `host.runtime` | 唯讀凍結物件：`platform`、`apiVersion: '0.1'`、`unrestricted`、`userAgent` | 同步回傳目前宿主平台標識、API 版本、是否處於非沙箱寬鬆模式及預設 UA |
+| `host.sleep` | `sleep(ms)` | 可取消的有界休眠，自動鉗制於 `0..10000` ms，適合短時 `429`/`503` 禮貌退避（取消時拋出 `CANCELLED`） |
+
+開箱即用的 [custom-protocol](../templates/custom-protocol/index.js) 範本完整示範上述 6 組能力（加密握手 + 302 跳轉 + `host.storage` 令牌/線路快取 + `hmacSha512` 請求簽章 + `gzipDecompress` 回應解壓 + `host.cookies` / `host.runtime` / `host.sleep` 編排 + 遇 `403` 規範拋出帶 `verifyUrl` 的 `ACCESS_DENIED`）：
+
+```sh
+# 1. 建立自訂協定連接器專案
+npm run create -- --template custom-protocol \
+  --id org.example.myproto --name "我的協定源" \
+  --origin https://api.example.com --out plugins/my-proto
+
+# 2. 對接本機測試服務跑完 4 階段非沙箱冒煙測試
+npm run smoke -- plugins/my-proto --query="sea" --unrestricted \
+  --settings='{"baseUrl":"http://127.0.0.1:8080"}'
+```
+
+```js
+// 6 組 host.* 底層能力組合用法（全中立範例網域，不含 Node/瀏覽器全域 API）
+const mode = host.runtime.unrestricted ? 'unrestricted' : 'sandbox';
+let token = await host.storage.get('proto:token');
+if (!token) {
+  const iv = Array.from(new Uint8Array(host.random(12)), b => b.toString(16).padStart(2, '0')).join('');
+  const sealed = await host.crypto.aesGcmEncrypt({
+    key: '0123456789abcdef0123456789abcdef', iv, ivEncoding: 'hex', aad: 'proto-v2',
+    data: JSON.stringify({platform: host.runtime.platform, mode}),
+  });
+  const sig = await host.crypto.hmacSha512('example-secret', sealed, 'hex');
+  const res = await host.http.request({
+    url: 'https://api.example.com/v2/handshake', method: 'POST',
+    headers: {'X-Signature': sig, 'User-Agent': host.runtime.userAgent},
+    body: sealed, followRedirects: false, cookieMode: 'manual',
+  });
+  if (res.setCookies?.[0]) await host.cookies.set('https://api.example.com', res.setCookies[0]);
+  token = JSON.parse(res.body).token;
+  await host.storage.set('proto:token', token, {ttlMs: 300_000});
+}
+await host.sleep(20);
+const compressed = await host.crypto.gzipCompress('{"ok":true}');
+const restored = await host.crypto.gzipDecompress(compressed);
+```
+
 ### 本輪新增協定速查：直播互動、巢狀回覆、漫畫切片重排與大規模篩選
 
 | 能力模組 | 新增型別 / 方法 / 欄位 | 用途說明 |

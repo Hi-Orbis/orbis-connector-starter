@@ -8,9 +8,12 @@ Node.js ≥ 20，仅标准库。开发宿主不是安全沙箱，运行前审阅
 
 1. 沙箱没有浏览器或 Node 环境。禁止 fetch、XMLHttpRequest、window、document、
    DOMParser、new URL()、Buffer、process、fs、setTimeout 轮询和第三方依赖。
-   仅使用标准 ECMAScript 与注入的 host.request（或等价的 host.http.request）、
-   host.html.{select,first,xpath,blocks}、host.charset.{encodeComponent,encodeForm}、
-   host.crypto.*、host.random、host.error。
+   仅使用标准 ECMAScript 与注入的 6 组通用 host.* 能力：
+   host.request / host.http.request、host.storage.{get,set,remove,keys,clear}（支持 ttlMs 与 128 键 / 256 KB 配额）、
+   host.crypto.*（含 sha512/hmacSha1/hmacSha512/aesGcm*/aesCtr*/gzip*/zlibDeflate）、
+   host.cookies.{get,set,clear}、host.runtime.{platform,apiVersion,unrestricted,userAgent}、host.sleep(ms)（钳制 0..10000 ms），
+   以及 host.html.{select,first,xpath,blocks}、host.charset.{encodeComponent,encodeForm}、host.random、host.error。
+   自定义协议脚手架可直接从 templates/custom-protocol/ 起步。
 2. 每个请求、图片、字幕、媒体流、登录页、verifyUrl、Referer 和 Origin 都须命中
    manifest.permissions.network.origins。默认强制有效公网 HTTPS 域名：使用精确 origin
    （无路径、无尾斜线）或 https://*.sub.example.com（不含根域）；严禁 https://*、

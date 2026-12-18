@@ -281,3 +281,235 @@ test('createTestHost unrestricted mode supports custom HTTP methods, headers, ba
   assert.equal(relaxed.error('CAPTCHA_REQUIRED', '验证', {verifyUrl: 'http://127.0.0.1:8080/verify'}).code, 'CAPTCHA_REQUIRED');
   assert.equal(relaxed.error('CAPTCHA_REQUIRED', '验证', {verifyUrl: 'javascript:alert(1)'}).code, 'PERMISSION_DENIED');
 });
+
+test('host.crypto supports SHA-512, HMAC-SHA1/SHA512, AES-GCM, AES-CTR, gzip and zlibDeflate RFC vectors', async () => {
+  const {crypto} = createTestHost();
+  // RFC / NIST standard hash & HMAC vectors
+  assert.equal(
+    await crypto.sha512('abc'),
+    'ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f'
+  );
+  assert.equal(await crypto.sha512('abc', 'base64url'),
+    Buffer.from('ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f', 'hex').toString('base64url'));
+  assert.equal(await crypto.hmacSha1('key', 'The quick brown fox jumps over the lazy dog'),
+    'de7c9b85b8b78aa6bc8a7a36f70a90701c9db4d9');
+  assert.equal(await crypto.hmacSha512('key', 'The quick brown fox jumps over the lazy dog'),
+    'b42af09057bac1e2d41708e48a902e09b5ff7f12ab428a4fe86653c73dd248fb82f948a549f7b791a5b41915ee4d1ec3935357e4e2317250d0372afa2ebeeb3a');
+  assert.equal(await crypto.hmacSha512('key', 'msg', 'base64').then(s => Buffer.from(s, 'base64').length), 64);
+
+  // AES-GCM (128/192/256, 12-byte IV, AAD, combined & separate tag, tamper detection)
+  const gcmKey = '000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f';
+  const gcmIv = 'cafebabefacedbaddecaf888';
+  const gcmCipher = await crypto.aesGcmEncrypt({
+    key: gcmKey, keyEncoding: 'hex', iv: gcmIv, ivEncoding: 'hex',
+    aad: 'header-v2', data: '星海来信 · GCM', outputEncoding: 'hex',
+  });
+  assert.equal(await crypto.aesGcmDecrypt({
+    key: gcmKey, keyEncoding: 'hex', iv: gcmIv, ivEncoding: 'hex',
+    aad: 'header-v2', data: gcmCipher, dataEncoding: 'hex',
+  }), '星海来信 · GCM');
+  // Separate tag decryption
+  const rawGcm = Buffer.from(gcmCipher, 'hex');
+  assert.equal(await crypto.aesGcmDecrypt({
+    key: gcmKey, keyEncoding: 'hex', iv: gcmIv, ivEncoding: 'hex',
+    aad: 'header-v2',
+    data: rawGcm.subarray(0, rawGcm.length - 16).toString('base64'),
+    tag: rawGcm.subarray(rawGcm.length - 16).toString('base64'),
+    dataEncoding: 'base64', tagEncoding: 'base64',
+  }), '星海来信 · GCM');
+  // Tampered tag or wrong AAD must fail with BAD_INPUT
+  const tampered = (rawGcm[0] ^ 0xff).toString(16).padStart(2, '0') + gcmCipher.slice(2);
+  await assert.rejects(crypto.aesGcmDecrypt({key: gcmKey, keyEncoding: 'hex', iv: gcmIv, ivEncoding: 'hex', aad: 'header-v2', data: tampered, dataEncoding: 'hex'}), {code: 'BAD_INPUT'});
+  await assert.rejects(crypto.aesGcmDecrypt({key: gcmKey, keyEncoding: 'hex', iv: gcmIv, ivEncoding: 'hex', aad: 'wrong-aad', data: gcmCipher, dataEncoding: 'hex'}), {code: 'BAD_INPUT'});
+  await assert.rejects(crypto.aesGcmEncrypt({key: 'a'.repeat(16), iv: 'short', data: 'hi'}), {code: 'BAD_INPUT'});
+
+  // AES-CTR (NIST SP 800-38A F.5.1 AES-128-CTR vector + 192/256 round-trip)
+  const ctrKey = '2b7e151628aed2a6abf7158809cf4f3c';
+  const ctrIv = 'f0f1f2f3f4f5f6f7f8f9fafbfcfdfeff';
+  const ctrPlain = '6bc1bee22e409f96e93d7e117393172a';
+  const ctrOut = await crypto.aesCtrEncrypt({
+    key: ctrKey, keyEncoding: 'hex', iv: ctrIv, ivEncoding: 'hex',
+    data: ctrPlain, dataEncoding: 'hex', outputEncoding: 'hex',
+  });
+  assert.equal(ctrOut, '874d6191b620e3261bef6864990db6ce');
+  assert.equal(await crypto.aesCtrDecrypt({
+    key: ctrKey, keyEncoding: 'hex', iv: ctrIv, ivEncoding: 'hex',
+    data: ctrOut, dataEncoding: 'hex', outputEncoding: 'hex',
+  }), ctrPlain);
+  for (const keyLen of [16, 24, 32]) {
+    const a = {key: 'k'.repeat(keyLen), iv: 'i'.repeat(16)};
+    const c = await crypto.aesCtrEncrypt({...a, data: 'Orbis CTR 测试'});
+    assert.equal(await crypto.aesCtrDecrypt({...a, data: c}), 'Orbis CTR 测试');
+  }
+  await assert.rejects(crypto.aesCtrEncrypt({key: 'k'.repeat(16), iv: 'short', data: 'x'}), {code: 'BAD_INPUT'});
+
+  // gzipCompress / gzipDecompress / zlibDeflate / zlibInflate + bomb guard
+  const sample = 'Orbis 开放平台 · '.repeat(20);
+  const gz = await crypto.gzipCompress(sample);
+  assert.equal(await crypto.gzipDecompress(gz), sample);
+  const gzHex = await crypto.gzipCompress('deadbeef', 'hex');
+  assert.equal(await crypto.gzipDecompress(gzHex, 'hex'), 'deadbeef');
+  const zd = await crypto.zlibDeflate(sample);
+  assert.equal(await crypto.zlibInflate(zd), sample);
+  const bomb = await crypto.gzipCompress('a'.repeat(1024 * 1024));
+  assert.equal((await crypto.gzipDecompress(bomb)).length, 1024 * 1024);
+  const {gzipSync} = await import('node:zlib');
+  await assert.rejects(crypto.gzipDecompress(gzipSync('a'.repeat(2 * 1024 * 1024 + 1)).toString('base64')), {code: 'BAD_INPUT'});
+});
+
+test('host.storage enforces TTL expiry, 128-key cap and 256 KiB quota', async () => {
+  let clock = 1000;
+  const {storage} = createTestHost({now: () => clock});
+  assert.equal(await storage.get('missing'), null);
+  assert.deepEqual(await storage.keys(), []);
+
+  await storage.set('token', 'abc', {ttlMs: 500});
+  await storage.set('route', '/v2');
+  assert.equal(await storage.get('token'), 'abc');
+  assert.deepEqual((await storage.keys()).sort(), ['route', 'token']);
+
+  // Advance clock past TTL
+  clock = 1500;
+  assert.equal(await storage.get('token'), null);
+  assert.deepEqual(await storage.keys(), ['route']);
+
+  // ttlMs: 0 expires immediately and clears previous value
+  await storage.set('route', 'gone', {ttlMs: 0});
+  assert.equal(await storage.get('route'), null);
+
+  // Updating an existing key replaces bytes instead of adding a new slot
+  await storage.set('k', 'a'.repeat(200 * 1024));
+  await storage.set('k', 'b'.repeat(200 * 1024));
+  assert.equal((await storage.get('k')).length, 200 * 1024);
+  await assert.rejects(storage.set('k2', 'c'.repeat(60 * 1024)), {code: 'BAD_INPUT'});
+  await storage.remove('k');
+  assert.equal(await storage.get('k'), null);
+
+  // 128-key cap; expired key frees a slot
+  for (let i = 0; i < 127; i++) await storage.set('key-' + i, 'v');
+  await storage.set('temp', 'v', {ttlMs: 10});
+  assert.equal((await storage.keys()).length, 128);
+  await assert.rejects(storage.set('overflow', 'v'), {code: 'BAD_INPUT'});
+  clock += 20;
+  await storage.set('overflow', 'v');
+  assert.equal((await storage.keys()).length, 128);
+
+  await storage.clear();
+  assert.deepEqual(await storage.keys(), []);
+  await assert.rejects(storage.set('', 'v'), {code: 'BAD_INPUT'});
+  await assert.rejects(storage.set('k', 123), {code: 'BAD_INPUT'});
+  await assert.rejects(storage.set('k', 'v', {ttlMs: -1}), {code: 'BAD_INPUT'});
+});
+
+test('host.cookies manages domain-scoped cookies and syncs with host.http.request', async () => {
+  const manifest = {permissions: {network: {origins: ['https://*.example.com', 'https://other.example.org']}}};
+  const seenCookies = [];
+  const host = createTestHost({
+    manifest,
+    async request(input) {
+      seenCookies.push(input.headers?.Cookie ?? '');
+      return {status: 200, headers: {'Set-Cookie': 'srv=ok; Path=/'}, body: 'ok'};
+    },
+  });
+
+  await host.cookies.set('https://api.example.com/v1', 'sid=123; Path=/; HttpOnly');
+  await host.cookies.set('https://api.example.com/v1', 'shared=yes; Domain=.example.com; Path=/');
+  await host.cookies.set('https://other.example.org/', 'a=1; b=2');
+
+  assert.equal(await host.cookies.get('https://api.example.com/v2'), 'shared=yes; sid=123');
+  assert.equal(await host.cookies.get('https://sub.example.com/'), 'shared=yes');
+  assert.equal(await host.cookies.get('https://other.example.org/x'), 'a=1; b=2');
+
+  // Syncs with host.http.request in isolated mode
+  await host.http.request({url: 'https://api.example.com/v2'});
+  assert.equal(seenCookies[0], 'shared=yes; sid=123');
+  assert.equal(await host.cookies.get('https://api.example.com/v2'), 'shared=yes; sid=123; srv=ok');
+
+  // Max-Age=0 removes cookie; clear(url) scopes to that host/domain only
+  await host.cookies.set('https://api.example.com/', 'sid=deleted; Max-Age=0');
+  assert.equal(await host.cookies.get('https://api.example.com/'), 'shared=yes; srv=ok');
+  await host.cookies.clear('https://api.example.com/');
+  assert.equal(await host.cookies.get('https://api.example.com/'), '');
+  assert.equal(await host.cookies.get('https://other.example.org/'), 'a=1; b=2');
+  await host.cookies.clear();
+  assert.equal(await host.cookies.get('https://other.example.org/'), '');
+
+  // Sandbox blocks unauthorized origins and defense cookies
+  await assert.rejects(host.cookies.get('https://outside.invalid/'), {code: 'PERMISSION_DENIED'});
+  await assert.rejects(host.cookies.set('https://api.example.com/', 'cf_clearance=abc'), {code: 'PERMISSION_DENIED'});
+});
+
+test('host.runtime is frozen and host.sleep clamps 0..10000 ms with cancellation', async () => {
+  const strict = createTestHost();
+  assert.equal(Object.isFrozen(strict.runtime), true);
+  assert.equal(strict.runtime.apiVersion, '0.1');
+  assert.equal(strict.runtime.unrestricted, false);
+  assert.equal(typeof strict.runtime.platform, 'string');
+  assert.equal(typeof strict.runtime.userAgent, 'string');
+  assert.throws(() => { strict.runtime.unrestricted = true; }, TypeError);
+
+  const clamped = [];
+  const relaxed = createTestHost({
+    unrestricted: true,
+    runtime: {platform: 'ios', userAgent: 'Orbis-iOS/0.1'},
+    onSleep: ms => { clamped.push(ms); },
+  });
+  assert.equal(relaxed.runtime.unrestricted, true);
+  assert.equal(relaxed.runtime.platform, 'ios');
+  assert.equal(relaxed.runtime.userAgent, 'Orbis-iOS/0.1');
+  await relaxed.sleep(-100);
+  await relaxed.sleep(250.9);
+  await relaxed.sleep(999999);
+  assert.deepEqual(clamped, [0, 250, 10000]);
+  await assert.rejects(relaxed.sleep(NaN), {code: 'BAD_INPUT'});
+  await assert.rejects(relaxed.sleep(Infinity), {code: 'BAD_INPUT'});
+  await assert.rejects(relaxed.sleep('10'), {code: 'BAD_INPUT'});
+
+  // Real sleep and AbortSignal cancellation
+  const ac = new AbortController();
+  const cancellable = createTestHost({signal: ac.signal});
+  await cancellable.sleep(10);
+  const pending = cancellable.sleep(5000);
+  setTimeout(() => ac.abort(), 15);
+  await assert.rejects(pending, {code: 'CANCELLED'});
+  await assert.rejects(cancellable.sleep(0), {code: 'CANCELLED'});
+});
+
+test('createBridgeHost forwards storage, cookies, sleep, runtime and new crypto methods', async () => {
+  const calls = [];
+  const host = createBridgeHost({
+    runtime: {platform: 'android', unrestricted: true, userAgent: 'Orbis-Android/0.1'},
+    async request(payload) {
+      calls.push(JSON.parse(JSON.stringify(payload)));
+      return {value: 'ok'};
+    },
+  });
+  assert.equal(Object.isFrozen(host.runtime), true);
+  assert.equal(host.runtime.platform, 'android');
+  assert.equal(host.runtime.unrestricted, true);
+  assert.equal(await host.storage.get('k'), 'ok');
+  await host.storage.set('k', 'v', {ttlMs: 1000});
+  await host.storage.keys();
+  await host.storage.remove('k');
+  await host.storage.clear();
+  assert.equal(await host.cookies.get('https://api.example.com'), 'ok');
+  await host.cookies.set('https://api.example.com', 'a=1');
+  await host.cookies.clear('https://api.example.com');
+  await host.sleep(50);
+  await host.crypto.sha512('x', 'hex');
+  await host.crypto.hmacSha1('k', 'x');
+  await host.crypto.hmacSha512('k', 'x', 'base64');
+  await host.crypto.aesGcmEncrypt({key: 'k', iv: 'i', data: 'd'});
+  await host.crypto.aesCtrDecrypt({key: 'k', iv: 'i', data: 'd'});
+  await host.crypto.gzipCompress('hi');
+  await host.crypto.gzipDecompress('H4sI');
+  await host.crypto.zlibDeflate('hi');
+  assert.deepEqual(calls.map(c => `${c.__miru}:${c.operation}`), [
+    'fanfan_storage:get', 'fanfan_storage:set', 'fanfan_storage:keys', 'fanfan_storage:remove', 'fanfan_storage:clear',
+    'fanfan_cookies:get', 'fanfan_cookies:set', 'fanfan_cookies:clear',
+    'fanfan_sleep:sleep',
+    'fanfan_crypto:sha512', 'fanfan_crypto:hmacSha1', 'fanfan_crypto:hmacSha512',
+    'fanfan_crypto:aesGcmEncrypt', 'fanfan_crypto:aesCtrDecrypt',
+    'fanfan_crypto:gzipCompress', 'fanfan_crypto:gzipDecompress', 'fanfan_crypto:zlibDeflate',
+  ]);
+});

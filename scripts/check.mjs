@@ -8,6 +8,7 @@ for (const kind of templates) {
   await fixture.invoke('detail', {itemId});
   const {items: [chapter]} = await fixture.invoke('chapters', {itemId, page: 1});
   await fixture.invoke((kind === 'video' || kind === 'audio') ? 'resolve' : 'read', {itemId, chapterId: chapter.id});
-  const browse = fixture.manifest.features?.includes('browse') ? ' + filters + latest' : '';
-  console.log(kind + ': manifest' + browse + ' + search + detail + chapters + content OK (offline fixtures)');
+  const extras = (fixture.manifest.features?.includes('filters') ? ' + filters' : '') +
+    (fixture.manifest.features?.includes('browse') ? ' + latest' : '');
+  console.log(kind + ': manifest' + extras + ' + search + detail + chapters + content OK (offline fixtures)');
 }

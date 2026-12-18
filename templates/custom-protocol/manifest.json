@@ -1,0 +1,24 @@
+{
+  "id": "org.example.connector.custom-protocol",
+  "name": "示例自定义协议源",
+  "version": "0.1.0",
+  "apiVersion": "0.1",
+  "mediaType": "novel",
+  "entry": "index.js",
+  "languages": [
+    "zh-CN"
+  ],
+  "author": "Orbis模板",
+  "license": "UNLICENSED",
+  "description": "演示基于 6 组 host.* 底层能力封装自定义请求客户端的中立参考模板（需按需开启单插件信任或非沙箱模式）。",
+  "features": [
+    "browse"
+  ],
+  "permissions": {
+    "network": {
+      "origins": [
+        "https://api.example.com"
+      ]
+    }
+  }
+}

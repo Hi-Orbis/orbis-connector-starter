@@ -14,7 +14,7 @@ const languages = {
   ja: ['日本語','初めての Orbis コネクター','AI プロンプトをコピー','システム：あなたは','該当する章はありません'],
   ko: ['한국어','첫 Orbis 커넥터 만들기','AI 프롬프트 복사','시스템: 당신은','일치하는 장이 없습니다']
 };
-const templates = ['novel-html','novel-ebook','novel','manga','video','audio'];
+const templates = ['novel-html','novel-ebook','novel','manga','video','audio','custom-protocol'];
 const handbook = 'https://hi-orbis.github.io/orbis-connector-starter/';
 const readme = lang => lang === 'zh-CN' ? 'README.md' : `docs/README.${lang}.md`;
 const suffix = lang => lang === 'zh-CN' ? '' : '-' + lang;

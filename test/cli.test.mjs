@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {execFile, execFileSync} from 'node:child_process';
-import {createHash} from 'node:crypto';
+import {createDecipheriv, createHash, createHmac} from 'node:crypto';
 import http from 'node:http';
+import {gzipSync} from 'node:zlib';
 import {mkdtemp, readFile, readdir, rm, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -36,14 +37,14 @@ test('create scaffolds each template with only the requested origin, ID and name
     assert.deepEqual((await readdir(dir)).sort(), ['index.js', 'manifest.json']);
     const manifest = validateManifest(JSON.parse(await readFile(join(dir, 'manifest.json'), 'utf8')));
     assert.equal(manifest.id, id); assert.equal(manifest.name, name);
-    assert.equal(manifest.mediaType, template.startsWith('novel-') ? 'novel' : template);
+    assert.equal(manifest.mediaType, (template.startsWith('novel-') || template === 'custom-protocol') ? 'novel' : template);
     if (template === 'novel-ebook') {
       assert.equal(manifest.baseUrl, origin);
       assert.equal(manifest.mirrors, undefined);
     }
     assert.deepEqual(manifest.permissions.network.origins, [origin]);
     const source = await readFile(join(dir, 'index.js'), 'utf8');
-    assert.ok(source.includes(origin) && !source.includes('.example.invalid'));
+    assert.ok(source.includes(origin) && !source.includes('.example.invalid') && !source.includes('https://api.example.com'));
     assert.throws(() => run('create', cwd, ...args(template), '--out', template), /不覆盖/);
   }
   for (const bad of [args('other'), args('novel', 'not-an-id'), args('novel', id, 'http://example.com'), args('novel', id, 'https://*.example.com')]) {
@@ -457,4 +458,126 @@ test('smoke passes the declared API prefix and exact origin throughout discovery
   const report = await smokePlugin(books, {query: '海', settings: {region: 'west'}});
   assert.equal(report.passed, true, JSON.stringify(report.stages));
   assert.equal(report.stages[3].preview, '海风');
+});
+
+test('smoke --unrestricted runs templates/custom-protocol in VM exercising storage, crypto, cookies, runtime and sleep', async t => {
+  const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]);
+  const secret = 'orbis-example-hmac-secret';
+  const cipherKey = Buffer.from('0123456789abcdef0123456789abcdef', 'utf8');
+  let chapterHits = 0;
+  let localBase = '';
+
+  const server = http.createServer(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const rawBody = Buffer.concat(chunks);
+    const fullUrl = localBase + req.url;
+
+    if (req.url === '/media/cover.png' || req.url === '/media/plate.png') {
+      res.writeHead(200, {'Content-Type': 'image/png'});
+      res.end(pngBytes);
+      return;
+    }
+
+    const bodyForSig = req.headers['content-type'] === 'application/octet-stream'
+      ? rawBody.toString('base64')
+      : rawBody.toString('utf8');
+    const expectedSig = createHmac('sha512', secret)
+      .update(`${req.method}\n${fullUrl}\n${req.headers['x-timestamp'] || ''}\n${bodyForSig}`)
+      .digest('hex');
+    if (req.headers['x-signature'] !== expectedSig) {
+      res.writeHead(403, {'X-Verify-Path': '/verify'});
+      res.end('bad signature');
+      return;
+    }
+    if (req.headers['x-client-mode'] !== 'unrestricted' || req.headers['x-client-api'] !== '0.1') {
+      res.writeHead(400);
+      res.end('missing runtime headers');
+      return;
+    }
+
+    if (req.url === '/v2/handshake' && req.method === 'POST') {
+      const env = JSON.parse(rawBody.toString('utf8'));
+      const raw = Buffer.from(env.payload, 'base64');
+      const decipher = createDecipheriv('aes-256-gcm', cipherKey, Buffer.from(env.iv, 'hex'));
+      decipher.setAAD(Buffer.from('orbis-proto-v2', 'utf8'));
+      decipher.setAuthTag(raw.subarray(raw.length - 16));
+      JSON.parse(Buffer.concat([decipher.update(raw.subarray(0, raw.length - 16)), decipher.final()]).toString('utf8'));
+      res.writeHead(302, {Location: '/v2/handshake/done', 'Set-Cookie': 'proto_sid=vm-1; Path=/; HttpOnly'});
+      res.end();
+      return;
+    }
+    if (req.url === '/v2/handshake/done' && req.method === 'GET') {
+      if (!String(req.headers.cookie || '').includes('proto_sid=vm-1')) {
+        res.writeHead(401);
+        res.end();
+        return;
+      }
+      res.writeHead(200, {'Content-Type': 'application/json'});
+      res.end(JSON.stringify({token: 'vm-tok-1', route: '/v2', ttlMs: 600000}));
+      return;
+    }
+    if (req.headers['x-session-token'] !== 'vm-tok-1') {
+      res.writeHead(401);
+      res.end();
+      return;
+    }
+    const work = {id: 'bk-1', title: '海风协议集', cover: localBase + '/media/cover.png', authors: ['示例作者']};
+    if (req.url === '/v2/latest?page=1' && req.method === 'GET') {
+      res.writeHead(200, {'Content-Type': 'application/json'});
+      res.end(JSON.stringify({items: [work], nextPage: null}));
+      return;
+    }
+    if (req.url === '/v2/search' && req.method === 'PUT') {
+      res.writeHead(200, {'Content-Type': 'application/json'});
+      res.end(JSON.stringify({items: [work], nextPage: null}));
+      return;
+    }
+    if (req.url === '/v2/items/bk-1' && req.method === 'GET') {
+      res.writeHead(200, {'Content-Type': 'application/json'});
+      res.end(JSON.stringify({...work, description: 'VM 实测自定义协议模板'}));
+      return;
+    }
+    if (req.url === '/v2/items/bk-1/chapters?page=1' && req.method === 'GET') {
+      chapterHits++;
+      if (chapterHits === 1) {
+        res.writeHead(503, {'X-Retry-After-Ms': '15'});
+        res.end();
+        return;
+      }
+      res.writeHead(200, {'Content-Type': 'application/json'});
+      res.end(JSON.stringify({items: [{id: 'ch-1', title: '第一章'}], nextPage: null}));
+      return;
+    }
+    if (req.url === '/v2/chapters/read' && req.method === 'POST') {
+      const payload = JSON.parse(rawBody.toString('utf8'));
+      const gz = gzipSync(Buffer.from(JSON.stringify({
+        blocks: [
+          {type: 'paragraph', text: '协议正文：' + payload.chapterId},
+          {type: 'image', url: localBase + '/media/plate.png'},
+        ],
+      }), 'utf8'));
+      res.writeHead(200, {'Content-Type': 'application/octet-stream'});
+      res.end(gz);
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  localBase = `http://127.0.0.1:${server.address().port}`;
+
+  const report = await smokePlugin(fileURLToPath(new URL('../templates/custom-protocol', import.meta.url)), {
+    query: '海风',
+    unrestricted: true,
+    settings: {baseUrl: localBase},
+  });
+  assert.equal(report.passed, true, JSON.stringify(report.stages));
+  assert.equal(report.mode, 'unrestricted');
+  assert.equal(chapterHits, 2);
+  assert.equal(report.stages[2].cover.status, 200);
+  assert.equal(report.stages[3].preview, '协议正文：ch-1');
+  assert.equal(report.stages[3].firstImage.status, 200);
 });

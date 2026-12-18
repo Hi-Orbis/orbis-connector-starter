@@ -39,6 +39,7 @@ mediaType は novel、manga、video、audio のいずれかで、novel-html と 
 - 複数サブドメインの QR ログインは qrLoginPoll.cookiesByOrigin で宣言済みオリジンごとに配布します。cf_*/__cf*/_cfuvid 防御 Cookie や予約ヘッダーは禁止です。
 - 標準 CMS VOD API（/provide/vod/）をラップする場合は $$$ で系統、# と $ で話数を分割し、配信 URL が origins に含まれることを確認して任意で checkUpdate を実装します。jar/spider バイトコードには依存しません。
 - 非サンドボックス / 緩和ネットワークモード（単一プラグイン信頼または全体オフ時のみ有効）では host.http.request の独自メソッド（PUT/DELETE/PATCH/HEAD）、独自ヘッダー、base64 送受信、followRedirects:false、cookieMode:'manual'|'shared'、maxBytes（最大 32 MB）に対応します。ローカル検証には npm run smoke -- plugins/<dir> --unrestricted を使います。
+- 6 グループの汎用 host.* API とテンプレート：host.http に加え、host.storage（get/set+ttlMs/remove/keys/clear、上限 128 キー / 256 KB）、host.crypto の追加 RFC プリミティブ（sha512/hmacSha1/hmacSha512/aesGcmEncrypt/Decrypt/aesCtrEncrypt/Decrypt/gzipCompress/Decompress/zlibDeflate）、host.cookies（get/set/clear）、凍結された host.runtime（platform/apiVersion/unrestricted/userAgent）、キャンセル可能な host.sleep(ms)（0..10000 ms）を提供。独自プロトコルは templates/custom-protocol/ から始められます。
 - 追加機能：ライブ対話（sendDanmaku・liveEmotes・liveDanmaku.emotes・拡張 DanmakuComment）、ネスト返信（postReview の parentId/replyToId/replyToAuthor と Review.replies）、漫画タイル復元（Resource.imageTransform と imageTransform/decodeImage フック）、大規模フィルター（FilterGroup.optionGroups と {keep:true}）。
 - 401 → AUTH_REQUIRED、403 → ACCESS_DENIED（Bot 対策・Cloudflare 確認は承認済み verifyUrl を添付）、404 → NOT_FOUND、429 → RATE_LIMITED。
 

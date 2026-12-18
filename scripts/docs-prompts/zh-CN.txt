@@ -46,6 +46,7 @@ languages 非空。permissions 仅 network；baseUrl 及 mirrors 如有也要匹
 - 扫码登录多子域凭据用 qrLoginPoll.cookiesByOrigin 按已声明 origin 显式分发；禁传 cf_*/__cf*/_cfuvid 防御 Cookie 或保留请求头。
 - 封装标准 CMS VOD 接口（/provide/vod/）时，按 $$$ 拆分线路、按 # 与 $ 拆分剧集，校验播放流域名命中 origins，可配合 checkUpdate 返回更新备注；不依赖 jar/spider 字节码。
 - 非沙箱 / 宽松网络模式（仅单插件信任或全局关闭网络沙箱后生效）支持 host.http.request 自定义方法（PUT/DELETE/PATCH/HEAD）、自定义协议头、base64 载荷、followRedirects:false、cookieMode:'manual'|'shared' 与 maxBytes（最高 32 MB）；本地联调可用 npm run smoke -- plugins/<dir> --unrestricted。
+- 6 组通用 host.* 底层能力与模板：除 host.http 外，还内置 host.storage（get/set+ttlMs/remove/keys/clear，上限 128 键 / 256 KB）、host.crypto 新增 RFC 原语（sha512/hmacSha1/hmacSha512/aesGcmEncrypt/aesGcmDecrypt/aesCtrEncrypt/aesCtrDecrypt/gzipCompress/gzipDecompress/zlibDeflate）、host.cookies（get/set/clear）、host.runtime（冻结只读 platform/apiVersion/unrestricted/userAgent）与 host.sleep(ms)（钳制 0..10000 ms）；自定义协议源可从 templates/custom-protocol/ 起步。
 - 新能力速查：直播互动用 sendDanmaku / liveEmotes / liveDanmaku.emotes 与扩展 DanmakuComment；评论嵌套回复用 postReview(parentId/replyToId/replyToAuthor) 与 Review.replies；漫画重排用 Resource.imageTransform 与 imageTransform/decodeImage；大规模筛选用 FilterGroup.optionGroups 与 {keep:true}。
 - 401 → AUTH_REQUIRED，403 → ACCESS_DENIED（防刷/Cloudflare 挑战可附白名单 verifyUrl），404 → NOT_FOUND，429 → RATE_LIMITED。
 

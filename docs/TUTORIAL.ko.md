@@ -845,6 +845,57 @@ npm run smoke -- ./plugins/my-plugin --query="sea" --no-sandbox --json
 | `bodyEncoding: 'base64'`에서 `BAD_INPUT` | 줄바꿈이나 잘못된 문자가 없는 올바른 Base64 문자열인지 확인하세요 |
 | 큰 응답에서 `maxBytes` 초과 오류 | 비샌드박스 모드 최대치는 `33554432`(32 MB)이며, 더 큰 미디어는 네이티브 다운로더/플레이어 스트리밍에 맡겨야 합니다 |
 
+### 6가지 범용 `host.*` 기본 API와 `custom-protocol` 스캐폴드 템플릿
+
+Orbis 0.1 호스트와 로컬 테스트·점검 도구(`createTestHost`, `scripts/smoke.mjs`)는 아래 **6개 범용 `host.*` 기본 API 그룹**을 1:1로 제공합니다. 브라우저나 Node 전역 객체 없이도 캐시, RFC 서명·암호화, 압축, 쿠키, 런타임 정보 조회, 안전한 백오프 재시도를 깔끔하게 구현할 수 있습니다.
+
+| 기능 그룹 | 주요 메서드 / 속성 | 설명 및 제한 |
+| --- | --- | --- |
+| `host.http` | `host.http.request(req)`(`host.request`와 동일) | 커스텀 HTTP 메서드(`GET`/`POST`/`PUT`/`DELETE`/`PATCH`/`HEAD`), 커스텀 헤더, `followRedirects: false`, `cookieMode`, `base64` 바이너리 송수신, `maxBytes`(비샌드박스 최대 32 MB) |
+| `host.storage` | `get(key)`, `set(key, value, {ttlMs?})`, `remove(key)`, `keys()`, `clear()` | 플러그인별 격리 KV 캐시(`ttlMs` 만료 지원, 한도 **128개 키 / 총 256 KB**) |
+| `host.crypto` | 신규: `sha512`, `hmacSha1`, `hmacSha512`, `aesGcmEncrypt`, `aesGcmDecrypt`, `aesCtrEncrypt`, `aesCtrDecrypt`, `gzipCompress`, `gzipDecompress`, `zlibDeflate` | 표준 RFC 해시·HMAC, AES-128/192/256-GCM(16바이트 인증 태그 포함, `aad` 지원), AES-CTR(16바이트 IV), 2 MiB 출력 상한을 둔 gzip / zlib 압축·해제 |
+| `host.cookies` | `get(url)`, `set(url, cookieHeader)`, `clear(url?)` | 도메인 범위 세션 쿠키 관리(`Set-Cookie` 속성 및 `k=v; ...` 문자열 지원, 플러그인 쿠키 저장소와 동기화). 기본 샌드박스에서는 출처 검증과 방어 쿠키 차단을 유지 |
+| `host.runtime` | 읽기 전용 동결 객체: `platform`, `apiVersion: '0.1'`, `unrestricted`, `userAgent` | 현재 호스트 플랫폼, API 버전, 비샌드박스 완화 모드 활성화 여부, 기본 UA를 동기 반환 |
+| `host.sleep` | `sleep(ms)` | `0..10000` ms 범위로 클램핑되는 취소 가능 대기(취소 시 `CANCELLED` 오류) |
+
+바로 실행할 수 있는 [custom-protocol](../templates/custom-protocol/index.js) 템플릿은 위 6개 그룹을 모두 조합한 중립 예제(암호화 핸드셰이크 + 302 수동 처리 + `host.storage` 토큰/경로 TTL 캐시 + `hmacSha512` 요청 서명 + `gzipDecompress` 응답 해제 + `host.cookies`/`host.runtime`/`host.sleep` 제어 + 403 시 `verifyUrl`이 포함된 `ACCESS_DENIED` 반환)를 제공합니다.
+
+```sh
+# 1. 커스텀 프로토콜 커넥터 스캐폴드 생성
+npm run create -- --template custom-protocol \
+  --id org.example.myproto --name "내 프로토콜 소스" \
+  --origin https://api.example.com --out plugins/my-proto
+
+# 2. 로컬 개발 서버를 대상으로 비샌드박스 4단계 스모크 테스트 실행
+npm run smoke -- plugins/my-proto --query="sea" --unrestricted \
+  --settings='{"baseUrl":"http://127.0.0.1:8080"}'
+```
+
+```js
+// 6개 host.* 기본 API 조합 예시(중립 예제 도메인, Node/브라우저 전역 미사용)
+const mode = host.runtime.unrestricted ? 'unrestricted' : 'sandbox';
+let token = await host.storage.get('proto:token');
+if (!token) {
+  const iv = Array.from(new Uint8Array(host.random(12)), b => b.toString(16).padStart(2, '0')).join('');
+  const sealed = await host.crypto.aesGcmEncrypt({
+    key: '0123456789abcdef0123456789abcdef', iv, ivEncoding: 'hex', aad: 'proto-v2',
+    data: JSON.stringify({platform: host.runtime.platform, mode}),
+  });
+  const sig = await host.crypto.hmacSha512('example-secret', sealed, 'hex');
+  const res = await host.http.request({
+    url: 'https://api.example.com/v2/handshake', method: 'POST',
+    headers: {'X-Signature': sig, 'User-Agent': host.runtime.userAgent},
+    body: sealed, followRedirects: false, cookieMode: 'manual',
+  });
+  if (res.setCookies?.[0]) await host.cookies.set('https://api.example.com', res.setCookies[0]);
+  token = JSON.parse(res.body).token;
+  await host.storage.set('proto:token', token, {ttlMs: 300_000});
+}
+await host.sleep(20);
+const compressed = await host.crypto.gzipCompress('{"ok":true}');
+const restored = await host.crypto.gzipDecompress(compressed);
+```
+
 ### 이번 릴리스 신규 프로토콜 요약: 라이브 상호작용, 중첩 답글, 만화 타일 복원, 대규모 필터
 
 | 기능 영역 | 추가된 타입 / 메서드 / 필드 | 용도 |

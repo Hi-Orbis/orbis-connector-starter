@@ -7,7 +7,7 @@ import {pathToFileURL} from 'node:url';
 import {parseArgs} from 'node:util';
 import vm from 'node:vm';
 import {validatePackageFiles} from '../market/package.mjs';
-import {createTestHost} from '../sdk/host-helpers.mjs';
+import {createCookieStore, createTestHost} from '../sdk/host-helpers.mjs';
 import {originMatches, unrestrictedUrlMatches, validateMethods, validateResource, validateResult} from '../sdk/validate.mjs';
 
 const USAGE = [
@@ -188,36 +188,17 @@ function createLiveHost({
     },
   };
   const accountHeaders = Boolean(manifest.features?.includes('account'));
-  const cookieJar = new Map(); // scopeKey -> Map<name, value>
-  const storageMap = new Map();
+  const allowed = url => unrestricted
+    ? unrestrictedUrlMatches(url)
+    : typeof url === 'string' && URL.canParse(url) && originMatches(effectiveManifest.permissions.network.origins, url);
+  const cookieStore = createCookieStore({allowed, unrestricted});
   let requestCount = 0;
-
-  function loadCookies(scopeKey) {
-    const bag = cookieJar.get(scopeKey);
-    if (!bag || bag.size === 0) return '';
-    return [...bag.entries()].map(([k, v]) => `${k}=${v}`).join('; ');
-  }
+  let stageController = null;
 
   function extractSetCookies(res) {
     return typeof res.headers.getSetCookie === 'function'
       ? res.headers.getSetCookie()
       : (res.headers.get('set-cookie') ? [res.headers.get('set-cookie')] : []);
-  }
-
-  function saveCookies(scopeKey, rawList) {
-    if (!rawList.length) return;
-    let bag = cookieJar.get(scopeKey);
-    if (!bag) { bag = new Map(); cookieJar.set(scopeKey, bag); }
-    for (const line of rawList) {
-      const first = String(line).split(';')[0] || '';
-      const eq = first.indexOf('=');
-      if (eq <= 0) continue;
-      const name = first.slice(0, eq).trim();
-      const val = first.slice(eq + 1).trim();
-      if (!name || (!unrestricted && /^(__cf|cf_|_cfuvid)/i.test(name))) continue;
-      if (!val) bag.delete(name);
-      else bag.set(name, val);
-    }
   }
 
   async function doFetch(url, options) {
@@ -325,7 +306,6 @@ function createLiveHost({
         throw baseHost.error('PERMISSION_DENIED', '域名未在 manifest.permissions.network.origins 中授权：' + currentUrl);
       }
       const origin = new URL(currentUrl).origin;
-      const scopeKey = cookieMode === 'shared' ? '__shared__' : origin;
       let hdrs;
       if (origin === initialOrigin) {
         hdrs = {...reqHeaders};
@@ -343,7 +323,7 @@ function createLiveHost({
       }
       if (cookieMode !== 'manual') {
         const hasCookie = Object.keys(hdrs).some(k => k.toLowerCase() === 'cookie');
-        const combined = combineCookieStrings(defaultCookie, loadCookies(scopeKey));
+        const combined = combineCookieStrings(defaultCookie, cookieStore.readForRequest(currentUrl, cookieMode));
         if (combined && !hasCookie) {
           hdrs['Cookie'] = combined;
         }
@@ -366,7 +346,7 @@ function createLiveHost({
 
       const setCookies = extractSetCookies(res);
       if (cookieMode !== 'manual') {
-        saveCookies(scopeKey, setCookies);
+        cookieStore.ingestResponse(currentUrl, cookieMode, setCookies);
       }
 
       if ([301, 302, 303, 307, 308].includes(res.status) && followRedirects) {
@@ -405,26 +385,36 @@ function createLiveHost({
     manifest: effectiveManifest,
     unrestricted,
     manageCookies: false,
+    cookieStore,
+    runtime: {platform: 'node', userAgent: 'Orbis-Connector-Host/0.1'},
+    getSignal: () => stageController?.signal,
     async request(input) {
       return performHttp(input);
     },
   });
 
-  // Expose exact Orbis Host API plus read-only settings/storage helpers for compatibility.
+  // Expose full Orbis Host API (http, storage, crypto, cookies, runtime, sleep, html, charset) plus frozen settings.
   const host = {
     ...baseHost,
     settings: Object.freeze({...settings}),
-    storage: {
-      async get(key) { return storageMap.get(String(key)) ?? null; },
-      async set(key, value) { storageMap.set(String(key), String(value)); },
-      async remove(key) { storageMap.delete(String(key)); },
-    },
   };
 
   return {
     host,
     effectiveManifest,
     resetCounter() { requestCount = 0; },
+    beginStage(externalSignal) {
+      stageController?.abort();
+      stageController = new AbortController();
+      if (externalSignal) {
+        if (externalSignal.aborted) stageController.abort();
+        else externalSignal.addEventListener('abort', () => stageController?.abort(), {once: true});
+      }
+    },
+    endStage() {
+      stageController?.abort();
+      stageController = null;
+    },
     async probeResource(resource, {mediaKind = 'image', hls = false} = {}) {
       validateResource(resource, effectiveManifest, {stream: mediaKind === 'stream', unrestricted});
       const ebook = mediaKind === 'epub' || mediaKind === 'txt';
@@ -499,6 +489,7 @@ export async function smokePlugin(pluginDir, options = {}) {
 
   async function runStage(id, title, fn) {
     const t0 = Date.now();
+    runtime?.beginStage(options.signal);
     try {
       const detail = await fn();
       const stage = {id, title, status: 'passed', latencyMs: Date.now() - t0, ...detail};
@@ -515,6 +506,8 @@ export async function smokePlugin(pluginDir, options = {}) {
       };
       stages.push(stage);
       return stage;
+    } finally {
+      runtime?.endStage();
     }
   }
 
@@ -532,6 +525,7 @@ export async function smokePlugin(pluginDir, options = {}) {
       manifest, extraOrigins, settings: userSettings, timeoutMs, fetchImpl,
       unrestricted, defaultHeaders, defaultCookie,
     });
+    runtime.beginStage(options.signal);
     plugin = validateMethods(await instantiateInSandbox(sourceText, join(dir, 'index.js'), runtime.host), manifest);
 
     let settingsCount = 0;
@@ -548,10 +542,12 @@ export async function smokePlugin(pluginDir, options = {}) {
       // Rebuild host if default/user settings introduced any HTTPS origin
       const mergedOrigins = extractOriginsFromSettings(effectiveSettings);
       if (mergedOrigins.length > extraOrigins.length) {
+        runtime.endStage();
         runtime = createLiveHost({
           manifest, extraOrigins: mergedOrigins, settings: effectiveSettings, timeoutMs, fetchImpl,
           unrestricted, defaultHeaders, defaultCookie,
         });
+        runtime.beginStage(options.signal);
         plugin = validateMethods(await instantiateInSandbox(sourceText, join(dir, 'index.js'), runtime.host), manifest);
       }
     }

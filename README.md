@@ -14,7 +14,7 @@
 
 [在线开发手册](https://hi-orbis.github.io/orbis-connector-starter/?lang=zh-CN) · [Orbis 应用官网](https://orbis.4-ox.com/?lang=zh-CN) · [AI 上下文](https://hi-orbis.github.io/orbis-connector-starter/llms-full.txt) · [公版示范源](https://hi-orbis.github.io/orbis-connector-starter/index.json) · [安全与合规](SECURITY.md)
 
-把你有权访问的书库、音视频目录或自建服务接入 Orbis。这个独立工具包包含 6 种连接器模板、离线测试宿主和可自托管的订阅构建工具。连接器只提供数据；阅读、播放和进度由 Orbis 管理。
+把你有权访问的书库、音视频目录或自建服务接入 Orbis。这个独立工具包包含 7 种连接器模板（含 `custom-protocol` 自定义协议模板）、完整 6 组 `host.*` 离线测试宿主和可自托管的订阅构建工具。连接器只提供数据；阅读、播放和进度由 Orbis 管理。
 
 ## 在 Orbis 中订阅与安装（免费订阅源目录）
 
@@ -42,7 +42,7 @@ https://hi-orbis.github.io/orbis-connector-starter/index.json
 
 | 我想做什么 | 从这里开始 |
 | --- | --- |
-| 10 分钟跑通第一条内容 | [六种模板与快速上手](docs/TUTORIAL.md#start) · [按需能力表](docs/TUTORIAL.md#features) |
+| 10 分钟跑通第一条内容 | [七种模板与快速上手](docs/TUTORIAL.md#start) · [按需能力表](docs/TUTORIAL.md#features) |
 | 读取网页或 API | [选择器、JSON、SSR 与 GBK](docs/TUTORIAL.md#data) |
 | 接入账号与播放 | [WebView、扫码与安全验证抽屉](docs/TUTORIAL.md#login) · [镜像、多线路、直播与竖屏视频](docs/TUTORIAL.md#lines) · [加密与同步歌词](docs/TUTORIAL.md#lyrics) |
 | 验证和分发 | [测试与排错](docs/TUTORIAL.md#test) · [发布订阅](docs/TUTORIAL.md#publish) · [单文件 .js 兼容](docs/TUTORIAL.md#compat) · [标准 CMS VOD 与纯数据清单](docs/TUTORIAL.md#cms-vod) · [非沙箱模式与自建请求规范](docs/TUTORIAL.md#unrestricted) |
@@ -58,6 +58,7 @@ SDK 代码、模板与开发手册以 [MIT](LICENSE) 协议开源；Orbis 名称
 | 整本 EPUB / TXT 书库 | [novel-ebook](templates/novel-ebook/index.js) | 每个版本一个目录项，`read` 返回 `kind: 'ebook'`，原生阅读器打开文件 |
 | 逐页图片 | [manga](templates/manga/index.js) | 按页阅读 |
 | 视频、直播或音频流 | [video](templates/video/index.js) 或 [audio](templates/audio/index.js) | 按集、直播间或曲目播放，支持实时弹幕与竖屏剧场流 |
+| 自定义协议 / 签名加密 API | [custom-protocol](templates/custom-protocol/index.js) | 示范 6 组 `host.*` 底层能力（`http`/`storage`/`crypto`/`cookies`/`runtime`/`sleep`）与可见 WebView 验证 |
 
 在本目录用 Node.js 20 或更新版本执行，无需安装 npm 依赖。先换成获授权的 HTTPS 域名；示例地址没有线上服务。
 

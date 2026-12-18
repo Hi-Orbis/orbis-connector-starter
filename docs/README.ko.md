@@ -14,7 +14,7 @@
 
 [개발자 노트](https://hi-orbis.github.io/orbis-connector-starter/?lang=ko) · [Orbis 공식 사이트](https://orbis.4-ox.com/?lang=ko) · [AI 참고 자료](https://hi-orbis.github.io/orbis-connector-starter/llms-full-ko.txt) · [퍼블릭 도메인 예제](https://hi-orbis.github.io/orbis-connector-starter/index.json) · [보안](../SECURITY.md)
 
-이용 권한이 있는 전자 도서관, 미디어 카탈로그 또는 직접 운영하는 서버를 Orbis에 연결하세요. 이 독립형 SDK에는 템플릿 6종, 오프라인 테스트 호스트, 구독 목록 배포 도구가 들어 있습니다. 커넥터는 데이터를 제공하고 Orbis는 읽기, 재생, 진행 상황을 관리합니다.
+이용 권한이 있는 전자 도서관, 미디어 카탈로그 또는 직접 운영하는 서버를 Orbis에 연결하세요. 이 독립형 SDK에는 템플릿 7종(`custom-protocol` 포함), 6개 `host.*` 기본 API 그룹을 갖춘 오프라인 테스트 호스트, 구독 목록 배포 도구가 들어 있습니다. 커넥터는 데이터를 제공하고 Orbis는 읽기, 재생, 진행 상황을 관리합니다.
 
 ## Orbis에서 목록 구독 및 설치하기
 
@@ -42,7 +42,7 @@ https://hi-orbis.github.io/orbis-connector-starter/index.json
 
 | 목표 | 참고 자료 |
 | --- | --- |
-| 10분 안에 첫 작품 열기 | [템플릿 6종과 빠른 시작](https://hi-orbis.github.io/orbis-connector-starter/?lang=ko#start) · [기능표](https://hi-orbis.github.io/orbis-connector-starter/?lang=ko#features) |
+| 10분 안에 첫 작품 열기 | [템플릿 7종과 빠른 시작](https://hi-orbis.github.io/orbis-connector-starter/?lang=ko#start) · [기능표](https://hi-orbis.github.io/orbis-connector-starter/?lang=ko#features) |
 | 웹 페이지 또는 API 읽기 | [선택자, JSON, SSR, GBK](https://hi-orbis.github.io/orbis-connector-starter/?lang=ko#data) |
 | 로그인 및 재생 구현 | [WebView·QR·보안 검증 서랍](https://hi-orbis.github.io/orbis-connector-starter/?lang=ko#login) · [미러·라이브·세로 영상](https://hi-orbis.github.io/orbis-connector-starter/?lang=ko#lines) · [암호화와 동기화 가사](https://hi-orbis.github.io/orbis-connector-starter/?lang=ko#lyrics) |
 | 테스트 및 배포 | [테스트와 문제 해결](https://hi-orbis.github.io/orbis-connector-starter/?lang=ko#test) · [목록 게시](https://hi-orbis.github.io/orbis-connector-starter/?lang=ko#publish) · [단일 .js 파일 호환성](https://hi-orbis.github.io/orbis-connector-starter/?lang=ko#compat) · [표준 CMS VOD 및 순수 데이터 매니페스트](https://hi-orbis.github.io/orbis-connector-starter/?lang=ko#cms-vod) · [비샌드박스 및 사용자 지정 요청 가이드](https://hi-orbis.github.io/orbis-connector-starter/?lang=ko#unrestricted) |
@@ -58,6 +58,7 @@ SDK 코드, 템플릿 및 개발자 가이드는 [MIT 라이선스](../LICENSE)�
 | 책 한 권 단위의 EPUB / TXT | [novel-ebook](../templates/novel-ebook/index.js) | 판본마다 목차 항목 생성. `read`가 `kind: 'ebook'`을 반환하면 내장 리더로 파일 열기 |
 | 페이지별 이미지 | [manga](../templates/manga/index.js) | 페이지 순서대로 읽기 |
 | 동영상·라이브·오디오 스트림 | [video](../templates/video/index.js) 또는 [audio](../templates/audio/index.js) | 에피소드, 실시간 탄막·세로 영상 지원 라이브 또는 곡별 재생 |
+| 커스텀 프로토콜 / 서명·암호화 API | [custom-protocol](../templates/custom-protocol/index.js) | 6개 `host.*` 기본 API(`http`/`storage`/`crypto`/`cookies`/`runtime`/`sleep`)와 가시 WebView 검증 시연 |
 
 저장소 루트에서 Node.js 20 이상으로 실행하세요. npm 패키지를 따로 설치할 필요가 없습니다. 예제 주소에서는 실제 서비스를 제공하지 않으므로 권한을 받은 HTTPS 출처로 바꿉니다.
 

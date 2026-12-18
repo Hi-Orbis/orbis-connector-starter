@@ -1,7 +1,7 @@
 import {createFixtureHtml} from './fixture-html.mjs';
 import {browserUrlMatches, originMatches, unrestrictedUrlMatches} from './validate.mjs';
 import {createHash, createHmac, createCipheriv, createDecipheriv, randomBytes} from 'node:crypto';
-import {inflateSync, inflateRawSync} from 'node:zlib';
+import {deflateSync, gunzipSync, gzipSync, inflateRawSync, inflateSync} from 'node:zlib';
 
 // ICU exposes a decoder but not a GBK encoder. Invert its byte tables lazily:
 // no vendored mapping file and no dependency on a system iconv executable.
@@ -72,7 +72,13 @@ function digestEncoding(encoding) {
   if (!['hex', 'base64', 'base64url'].includes(encoding)) throw Error();
   return encoding;
 }
+function encodeBytes(bytes, encoding) {
+  if (encoding === 'utf8') return cryptoUtf8(bytes);
+  if (encoding === 'base64' || encoding === 'hex') return bytes.toString(encoding);
+  throw Error();
+}
 function aes(input, encrypt) {
+  if (!input || typeof input !== 'object') throw Error();
   const {mode, keyEncoding = 'utf8', ivEncoding = 'utf8',
     dataEncoding = encrypt ? 'utf8' : 'base64',
     outputEncoding = encrypt ? 'base64' : 'utf8'} = input;
@@ -84,7 +90,57 @@ function aes(input, encrypt) {
   if (![16, 24, 32].includes(key.length) || (iv && iv.length !== 16)) throw Error();
   const cipher = (encrypt ? createCipheriv : createDecipheriv)('aes-' + key.length * 8 + '-' + mode, key, iv);
   const out = Buffer.concat([cipher.update(cryptoBytes(input.data, dataEncoding)), cipher.final()]);
-  return outputEncoding === 'utf8' ? cryptoUtf8(out) : out.toString(outputEncoding);
+  return encodeBytes(out, outputEncoding);
+}
+function aesGcm(input, encrypt) {
+  if (!input || typeof input !== 'object') throw Error();
+  const {keyEncoding = 'utf8', ivEncoding = input.nonceEncoding ?? 'utf8', aadEncoding = 'utf8',
+    dataEncoding = encrypt ? 'utf8' : 'base64',
+    outputEncoding = encrypt ? 'base64' : 'utf8'} = input;
+  if (!(encrypt ? ['utf8', 'hex', 'base64'] : ['hex', 'base64']).includes(dataEncoding) ||
+      !(encrypt ? ['base64', 'hex'] : ['utf8', 'base64', 'hex']).includes(outputEncoding)) throw Error();
+  const key = cryptoBytes(input.key, keyEncoding);
+  const iv = cryptoBytes(input.iv ?? input.nonce, ivEncoding);
+  if (![16, 24, 32].includes(key.length) || iv.length < 12 || iv.length > 64) throw Error();
+  const alg = 'aes-' + key.length * 8 + '-gcm';
+  if (encrypt) {
+    const cipher = createCipheriv(alg, key, iv, {authTagLength: 16});
+    if (input.aad !== undefined) cipher.setAAD(cryptoBytes(input.aad, aadEncoding));
+    const body = Buffer.concat([cipher.update(cryptoBytes(input.data, dataEncoding)), cipher.final()]);
+    return encodeBytes(Buffer.concat([body, cipher.getAuthTag()]), outputEncoding);
+  }
+  const raw = cryptoBytes(input.data, dataEncoding);
+  let ciphertext, tag;
+  if (input.tag !== undefined) {
+    const tagEncoding = input.tagEncoding ?? dataEncoding;
+    if (!['hex', 'base64'].includes(tagEncoding)) throw Error();
+    tag = cryptoBytes(input.tag, tagEncoding);
+    if (tag.length < 12 || tag.length > 16) throw Error();
+    ciphertext = raw;
+  } else {
+    if (raw.length < 16) throw Error();
+    ciphertext = raw.subarray(0, raw.length - 16);
+    tag = raw.subarray(raw.length - 16);
+  }
+  const decipher = createDecipheriv(alg, key, iv, {authTagLength: tag.length});
+  if (input.aad !== undefined) decipher.setAAD(cryptoBytes(input.aad, aadEncoding));
+  decipher.setAuthTag(tag);
+  const out = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+  return encodeBytes(out, outputEncoding);
+}
+function aesCtr(input, encrypt) {
+  if (!input || typeof input !== 'object') throw Error();
+  const {keyEncoding = 'utf8', ivEncoding = 'utf8',
+    dataEncoding = encrypt ? 'utf8' : 'base64',
+    outputEncoding = encrypt ? 'base64' : 'utf8'} = input;
+  if (!(encrypt ? ['utf8', 'hex', 'base64'] : ['hex', 'base64']).includes(dataEncoding) ||
+      !(encrypt ? ['base64', 'hex'] : ['utf8', 'base64', 'hex']).includes(outputEncoding)) throw Error();
+  const key = cryptoBytes(input.key, keyEncoding);
+  const iv = cryptoBytes(input.iv, ivEncoding);
+  if (![16, 24, 32].includes(key.length) || iv.length !== 16) throw Error();
+  const cipher = (encrypt ? createCipheriv : createDecipheriv)('aes-' + key.length * 8 + '-ctr', key, iv);
+  const out = Buffer.concat([cipher.update(cryptoBytes(input.data, dataEncoding)), cipher.final()]);
+  return encodeBytes(out, outputEncoding);
 }
 function modPow({messageHex, exponentHex, modulusHex, padHexLength = 0}) {
   const read = hex => {
@@ -101,7 +157,7 @@ function modPow({messageHex, exponentHex, modulusHex, padHexLength = 0}) {
   }
   return acc.toString(16).padStart(padHexLength, '0');
 }
-function inflate(text, krc = false) {
+function inflate(text, krc = false, outputEncoding = 'utf8') {
   let data = cryptoBytes(text, 'base64');
   if (krc) {
     if (data.subarray(0, 4).toString('latin1') === 'krc1') data = data.subarray(4);
@@ -113,20 +169,30 @@ function inflate(text, krc = false) {
     if (krc || cause.code !== 'Z_DATA_ERROR') throw cause;
     output = inflateRawSync(data, inflateOptions);
   }
-  return cryptoUtf8(output);
+  return encodeBytes(output, outputEncoding);
 }
 const cryptoMethods = {
   md5: text => createHash('md5').update(cryptoText(text)).digest('hex'),
   sha1: text => createHash('sha1').update(cryptoText(text)).digest('hex'),
   sha256: (text, encoding = 'hex') => createHash('sha256').update(cryptoText(text)).digest(digestEncoding(encoding)),
+  sha512: (text, encoding = 'hex') => createHash('sha512').update(cryptoText(text)).digest(digestEncoding(encoding)),
+  hmacSha1: (key, text, encoding = 'hex') => createHmac('sha1', cryptoText(key)).update(cryptoText(text)).digest(digestEncoding(encoding)),
   hmacSha256: (key, text, encoding = 'hex') => createHmac('sha256', cryptoText(key)).update(cryptoText(text)).digest(digestEncoding(encoding)),
+  hmacSha512: (key, text, encoding = 'hex') => createHmac('sha512', cryptoText(key)).update(cryptoText(text)).digest(digestEncoding(encoding)),
   base64Encode: text => Buffer.from(cryptoText(text)).toString('base64'),
   base64Decode: text => cryptoUtf8(cryptoBytes(text, 'base64')),
   aesEncrypt: input => aes(input, true),
   aesDecrypt: input => aes(input, false),
+  aesGcmEncrypt: input => aesGcm(input, true),
+  aesGcmDecrypt: input => aesGcm(input, false),
+  aesCtrEncrypt: input => aesCtr(input, true),
+  aesCtrDecrypt: input => aesCtr(input, false),
   rsaModPow: modPow,
-  zlibInflate: inflate,
-  krcDecode: text => inflate(text, true),
+  gzipCompress: (data, inputEncoding = 'utf8') => gzipSync(cryptoBytes(data, inputEncoding)).toString('base64'),
+  gzipDecompress: (text, outputEncoding = 'utf8') => encodeBytes(gunzipSync(cryptoBytes(text, 'base64'), inflateOptions), outputEncoding),
+  zlibDeflate: (data, inputEncoding = 'utf8') => deflateSync(cryptoBytes(data, inputEncoding)).toString('base64'),
+  zlibInflate: (text, outputEncoding = 'utf8') => inflate(text, false, outputEncoding),
+  krcDecode: text => inflate(text, true, 'utf8'),
 };
 function checkCharset(charset) {
   if (!['utf-8', 'gbk', 'gb18030', 'latin1'].includes(charset)) throw error('BAD_INPUT', '未知字符集：' + charset);
@@ -145,6 +211,12 @@ const UNRESTRICTED_METHODS = new Set(['GET', 'POST', 'PUT', 'DELETE', 'PATCH', '
 const HEADER_TOKEN = /^[a-z0-9!#$%&'*+.^_`|~-]+$/i;
 const FORBIDDEN_UNRESTRICTED_HEADERS = new Set(['host', 'connection', 'content-length', 'transfer-encoding']);
 const MAX_UNRESTRICTED_BYTES = 32 * 1024 * 1024;
+const MAX_STORAGE_KEYS = 128;
+const MAX_STORAGE_BYTES = 256 * 1024;
+const MAX_STORAGE_KEY_BYTES = 256;
+const MAX_SLEEP_MS = 10000;
+const COOKIE_ATTRS = new Set(['path', 'domain', 'expires', 'max-age', 'secure', 'httponly', 'samesite', 'priority', 'partitioned']);
+const DEFENSE_COOKIE = /^(__cf|cf_|_cfuvid)/i;
 
 function extractSetCookies(response) {
   if (Array.isArray(response?.setCookies)) return response.setCookies.map(String);
@@ -156,26 +228,230 @@ function extractSetCookies(response) {
   return [];
 }
 
-function storeCookies(jar, scopeKey, setCookies) {
-  if (!setCookies.length) return;
-  let bag = jar.get(scopeKey);
-  if (!bag) { bag = new Map(); jar.set(scopeKey, bag); }
-  for (const line of setCookies) {
-    const first = String(line).split(';')[0] || '';
-    const eq = first.indexOf('=');
-    if (eq <= 0) continue;
-    const name = first.slice(0, eq).trim();
-    const val = first.slice(eq + 1).trim();
-    if (!name) continue;
-    if (!val) bag.delete(name);
-    else bag.set(name, val);
+function createStorage({now = Date.now} = {}) {
+  const entries = new Map(); // key -> {value, bytes, expiresAt}
+  let totalBytes = 0;
+
+  function prune() {
+    const t = now();
+    for (const [k, entry] of entries) {
+      if (entry.expiresAt !== null && t >= entry.expiresAt) {
+        entries.delete(k);
+        totalBytes -= entry.bytes;
+      }
+    }
   }
+
+  function checkKey(key) {
+    if (typeof key !== 'string' || key.length === 0 || Buffer.byteLength(key, 'utf8') > MAX_STORAGE_KEY_BYTES) {
+      throw error('BAD_INPUT', '存储键名必须为 1–256 字节的非空字符串');
+    }
+  }
+
+  return {
+    async get(key) {
+      checkKey(key);
+      prune();
+      return entries.get(key)?.value ?? null;
+    },
+    async set(key, value, options) {
+      checkKey(key);
+      if (typeof value !== 'string') throw error('BAD_INPUT', '存储值必须是字符串');
+      let expiresAt = null;
+      if (options !== undefined) {
+        if (!options || typeof options !== 'object' || Array.isArray(options)) {
+          throw error('BAD_INPUT', '存储选项必须是对象');
+        }
+        if (options.ttlMs !== undefined) {
+          if (typeof options.ttlMs !== 'number' || !Number.isFinite(options.ttlMs) || options.ttlMs < 0) {
+            throw error('BAD_INPUT', 'ttlMs 必须是非负有限数字');
+          }
+          expiresAt = now() + options.ttlMs;
+        }
+      }
+      prune();
+      const prev = entries.get(key);
+      if (expiresAt !== null && now() >= expiresAt) {
+        if (prev) {
+          entries.delete(key);
+          totalBytes -= prev.bytes;
+        }
+        return;
+      }
+      const nextBytes = Buffer.byteLength(key, 'utf8') + Buffer.byteLength(value, 'utf8');
+      const projectedKeys = prev ? entries.size : entries.size + 1;
+      const projectedBytes = totalBytes - (prev?.bytes ?? 0) + nextBytes;
+      if (projectedKeys > MAX_STORAGE_KEYS) {
+        throw error('BAD_INPUT', '存储键数量超出 128 个上限');
+      }
+      if (projectedBytes > MAX_STORAGE_BYTES) {
+        throw error('BAD_INPUT', '存储总大小超出 256 KB 上限');
+      }
+      entries.set(key, {value, bytes: nextBytes, expiresAt});
+      totalBytes = projectedBytes;
+    },
+    async remove(key) {
+      checkKey(key);
+      prune();
+      const prev = entries.get(key);
+      if (prev) {
+        entries.delete(key);
+        totalBytes -= prev.bytes;
+      }
+    },
+    async keys() {
+      prune();
+      return [...entries.keys()];
+    },
+    async clear() {
+      entries.clear();
+      totalBytes = 0;
+    },
+  };
 }
 
-function readCookies(jar, scopeKey) {
-  const bag = jar.get(scopeKey);
-  if (!bag || bag.size === 0) return '';
-  return [...bag.entries()].map(([k, v]) => `${k}=${v}`).join('; ');
+export function createCookieStore({allowed, unrestricted = false, now = Date.now} = {}) {
+  const entries = new Map(); // `${scope}|${domain}|${name}` -> {scope, domain, hostOnly, name, value, expiresAt}
+
+  function prune() {
+    const t = now();
+    for (const [key, entry] of entries) {
+      if (entry.expiresAt !== null && t >= entry.expiresAt) entries.delete(key);
+    }
+  }
+
+  function domainMatches(host, entry) {
+    if (entry.hostOnly) return host === entry.domain;
+    return host === entry.domain || host.endsWith('.' + entry.domain);
+  }
+
+  function parseHost(url) {
+    if (typeof url !== 'string' || !allowed(url)) {
+      throw error('PERMISSION_DENIED', unrestricted ? '仅允许合法的 http(s) 地址' : '域名未获授权');
+    }
+    return new URL(url).hostname.toLowerCase();
+  }
+
+  function ingestHeader(host, cookieHeader, {scope = 'default', rejectDefense = false} = {}) {
+    if (typeof cookieHeader !== 'string' || /[\r\n\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(cookieHeader)) {
+      throw error('BAD_INPUT', 'Cookie 字符串无效');
+    }
+    const parts = cookieHeader.split(';').map(s => s.trim()).filter(Boolean);
+    if (!parts.length) return;
+    const isSetCookie = parts.slice(1).some(part => {
+      const eq = part.indexOf('=');
+      const attr = (eq >= 0 ? part.slice(0, eq) : part).trim().toLowerCase();
+      return COOKIE_ATTRS.has(attr);
+    });
+    if (isSetCookie || parts.length === 1) {
+      const eq = parts[0].indexOf('=');
+      if (eq <= 0) return;
+      const name = parts[0].slice(0, eq).trim();
+      const value = parts[0].slice(eq + 1).trim();
+      if (!name) return;
+      if (!unrestricted && DEFENSE_COOKIE.test(name)) {
+        if (rejectDefense) throw error('PERMISSION_DENIED', '默认沙箱模式不允许写入防御 Cookie：' + name);
+        return;
+      }
+      let targetDomain = host;
+      let hostOnly = true;
+      let expiresAt = null;
+      let maxAgeSet = false;
+      for (const attrPart of parts.slice(1)) {
+        const idx = attrPart.indexOf('=');
+        const attrName = (idx >= 0 ? attrPart.slice(0, idx) : attrPart).trim().toLowerCase();
+        const attrVal = idx >= 0 ? attrPart.slice(idx + 1).trim() : '';
+        if (attrName === 'domain' && attrVal) {
+          const normalized = attrVal.replace(/^\.+/, '').toLowerCase();
+          if (!normalized || (!normalized.includes('.') && normalized !== 'localhost')) return;
+          if (host !== normalized && !host.endsWith('.' + normalized)) return;
+          targetDomain = normalized;
+          hostOnly = false;
+        } else if (attrName === 'max-age' && attrVal) {
+          const seconds = Number(attrVal);
+          if (Number.isFinite(seconds)) {
+            maxAgeSet = true;
+            expiresAt = seconds <= 0 ? 0 : now() + seconds * 1000;
+          }
+        } else if (attrName === 'expires' && attrVal && !maxAgeSet) {
+          const ts = Date.parse(attrVal);
+          if (Number.isFinite(ts)) expiresAt = ts;
+        }
+      }
+      const key = `${scope}|${targetDomain}|${name}`;
+      if (!value || (expiresAt !== null && now() >= expiresAt)) {
+        entries.delete(key);
+      } else {
+        entries.set(key, {scope, domain: targetDomain, hostOnly, name, value, expiresAt});
+      }
+      return;
+    }
+
+    for (const part of parts) {
+      const eq = part.indexOf('=');
+      if (eq <= 0) continue;
+      const name = part.slice(0, eq).trim();
+      const value = part.slice(eq + 1).trim();
+      if (!name) continue;
+      if (!unrestricted && DEFENSE_COOKIE.test(name)) {
+        if (rejectDefense) throw error('PERMISSION_DENIED', '默认沙箱模式不允许写入防御 Cookie：' + name);
+        continue;
+      }
+      const key = `${scope}|${host}|${name}`;
+      if (!value) entries.delete(key);
+      else entries.set(key, {scope, domain: host, hostOnly: true, name, value, expiresAt: null});
+    }
+  }
+
+  function readForHost(host, {scope = 'default', includeShared = false} = {}) {
+    prune();
+    const matched = new Map();
+    const apply = filter => {
+      for (const entry of entries.values()) {
+        if (filter(entry)) matched.set(entry.name, entry.value);
+      }
+    };
+    if (includeShared) {
+      apply(entry => entry.scope === '__shared__');
+    }
+    // Domain cookies first, then exact host-only cookies take precedence.
+    apply(entry => entry.scope === scope && !entry.hostOnly && domainMatches(host, entry));
+    apply(entry => entry.scope === scope && entry.hostOnly && entry.domain === host);
+    return [...matched.entries()].map(([k, v]) => `${k}=${v}`).join('; ');
+  }
+
+  return {
+    api: {
+      async get(url) {
+        return readForHost(parseHost(url));
+      },
+      async set(url, cookieHeader) {
+        ingestHeader(parseHost(url), cookieHeader, {rejectDefense: true});
+      },
+      async clear(url) {
+        if (url === undefined) {
+          entries.clear();
+          return;
+        }
+        const host = parseHost(url);
+        for (const [key, entry] of entries) {
+          if (entry.scope === 'default' && domainMatches(host, entry)) entries.delete(key);
+        }
+      },
+    },
+    readForRequest(url, cookieMode = 'isolated') {
+      const host = new URL(url).hostname.toLowerCase();
+      return readForHost(host, {scope: 'default', includeShared: cookieMode === 'shared'});
+    },
+    ingestResponse(url, cookieMode = 'isolated', setCookies = []) {
+      if (!setCookies.length) return;
+      const host = new URL(url).hostname.toLowerCase();
+      const scope = cookieMode === 'shared' ? '__shared__' : 'default';
+      for (const line of setCookies) {
+        ingestHeader(host, String(line), {scope, rejectDefense: false});
+      }
+    },
+  };
 }
 
 /**
@@ -184,13 +460,56 @@ function readCookies(jar, scopeKey) {
  * Pass the manifest to check request and manual verification URLs against its origins.
  * Set unrestricted: true to simulate Orbis's relaxed / non-sandbox network mode.
  */
-export function createTestHost({request, manifest, unrestricted = false, manageCookies = true} = {}) {
+export function createTestHost({
+  request,
+  manifest,
+  unrestricted = false,
+  manageCookies = true,
+  cookieStore: externalCookieStore,
+  runtime,
+  signal,
+  getSignal,
+  onSleep,
+  now = Date.now,
+} = {}) {
   const allowed = (url, matches = originMatches) => {
     if (unrestricted) return unrestrictedUrlMatches(url);
     return typeof url === 'string' && URL.canParse(url) &&
       matches(manifest?.permissions.network.origins ?? [new URL(url).origin], url);
   };
-  const cookieJar = new Map();
+  const cookieStore = externalCookieStore ?? createCookieStore({allowed, unrestricted, now});
+  const storage = createStorage({now});
+  const runtimeInfo = Object.freeze({
+    platform: String(runtime?.platform ?? 'node'),
+    apiVersion: '0.1',
+    unrestricted: Boolean(unrestricted),
+    userAgent: String(runtime?.userAgent ?? 'Orbis-Connector-Host/0.1'),
+  });
+
+  async function sleep(ms) {
+    if (typeof ms !== 'number' || !Number.isFinite(ms)) {
+      throw error('BAD_INPUT', '休眠毫秒数必须是有效数字');
+    }
+    const delay = Math.min(MAX_SLEEP_MS, Math.max(0, Math.trunc(ms)));
+    const activeSignal = typeof getSignal === 'function' ? getSignal() : signal;
+    if (activeSignal?.aborted) throw error('CANCELLED', '操作已取消');
+    if (typeof onSleep === 'function') {
+      await onSleep(delay, activeSignal);
+      return;
+    }
+    if (delay === 0) return;
+    await new Promise((resolve, reject) => {
+      const onAbort = () => {
+        clearTimeout(timer);
+        reject(error('CANCELLED', '操作已取消'));
+      };
+      const timer = setTimeout(() => {
+        activeSignal?.removeEventListener('abort', onAbort);
+        resolve();
+      }, delay);
+      activeSignal?.addEventListener('abort', onAbort, {once: true});
+    });
+  }
 
   async function hostRequest(input) {
     if (!input || typeof input !== 'object') throw error('BAD_INPUT', '请求参数必须是对象');
@@ -270,13 +589,15 @@ export function createTestHost({request, manifest, unrestricted = false, manageC
     let response;
 
     for (let hop = 0; hop < 6; hop++) {
-      const origin = new URL(currentUrl).origin;
-      const scopeKey = cookieMode === 'shared' ? '__shared__' : origin;
       const effectiveHeaders = {...reqHeaders};
-      if (unrestricted && manageCookies && cookieMode !== 'manual') {
+      let attachedCookie = false;
+      if (manageCookies && cookieMode !== 'manual') {
         const hasCookie = Object.keys(effectiveHeaders).some(k => k.toLowerCase() === 'cookie');
-        const stored = readCookies(cookieJar, scopeKey);
-        if (!hasCookie && stored) effectiveHeaders.Cookie = stored;
+        const stored = cookieStore.readForRequest(currentUrl, cookieMode);
+        if (!hasCookie && stored) {
+          effectiveHeaders.Cookie = stored;
+          attachedCookie = true;
+        }
       }
 
       const callInput = unrestricted
@@ -291,12 +612,14 @@ export function createTestHost({request, manifest, unrestricted = false, manageC
           followRedirects,
           cookieMode,
         }
-        : input;
+        : attachedCookie
+          ? {...input, headers: effectiveHeaders}
+          : input;
 
       response = await request(callInput);
       const setCookies = extractSetCookies(response);
-      if (unrestricted && manageCookies && cookieMode !== 'manual') {
-        storeCookies(cookieJar, scopeKey, setCookies);
+      if (manageCookies && cookieMode !== 'manual') {
+        cookieStore.ingestResponse(currentUrl, cookieMode, setCookies);
       }
 
       const rawHeaders = {};
@@ -383,6 +706,10 @@ export function createTestHost({request, manifest, unrestricted = false, manageC
         return Object.entries(fields).map(([k, v]) => component(k, charset, true) + '=' + component(v, charset, true)).join('&');
       },
     },
+    storage,
+    cookies: cookieStore.api,
+    runtime: runtimeInfo,
+    sleep,
     request: hostRequest,
     http: {request: hostRequest},
   };
@@ -407,9 +734,33 @@ export function createBridgeHost(native) {
     local('fanfan_html', operation, {content, selector, options});
   const charset = (operation, fields) => local('fanfan_charset', operation, fields);
   const crypt = (operation, fields) => local('fanfan_crypto', operation, fields);
+  const storageCall = (operation, fields) => local('fanfan_storage', operation, fields);
+  const cookieCall = (operation, fields) => local('fanfan_cookies', operation, fields);
+  const runtimeInfo = Object.freeze({
+    platform: String(native.runtime?.platform ?? 'unknown'),
+    apiVersion: '0.1',
+    unrestricted: Boolean(native.runtime?.unrestricted),
+    userAgent: String(native.runtime?.userAgent ?? 'Orbis/0.1'),
+  });
   return {
     request, http: {request}, error,
     random: native.random?.bind(native),
+    runtime: runtimeInfo,
+    sleep: async ms => { await local('fanfan_sleep', 'sleep', {ms}); },
+    storage: {
+      get: key => storageCall('get', {key}),
+      set: async (key, value, options) => {
+        await storageCall('set', options ? {key, value, options} : {key, value});
+      },
+      remove: async key => { await storageCall('remove', {key}); },
+      keys: () => storageCall('keys', {}),
+      clear: async () => { await storageCall('clear', {}); },
+    },
+    cookies: {
+      get: url => cookieCall('get', {url}),
+      set: async (url, cookieHeader) => { await cookieCall('set', {url, cookieHeader}); },
+      clear: async url => { await cookieCall('clear', url === undefined ? {} : {url}); },
+    },
     html: {
       select: (content, selector) => html('select', content, selector),
       first: (content, selector) => html('first', content, selector),
@@ -424,13 +775,23 @@ export function createBridgeHost(native) {
       md5: text => crypt('md5', {text}),
       sha1: text => crypt('sha1', {text}),
       sha256: (text, encoding) => crypt('sha256', {text, encoding}),
+      sha512: (text, encoding) => crypt('sha512', {text, encoding}),
+      hmacSha1: (key, text, encoding) => crypt('hmacSha1', {key, text, encoding}),
       hmacSha256: (key, text, encoding) => crypt('hmacSha256', {key, text, encoding}),
+      hmacSha512: (key, text, encoding) => crypt('hmacSha512', {key, text, encoding}),
       base64Encode: text => crypt('base64Encode', {text}),
       base64Decode: text => crypt('base64Decode', {text}),
       aesEncrypt: input => crypt('aesEncrypt', input),
       aesDecrypt: input => crypt('aesDecrypt', input),
+      aesGcmEncrypt: input => crypt('aesGcmEncrypt', input),
+      aesGcmDecrypt: input => crypt('aesGcmDecrypt', input),
+      aesCtrEncrypt: input => crypt('aesCtrEncrypt', input),
+      aesCtrDecrypt: input => crypt('aesCtrDecrypt', input),
       rsaModPow: input => crypt('rsaModPow', input),
-      zlibInflate: text => crypt('zlibInflate', {text}),
+      gzipCompress: (text, inputEncoding) => crypt('gzipCompress', inputEncoding === undefined ? {text} : {text, inputEncoding}),
+      gzipDecompress: (text, outputEncoding) => crypt('gzipDecompress', outputEncoding === undefined ? {text} : {text, outputEncoding}),
+      zlibDeflate: (text, inputEncoding) => crypt('zlibDeflate', inputEncoding === undefined ? {text} : {text, inputEncoding}),
+      zlibInflate: (text, outputEncoding) => crypt('zlibInflate', outputEncoding === undefined ? {text} : {text, outputEncoding}),
       krcDecode: text => crypt('krcDecode', {text}),
     },
   };

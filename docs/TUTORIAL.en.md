@@ -845,6 +845,57 @@ npm run smoke -- ./plugins/my-plugin --query="sea" --no-sandbox --json
 | `BAD_INPUT` with `bodyEncoding: 'base64'` | Verify `body` is valid Base64 with no stray newlines or illegal characters. |
 | Large response hits `maxBytes` | Unrestricted requests accept `maxBytes` up to `33554432` (32 MB); stream larger media files via the native downloader or player. |
 
+### Six general `host.*` capabilities and the `custom-protocol` starter template
+
+Beyond basic HTTP and HTML helpers, the Orbis 0.1 runtime and local test/smoke hosts (`createTestHost` and `scripts/smoke.mjs`) expose **six aligned groups of general `host.*` primitives** so plugins can handle caching, RFC signing/encryption, compression, session cookies, runtime introspection, and polite backoff without any browser or Node globals:
+
+| Capability group | Methods / properties | Behavior & bounds |
+| --- | --- | --- |
+| `host.http` | `host.http.request(req)` (alias of `host.request`) | Custom HTTP methods (`GET`/`POST`/`PUT`/`DELETE`/`PATCH`/`HEAD`), custom headers, `followRedirects: false`, `cookieMode`, `base64` binary payloads, and `maxBytes` (up to 32 MB in unrestricted mode) |
+| `host.storage` | `get(key)`, `set(key, value, {ttlMs?})`, `remove(key)`, `keys()`, `clear()` | Isolated per-plugin key-value store with optional `ttlMs` expiration; quota capped at **128 keys / 256 KiB total** |
+| `host.crypto` | Added `sha512`, `hmacSha1`, `hmacSha512`, `aesGcmEncrypt`, `aesGcmDecrypt`, `aesCtrEncrypt`, `aesCtrDecrypt`, `gzipCompress`, `gzipDecompress`, `zlibDeflate` | Standard RFC digests, HMACs, AES-128/192/256-GCM (16-byte auth tag appended, optional `aad`), AES-CTR (16-byte IV), and gzip/zlib streams bounded at 2 MiB output |
+| `host.cookies` | `get(url)`, `set(url, cookieHeader)`, `clear(url?)` | Domain-scoped session cookie helper supporting `Set-Cookie` attributes and `k=v; ...` pairs, synchronized with the plugin jar; strict sandbox still checks origins and blocks defense cookies |
+| `host.runtime` | Frozen readonly object: `platform`, `apiVersion: '0.1'`, `unrestricted`, `userAgent` | Synchronously reports host platform, API version, whether unrestricted mode is active, and default UA |
+| `host.sleep` | `sleep(ms)` | Cancellable bounded delay clamped to `0..10000` ms for polite short-backoff retries (rejects with `CANCELLED` on abort) |
+
+The ready-to-run [custom-protocol](../templates/custom-protocol/index.js) template demonstrates all six groups together (encrypted handshake + manual 302 redirect + `host.storage` token/route caching with TTL + `hmacSha512` request signing + `gzipDecompress` binary response decoding + `host.cookies` / `host.runtime` / `host.sleep` orchestration + `ACCESS_DENIED` with `verifyUrl` for visible WebView user verification):
+
+```sh
+# 1. Scaffold a custom-protocol connector
+npm run create -- --template custom-protocol \
+  --id org.example.myproto --name "My Protocol Source" \
+  --origin https://api.example.com --out plugins/my-proto
+
+# 2. Run 4-stage unrestricted smoke verification against a local dev server
+npm run smoke -- plugins/my-proto --query="sea" --unrestricted \
+  --settings='{"baseUrl":"http://127.0.0.1:8080"}'
+```
+
+```js
+// Combining all 6 host.* groups (neutral example domain, zero Node/browser globals)
+const mode = host.runtime.unrestricted ? 'unrestricted' : 'sandbox';
+let token = await host.storage.get('proto:token');
+if (!token) {
+  const iv = Array.from(new Uint8Array(host.random(12)), b => b.toString(16).padStart(2, '0')).join('');
+  const sealed = await host.crypto.aesGcmEncrypt({
+    key: '0123456789abcdef0123456789abcdef', iv, ivEncoding: 'hex', aad: 'proto-v2',
+    data: JSON.stringify({platform: host.runtime.platform, mode}),
+  });
+  const sig = await host.crypto.hmacSha512('example-secret', sealed, 'hex');
+  const res = await host.http.request({
+    url: 'https://api.example.com/v2/handshake', method: 'POST',
+    headers: {'X-Signature': sig, 'User-Agent': host.runtime.userAgent},
+    body: sealed, followRedirects: false, cookieMode: 'manual',
+  });
+  if (res.setCookies?.[0]) await host.cookies.set('https://api.example.com', res.setCookies[0]);
+  token = JSON.parse(res.body).token;
+  await host.storage.set('proto:token', token, {ttlMs: 300_000});
+}
+await host.sleep(20);
+const compressed = await host.crypto.gzipCompress('{"ok":true}');
+const restored = await host.crypto.gzipDecompress(compressed);
+```
+
 ### Quick reference for new capabilities: live interaction, nested replies, manga tile transforms, and large-scale filters
 
 | Area | New types / methods / fields | Purpose |
