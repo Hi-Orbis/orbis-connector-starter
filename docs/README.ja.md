@@ -12,19 +12,18 @@
 </p>
 <!-- /github-only -->
 
-[開発者ノート](https://hi-orbis.github.io/orbis-connector-starter/?lang=ja) · [変更履歴 v1.2.0](../CHANGELOG.md) · [Agent Skill](https://hi-orbis.github.io/orbis-connector-starter/?lang=ja#skill) · [Orbis 公式サイト](https://orbis.4-ox.com/?lang=ja) · [AI 用資料](https://hi-orbis.github.io/orbis-connector-starter/llms-full-ja.txt) · [パブリックドメインのサンプル](https://hi-orbis.github.io/orbis-connector-starter/index.json) · [セキュリティ](../SECURITY.md)
+[開発者ノート](https://hi-orbis.github.io/orbis-connector-starter/?lang=ja) · [変更履歴 v1.3.0](../CHANGELOG.md) · [Agent Skill](https://hi-orbis.github.io/orbis-connector-starter/?lang=ja#skill) · [Orbis 公式サイト](https://orbis.4-ox.com/?lang=ja) · [AI 用資料](https://hi-orbis.github.io/orbis-connector-starter/llms-full-ja.txt) · [パブリックドメインのサンプル](https://hi-orbis.github.io/orbis-connector-starter/index.json) · [セキュリティ](../SECURITY.md)
 
-利用許可のある電子図書館、映像・音楽カタログ、評価プラットフォーム、自前のサーバーを Orbis に接続できます。この SDK には 8 種類のテンプレート（ループバック配信プロキシ対応 `custom-protocol` と `rating-provider` を含む）、7 グループの `host.*` 基盤 API（16 MiB 揮発メモリキャッシュ `host.cache`・`sm3`・非整列一括 AES-CTR・`proxy()` を含む）を備えたオフラインテスト用ホスト、配信用カタログのビルドツールが含まれます。コネクターはデータを提供し、閲覧・再生や進捗の管理は Orbis が担います。
+利用許可のある電子図書館、映像・音楽カタログ、評価プラットフォーム、自前のサーバーを Orbis に接続できます。この SDK には 8 種類のテンプレート（ループバック配信プロキシ対応 `custom-protocol` と `rating-provider` を含む）、7 グループの `host.*` 基盤 API（16 MiB 揮発メモリキャッシュ `host.cache`・`sm3`・非整列一括 AES-CTR・`proxy()`・アカウント同期/マルチサブソース分離ハーネスを含む）を備えたオフラインテスト用ホスト、配信用カタログのビルドツールが含まれます。コネクターはデータを提供し、閲覧・再生や進捗の管理は Orbis が担います。
 
 <a id="whats-new"></a>
 
-## 最新アップデート（v1.2.0 · Orbis v0.1.2 対応）
+## 最新アップデート（v1.3.0 · Orbis v0.1.3 対応）
 
-- **汎用ローカルループバック配信プロキシ `proxy()` と `VideoSource.proxy`**：`HEAD` と生 `Range`（`206` レジューム・ランダムシーク）、M3U8 サブパスと `upstream` 透過、`bodyCacheKey` + `releaseAfterSend: true` の送信後自動解放、シーク・切断時の上流リクエスト即時キャンセルに対応。
-- **16 MiB 揮発メモリキャッシュ `host.cache` & `responseCacheKey`**：12 種のゼロコピー切り出し・結合・読み書きプリミティブを追加。大容量レスポンスをホストメモリへ直接書き込みつつ `status`・`byteLength`・`headers`（`content-range`/`content-length`/`accept-ranges` を含む）を保持します。
-- **標準暗号処理の強化 `host.crypto`**：`sm3` を追加し、全ハッシュでバイナリ `inputEncoding` と `cacheKey` をサポート。`aesEncrypt`/`aesDecrypt` に `padding: 'none'`、8/16 バイト IV と非整列 `skipBytes` に対応する一括 `aesCtrEncryptBatch`/`aesCtrDecryptBatch` を追加。
-- **Orbis `v0.1.2` ホスト動作の整合**：マルチソース検索のストリーミング逐次表示、緩和・信頼モードの 1 呼び出しあたりリクエスト上限を 128 へ拡大、リクエスト単位の `timeoutMs` 独立隔離、平文 `http://` のスマート経路選択（`https://` はネイティブ HTTP/2 を維持）、`ratings` 専用プラグインの「発見」ソース一覧からの自動除外。
-- **後方互換性と詳細**：既存の `0.1` プラグインと 100% 後方互換です。新機能を使うプラグインは最低対応バージョンとして **Orbis `v0.1.2+`** を明記してください。詳細は [CHANGELOG.md](../CHANGELOG.md) を参照。
+- **汎用アカウントコレクション・状態同期・項目アクション規約**：`accountCollections` / `mutateCollection`（最大 128 件、ルート `canCreate`、`add`/`remove`/`create`）、`accountSync` / `accountSync:<scope>` + `syncAccountState`（`favorite`/`progress`/`history`/`bookshelf`/`watchLater` 等に対応しプライバシーモードでは自動遮断）、`itemActions` / `runItemAction`（`contextMenu`/`detail`/`player`、15 種許可アイコン、`confirmText`/`confirm` 確認ダイアログ、最大 64 選択肢の `picker`）を追加。
+- **マルチサブソース宣言・認証情報分離とソース切替メタデータ**：`manifest.json` / `loginUi()` に `subSources`（`scopeKey`/`origin`/サブソース別フィールド）を宣言して認証情報を厳格に分離。作品・章に `subSourceId` とソース切替用メタデータ（`sourceName`/`subSource`/`siteName`/`latestChapter`/`chapterCount`/`isComplete`）を標準化。
+- **「発見」の `role: 'line'` 経路連動と検索時多次元フィルター規約**：`settings()` の `role: 'line'` と `optionGroups` で「発見」のライン切替に直結。`search()` の `filter`/`field`/`authorId`/`tagId` 契約を整備し、`sdk/host-helpers.mjs` に `createSubSourceVault()`・`createAccountTestHarness()`、`scripts/smoke.mjs` に対応する検証オプションを追加。
+- **後方互換性と詳細**：既存の `0.1` プラグインと 100% 後方互換です。v1.3.0 の新機能を使うプラグインは **Orbis `v0.1.3+`**（`host.cache`/`sm3`/`proxy()` は `v0.1.2+`）を明記してください。詳細は [CHANGELOG.md](../CHANGELOG.md) を参照。
 
 ## Orbis でカタログを購読し、インストールする
 

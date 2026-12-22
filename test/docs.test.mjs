@@ -80,13 +80,16 @@ test('orbis-plugin-dev Agent Skill files and frontmatter are valid and neutral',
     'host.http.request', 'responseCacheKey', 'host.cache', 'host.storage', 'host.crypto', 'sm3', 'aesCtrDecryptBatch', 'host.cookies',
     'host.html', 'host.charset', 'host.runtime', 'host.sleep', 'host.random', 'host.error',
     'VideoSource.proxy', 'releaseAfterSend', '--proxy-path',
+    'accountCollections', 'mutateCollection', 'accountSync', 'syncAccountState',
+    'itemActions', 'runItemAction', 'subSources', 'subSourceId', 'latestChapter',
+    'createAccountTestHarness', 'createSubSourceVault', '--probe-account-collections',
     'optionGroups', 'imageTransform', 'decodeImage', 'liveDanmaku', 'sendDanmaku', 'liveEmotes',
     'postReview', 'lookupRating', 'loginUi', 'qrLoginPoll', 'verifyUrl',
     'createTestHost', '--unrestricted', '--rating-title', 'npm run pack',
   ]) {
     assert.ok(skillMd.includes(token), `SKILL.md missing ${token}`);
   }
-  for (const token of ['example.com', 'ratings.example.com', 'api.example.com']) {
+  for (const token of ['example.com', 'ratings.example.com', 'api.example.com', 'accountCollections', 'syncAccountState', 'runItemAction', 'subSourceId', 'v1.3.0', 'v0.1.3']) {
     assert.ok(cheatsheet.includes(token), `api-cheatsheet.md missing ${token}`);
   }
 });

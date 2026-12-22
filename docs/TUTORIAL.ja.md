@@ -2,12 +2,11 @@
 
 利用許可のある作品を 1 つ選び、検索して詳細を開き、1 章読むか 1 曲再生してみましょう。ランキング、絞り込み、歌詞やログインの追加はその後です。
 
-> **最新アップデート（SDK v1.2.0 · Orbis `v0.1.2` 対応）**：既存の `0.1` プラグインと 100% 後方互換です。以下の新機能を使うプラグインは **Orbis `v0.1.2+`** 対応を明記してください。詳細は [CHANGELOG.md](../CHANGELOG.md) を参照。
+> **最新アップデート（SDK v1.3.0 · Orbis `v0.1.3` 対応）**：既存の `0.1` プラグインと 100% 後方互換です。以下の v1.3.0 新機能を使うプラグインは **Orbis `v0.1.3+`**（`host.cache`/`sm3`/`proxy()` は `v0.1.2+`）対応を明記してください。詳細は [CHANGELOG.md](../CHANGELOG.md) を参照。
 
-- **ループバック配信プロキシ `proxy()` & `VideoSource.proxy`**：`HEAD`・生 `Range`（`206` シーク・レジューム）、M3U8 サブパスと `upstream` 透過、`bodyCacheKey` + `releaseAfterSend: true` の送信後自動解放、切断時の即時キャンセルに対応。
-- **16 MiB 揮発メモリキャッシュ `host.cache` & `responseCacheKey`**：12 種の切り出し・結合・読み書きプリミティブを追加。大容量レスポンスをホストメモリへ直書きしつつ `status`/`byteLength`/`headers`（`content-range`/`content-length`/`accept-ranges` を含む）を保持。
-- **標準暗号処理の強化 `host.crypto`**：`sm3`、全ハッシュのバイナリ `inputEncoding` / `cacheKey` 対応、`padding: 'none'`、8/16 バイト IV と非整列 `skipBytes` 対応の一括 `aesCtrEncryptBatch`/`aesCtrDecryptBatch` を追加。
-- **Orbis `v0.1.2` ホスト動作の整合**：マルチソース検索の逐次表示、緩和・信頼モード 1 呼び出し上限 128 リクエスト、リクエスト単位の `timeoutMs` 独立隔離、平文 `http://` スマート経路選択（`https://` はネイティブ HTTP/2 維持）、`ratings` 専用プラグインの「発見」自動除外。
+- **汎用アカウントコレクション・状態同期・項目アクション規約**：`accountCollections` / `mutateCollection`、`accountSync` / `accountSync:<scope>` + `syncAccountState`、`itemActions` / `runItemAction`（`confirmText`/`confirm`・15 種許可アイコン・最大 64 選択肢 `picker`・プライバシーモード自動遮断）を追加。
+- **マルチサブソース宣言・認証情報分離とソース切替メタデータ**：`manifest.json` / `loginUi()` で `subSources`（`scopeKey`/`origin`/サブソース別フィールド）を宣言して認証情報を分離。作品・章の `subSourceId` と `sourceName`/`subSource`/`siteName`/`latestChapter`/`chapterCount`/`isComplete` を標準化。
+- **「発見」の `role: 'line'` 経路連動と検索時多次元フィルター規約**：`settings()` の `role: 'line'` を「発見」ライン切替に直結し、`search()` の `filter`/`field`/`authorId`/`tagId` と `createSubSourceVault()`・`createAccountTestHarness()`・`smoke.mjs` 検証オプションを追加。
 
 1. [8 種類のテンプレートと 10 分で始める手順](#start)
 2. [選択できる機能：manifest.features](#features)
@@ -111,6 +110,9 @@ Orbis は iOS（JavaScriptCore）と Android（QuickJS）で共通の隔離モ�
 | `tagSearch` | `search({field:'tag',tagId,query,page})` で `tagIds` の ID を優先します。 |
 | `account` | 標準の認証フォーム、または第 5 章の `loginUi`、`login`、`logout`、`profile` / `account` およびネイティブ QR ログイン（`qrLoginStart` / `qrLoginPoll`）を使います。 |
 | `accountProfile` | `accountProfile()` でリッチなプロフィールカード（`signedIn`、`displayName`、`handle`、`avatarUrl`、`tierLabel`、`vipActive`、`vipExpiresAt`、`quotaSummary`）を読み取ります。 |
+| `accountCollections` | `accountCollections(input)` でリモートコレクション/プレイリスト/本棚を取得（最大 128 件、`canCreate` 対応）、任意の `mutateCollection(input)` で `add`/`remove`/`create` を実行します。 |
+| `accountSync` / `accountSync:<scope>` | `syncAccountState(input)` でお気に入り・進捗・履歴などの状態を同期します（広義の `accountSync` は `favorite` と `progress`、個別指定は `accountSync:favorite`/`progress`/`history`/`bookshelf`/`watchLater`）。プライバシーモード時は自動遮断されます。 |
+| `itemActions` | `itemActions(input)` + `runItemAction(input)` で `contextMenu`/`detail`/`player` に項目アクションを提供（最大 16 件・15 種アイコン・確認ダイアログ・最大 64 選択肢の `picker`）。 |
 | `library` | `library({page})` はリモートの個人ライブラリ/お気に入りを返します。未ログインなら `AUTH_REQUIRED`。 |
 | `bookshelf` | `addToLibrary({itemId})` でリモートの本棚/個人ライブラリに追加します。 |
 | `removeFromLibrary` | `removeFromLibrary({itemId})` で本棚から削除します。取得・追加・削除を個別に宣言し、クラウド本棚を双方向管理できます。 |
@@ -995,6 +997,58 @@ export const streamProxyExample = {
       await host.cache.remove(rawKey);
     }
   },
+};
+```
+
+### 汎用アカウントコレクション・同期・項目アクション、マルチサブソース分離と切替メタデータ（Orbis `v0.1.3+`）
+
+リモートコレクション管理、アカウント状態同期、項目ごとのコンテキストアクション、複数サブソースの集約を行うコネクター向けに、SDK `v1.3.0`（Orbis `v0.1.3+` 対応）では後方互換の標準規約を提供します。
+
+| モジュール | 主な API / フィールド | 制限とホスト挙動 |
+| --- | --- | --- |
+| リモートコレクション | `features: ["accountCollections"]` + `accountCollections` / `mutateCollection` | 最大 128 件の一意コレクション（不透明 `id` 1–128 文字・制御文字不可、`title` ≤ 80、`subtitle` ≤ 160、`kind`: `favorite\|playlist\|watchlist\|shelf\|custom`、ルート `canCreate`）。`mutateCollection` は `action: 'add' \| 'remove' \| 'create'` に対応（`create` は `title` 必須） |
+| スコープ付き状態同期 | `features: ["accountSync"]` または `["accountSync:<scope>"]` + `syncAccountState` | 広義の `accountSync` は `favorite` と `progress` を同期。個別指定は `/^accountSync:[a-z][a-zA-Z0-9_-]{0,27}$/`（`favorite`/`progress`/`history`/`bookshelf`/`watchLater` 等）。プライバシーモードや空間切替時は外部通信ゼロで自動スキップ |
+| 項目コンテキストアクション | `features: ["itemActions"]` + `itemActions` / `runItemAction` | `contextMenu`/`detail`/`player` 向けに最大 16 件（`id` 1–128、`label` 1–64、`subtitle` ≤ 140、`confirmText`/`confirm` ≤ 240、15 種許可アイコン、最大 64 選択肢の `picker`）。`runItemAction` は `{ ok, active?, message? }`（`message` ≤ 240）を返却 |
+| マルチサブソース・ソース切替 | `subSources`、`loginUi`（`scopeKey`/`origin`）、`subSourceId`、切替メタデータ、`settings()` `role: 'line'`、多次元 `search()` | `manifest.json` / `loginUi()` に `subSources` を宣言してサブソース単位で認証情報を隔離（`subSourceId` 欠落時はフェイルクローズ）。作品に `subSourceId` と `sourceName`/`subSource`/`siteName`/`latestChapter`/`chapterCount`/`isComplete` を付与し、`settings()` の `role: 'line'` で「発見」経路切替、`search()` で `filter`/`field`/`authorId`/`tagId` を処理 |
+
+```js
+// マルチサブソース分離・アカウントコレクション/同期/項目アクション・発見ライン連動例（中立 example.com）
+export const accountAndSubSourceExample = {
+  settings: async () => ({
+    items: [{key: 'line', title: '発見ライン', type: 'radio', role: 'line', defaultValue: 'alpha', options: {alpha: 'カタログ甲', beta: 'カタログ乙'}}],
+  }),
+  loginUi: async () => ({
+    scopeKey: 'site', defaultSubSource: 'alpha',
+    subSources: [
+      {id: 'alpha', label: 'カタログ甲', origin: 'https://alpha.example.com', fields: [{key: 'token', label: 'トークン', type: 'password', secret: true}]},
+      {id: 'beta', label: 'カタログ乙', origin: 'https://beta.example.com', fields: [{key: 'token', label: 'トークン', type: 'password', secret: true}]},
+    ],
+  }),
+  search: async ({query, filter, field, authorId, tagId}) => ({
+    items: [{
+      id: 'alpha:b1', title: `星海の手紙 (${query || field || 'all'})`, url: 'https://alpha.example.com/b/1',
+      subSourceId: 'alpha', sourceName: 'カタログ甲', latestChapter: '第 88 話', chapterCount: 88, isComplete: false,
+      metadata: {subSourceId: 'alpha', latestChapter: '第 88 話', chapterCount: 88, filter, authorId, tagId},
+    }],
+    nextPage: null,
+  }),
+  accountCollections: async ({subSourceId}) => ({
+    canCreate: true,
+    collections: [{id: `${subSourceId}:fav`, title: 'お気に入り', kind: 'favorite', count: 6, writable: true, containsItem: false}],
+  }),
+  mutateCollection: async ({action, collectionId, title, subSourceId}) => ({
+    ok: true, collectionId: collectionId || `${subSourceId}:col-1`, message: `${action}:${title || collectionId}`,
+  }),
+  syncAccountState: async ({event, itemId, active, progress, subSourceId}) => ({
+    ok: true, synced: true, message: `${subSourceId}:${event}:${itemId}:${active ?? progress ?? ''}`,
+  }),
+  itemActions: async ({placement}) => ({
+    actions: [{
+      id: 'move-folder', label: 'フォルダーへ移動', subtitle: placement, icon: 'folder', confirmText: '移動しますか？',
+      picker: {title: '移動先を選択', multiSelect: true, options: [{id: 'g1', label: 'お気に入り', selected: true}, {id: 'g2', label: 'あとで読む'}]},
+    }],
+  }),
+  runItemAction: async ({actionId, selectedOptionIds = []}) => ({ok: true, active: true, message: `${actionId}:${selectedOptionIds.join(',')}`}),
 };
 ```
 

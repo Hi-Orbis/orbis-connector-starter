@@ -22,14 +22,18 @@ Node.js ≥ 20，仅使用标准库；本地测试宿主运行在 Node 进程中
 3. `item.id`、`chapter.id` 使用来源稳定标识，不用标题、数组下标或临时流地址。
    `detail({itemId})` 返回的 `id` 需与 `itemId` 一致。分页从 `page: 1` 开始，末页返回 `nextPage: null`（不用 `0` 或 `undefined`）。目录每页最多 1000 条，总计最多 10000 个不同 ID。
 4. 可选能力需在 `manifest.features` 声明，并在工厂返回对象中导出对应函数：
-   `browse` → `latest`，`filters` → `filters`（支持 `optionGroups` 分组与 `{keep:true}` 增量维度缓存），
+   `browse` → `latest`，`filters` → `filters`（支持 `optionGroups` 分组与 `{keep:true}` 增量维度缓存；`search()` 同步支持多维 `filter`、`field: 'author'|'tag'|'title'|'all'`、`authorId` 与 `tagId`），
    `lyrics` → `lyrics`，标签检索由 `search` 处理；
    另有可选方法 `accountProfile`、`library`/`addToLibrary`/`removeFromLibrary`、`related`、
+   `accountCollections` → `accountCollections(input)` 与可选 `mutateCollection(input)`（`action: 'add'|'remove'|'create'`，最多 128 项集合，`canCreate` 支持空列表新建）、
+   `accountSync` / `accountSync:<scope>`（如 `accountSync:favorite`、`accountSync:progress`、`accountSync:history`、`accountSync:bookshelf`、`accountSync:watchLater`）→ `syncAccountState(input)`（隐私模式或空间切换时由宿主自动静默跳过）、
+   `itemActions` → `itemActions(input)` + `runItemAction(input)`（支持 `contextMenu`/`detail`/`player`，最多 16 项动作、15 个白名单图标、`confirmText`/`confirm` 确认弹窗与最多 64 项的 `picker` 选择器）、
    `reviews`/`comments`（`postReview` 支持 `parentId`/`replyToId`/`replyToAuthor`，`Review` 支持 `parentId`/`replyToAuthor`/`replies`）、
    `danmaku`、`pollLiveDanmaku`/`parseLiveDanmaku`/`sendDanmaku`/`liveEmotes`（`DanmakuComment` 支持 `sender`/`badge`/`emoteUrl`/`emoteText`/`emoteWidth`/`emoteHeight`，`liveDanmaku` 支持 `emotes`）、
    `imageTransform`/`decodeImage`（漫画 `Resource.imageTransform` 支持 `horizontalReverse`/`verticalReverse`/`grid`/`slices` + `remainder:'even'|'last'|'first'`）、
    `ratings` → `lookupRating(input)`（通用多平台评分与口碑接口，支持 5/10/100 任意正数 `scale`、`distribution` 星级分布、`rank`、`tags` 与带嵌套 `replies` 的 `reviews`，未命中返回 `null`；纯评分插件只需导出 `lookupRating` 与可选 `settings`，本地实测用 `smoke --rating-title`）、
    `resolveShareUrl`、`checkUpdate`、`logout`。
+   多子源聚合扩展可在 `manifest.json` 或 `loginUi()` 声明 `subSources`（含 `scopeKey`、`origin`）实现按子源隔离的凭据存储，并在作品/章节返回 `subSourceId`（1–128 字符无控制字符）及换源元数据（`sourceName`/`subSource`/`siteName`/`latestChapter`/`chapterCount`/`isComplete`）；`settings()` 声明 `role: 'line'` 可直接联动发现页线路切换。
    账号登录通过 `account` + `loginUi` 接入官网 WebView 或扫码流程（多子域会话可通过 `cookiesByOrigin` 按声明的 origin 写入；浏览器挑战 Cookie `cf_*`/`__cf*`/`_cfuvid` 仅在当次内存验证会话中使用，不写入持久会话）。
    遇到人机验证或访问挑战时，抛出 `ACCESS_DENIED` / `CAPTCHA_REQUIRED` 并附白名单内 `verifyUrl`，宿主打开隔离 WebView 抽屉供用户手动完成验证，通过后当次内存会话内同域公开页面可继续访问。
 5. 连载章节用 `novel` 或 `novel-html`，`read` 返回 `kind: 'novel'` 和 `blocks`。整本 EPUB/TXT 用 `templates/novel-ebook`，`mediaType` 仍为 `novel`；`chapters` 仅列可读版本（过滤 PDF、MOBI、AZW3）。`read` 返回 `{kind:'ebook',format:'epub'|'txt',resource:{url}}`，可附不含路径与控制字符的 `filename`（最多 255 字符），由原生阅读器下载并打开文件。

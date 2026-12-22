@@ -2,12 +2,11 @@
 
 先选一条你有权接入的内容，把「搜到 → 打开详情 → 打开一章或一曲」走通。等这条路径成立，再加榜单、筛选、歌词或登录。
 
-> **最新更新（SDK v1.2.0 · 对应 Orbis `v0.1.2`）**：100% 向后兼容既有 `0.1` 插件；使用下列新能力的插件建议标注要求 **Orbis `v0.1.2+`**，完整记录见 [CHANGELOG.md](../CHANGELOG.md)。
+> **最新更新（SDK v1.3.0 · 对应 Orbis `v0.1.3`）**：100% 向后兼容既有 `0.1` 插件；使用下列新能力的插件建议标注要求 **Orbis `v0.1.3+`**（`host.cache`/`sm3`/`proxy()` 要求 `v0.1.2+`），完整记录见 [CHANGELOG.md](../CHANGELOG.md)。
 
-- **本地回环流代理 `proxy()` & `VideoSource.proxy`**：支持 `HEAD`、原始 `Range`（`206` 随机 Seek）、M3U8 子路径与 `upstream` 透传、`bodyCacheKey` + `releaseAfterSend: true` 写后自动释放及断连即时取消。
-- **16 MiB 易失内存缓存 `host.cache` & `responseCacheKey`**：12 项切片/拼包/读写原语，大块响应直写宿主内存且保留 `status`/`byteLength`/`headers`（含 `content-range`/`content-length`/`accept-ranges`）。
-- **标准密码学补强 `host.crypto`**：新增 `sm3`、全系二进制/`cacheKey` 哈希、`padding: 'none'` 与支持 8/16 字节 IV 及非对齐 `skipBytes` 的批量 `aesCtrEncryptBatch`/`aesCtrDecryptBatch`。
-- **Orbis `v0.1.2` 宿主行为对齐**：多源搜索流式展示、宽松/信任模式单调用 128 请求上限、单请求 `timeoutMs` 独立隔离、明文 `http://` 智能避开拦截（`https://` 走原生 HTTP/2）、纯 `ratings` 插件自动从发现页过滤。
+- **通用账号收藏夹、状态同步与条目动作协议**：新增 `accountCollections` / `mutateCollection`、`accountSync` / `accountSync:<scope>` + `syncAccountState` 与 `itemActions` / `runItemAction`（支持 `confirmText`/`confirm`、15 个白名单图标、最多 64 项 `picker` 与隐私模式静默拦截）。
+- **多子源声明、凭据隔离与换源元数据约定**：`manifest.json` / `loginUi()` 支持 `subSources`（`scopeKey`/`origin`/子源字段）严格隔离凭据；作品与章节支持 `subSourceId` 及 `sourceName`/`subSource`/`siteName`/`latestChapter`/`chapterCount`/`isComplete` 换源元数据。
+- **发现页 `role: 'line'` 线路联动与搜索期多维筛选规范**：`settings()` `role: 'line'` 直接联动发现页线路切换，明确 `search()` 的 `filter`/`field`/`authorId`/`tagId` 参数契约，并新增 `createSubSourceVault()`、`createAccountTestHarness()` 与 `smoke.mjs` 对应探测选项。
 
 1. [八种模板与 10 分钟快速上手](#start)
 2. [按需能力矩阵](#features)
@@ -111,6 +110,9 @@ Orbis 在 iOS（JavaScriptCore）与 Android（QuickJS）上运行同一套默�
 | `tagSearch` | `search({field:'tag',tagId,query,page})`；优先用 `tagIds` 对应的 ID |
 | `account` | 使用宿主默认凭据表单，或按第 5 节提供 `loginUi`、`login`、`logout`、`profile` / `account` 及原生扫码 `qrLoginStart` / `qrLoginPoll` |
 | `accountProfile` | `accountProfile()` 只读富资料卡：`signedIn`、`displayName`、`handle`、`avatarUrl`、`tierLabel`、`vipActive`、`vipExpiresAt`、`quotaSummary` |
+| `accountCollections` | `accountCollections(input)` 列出远端收藏夹/歌单/书单（最多 128 项，含 `canCreate`），可选导出 `mutateCollection(input)` 执行 `add` / `remove` / `create` |
+| `accountSync` / `accountSync:<scope>` | `syncAccountState(input)` 同步收藏、进度或历史等账号状态（宽泛 `accountSync` 默认启用 `favorite` 与 `progress`，细粒度可用 `accountSync:favorite` / `progress` / `history` / `bookshelf` / `watchLater`），隐私模式自动静默跳过 |
+| `itemActions` | `itemActions(input)` + `runItemAction(input)` 提供 `contextMenu` / `detail` / `player` 场景上下文动作（最多 16 项、15 个白名单图标、确认弹窗与最多 64 项 `picker`） |
 | `library` | `library({page})` 读取远端个人库/收藏，未登录抛 `AUTH_REQUIRED` |
 | `bookshelf` | `addToLibrary({itemId})` 加入远端书架/个人库 |
 | `removeFromLibrary` | `removeFromLibrary({itemId})` 移出远端书架/个人库；与读取、加入分别声明，实现云端双向管理 |
@@ -997,6 +999,58 @@ export const streamProxyExample = {
       await host.cache.remove(rawKey);
     }
   },
+};
+```
+
+### 通用账号收藏夹/同步/条目动作、多子源隔离与换源元数据（Orbis `v0.1.3+`）
+
+面向需要远端收藏夹管理、跨端状态同步、自定义条目上下文操作或聚合多个子源站点的连接器，SDK `v1.3.0`（对应 Orbis `v0.1.3+`）提供了一套完整且向后兼容的协议：
+
+| 能力模块 | 核心接口 / 字段 | 边界与宿主行为 |
+| --- | --- | --- |
+| 远端收藏夹 | `features: ["accountCollections"]` + `accountCollections` / `mutateCollection` | 最多返回 128 个唯一集合（不透明 `id` 1–128 字符无控制字符，`title` ≤ 80、`subtitle` ≤ 160、`kind`: `favorite\|playlist\|watchlist\|shelf\|custom`，支持根级 `canCreate`）；`mutateCollection` 支持 `action: 'add' \| 'remove' \| 'create'`（`create` 时 `title` 必填） |
+| 账号状态同步 | `features: ["accountSync"]` 或 `["accountSync:<scope>"]` + `syncAccountState` | 宽泛 `accountSync` 默认同步 `favorite` 与 `progress`；细粒度作用域遵循 `/^accountSync:[a-z][a-zA-Z0-9_-]{0,27}$/`（如 `favorite`/`progress`/`history`/`bookshelf`/`watchLater`）。隐私模式或隐私空间切换时由宿主直接静默跳过（零外发请求） |
+| 条目上下文动作 | `features: ["itemActions"]` + `itemActions` / `runItemAction` | 面向 `contextMenu`/`detail`/`player` 最多返回 16 项动作（`id` 1–128、`label` 1–64、`subtitle` ≤ 140、`confirmText`/`confirm` ≤ 240、15 个白名单图标与最多 64 项 `picker`）；`runItemAction` 返回 `{ ok, active?, message? }`（`message` ≤ 240） |
+| 多子源隔离与换源 | `subSources`、`loginUi`（`scopeKey`/`origin`）、`subSourceId`、换源元数据、`settings()` `role: 'line'`、`search()` 多维筛选 | `manifest.json` / `loginUi()` 声明 `subSources` 实现按子源隔离的凭据存储（多子源扩展缺 `subSourceId` 时默认失败关闭）；作品附 `subSourceId` 及 `sourceName`/`subSource`/`siteName`/`latestChapter`/`chapterCount`/`isComplete`；`settings()` 声明 `role: 'line'` 联动发现页线路切换，`search()` 接收 `filter`/`field`/`authorId`/`tagId` |
+
+```js
+// 多子源隔离、账号收藏夹/同步/条目动作与发现线路联动示例（全中立 example.com）
+export const accountAndSubSourceExample = {
+  settings: async () => ({
+    items: [{key: 'line', title: '发现线路', type: 'radio', role: 'line', defaultValue: 'alpha', options: {alpha: '书源甲', beta: '书源乙'}}],
+  }),
+  loginUi: async () => ({
+    scopeKey: 'site', defaultSubSource: 'alpha',
+    subSources: [
+      {id: 'alpha', label: '书源甲', origin: 'https://alpha.example.com', fields: [{key: 'token', label: '令牌', type: 'password', secret: true}]},
+      {id: 'beta', label: '书源乙', origin: 'https://beta.example.com', fields: [{key: 'token', label: '令牌', type: 'password', secret: true}]},
+    ],
+  }),
+  search: async ({query, filter, field, authorId, tagId}) => ({
+    items: [{
+      id: 'alpha:b1', title: `星海来信 (${query || field || 'all'})`, url: 'https://alpha.example.com/b/1',
+      subSourceId: 'alpha', sourceName: '书源甲', latestChapter: '第 88 章 归途', chapterCount: 88, isComplete: false,
+      metadata: {subSourceId: 'alpha', latestChapter: '第 88 章 归途', chapterCount: 88, filter, authorId, tagId},
+    }],
+    nextPage: null,
+  }),
+  accountCollections: async ({subSourceId}) => ({
+    canCreate: true,
+    collections: [{id: `${subSourceId}:fav`, title: '我的收藏', kind: 'favorite', count: 6, writable: true, containsItem: false}],
+  }),
+  mutateCollection: async ({action, collectionId, title, subSourceId}) => ({
+    ok: true, collectionId: collectionId || `${subSourceId}:col-1`, message: `${action}:${title || collectionId}`,
+  }),
+  syncAccountState: async ({event, itemId, active, progress, subSourceId}) => ({
+    ok: true, synced: true, message: `${subSourceId}:${event}:${itemId}:${active ?? progress ?? ''}`,
+  }),
+  itemActions: async ({placement}) => ({
+    actions: [{
+      id: 'move-folder', label: '移动到分组', subtitle: placement, icon: 'folder', confirmText: '确认修改分组？',
+      picker: {title: '选择目标分组', multiSelect: true, options: [{id: 'g1', label: '精选', selected: true}, {id: 'g2', label: '待读'}]},
+    }],
+  }),
+  runItemAction: async ({actionId, selectedOptionIds = []}) => ({ok: true, active: true, message: `${actionId}:${selectedOptionIds.join(',')}`}),
 };
 ```
 

@@ -8,7 +8,7 @@ import {parseArgs} from 'node:util';
 import vm from 'node:vm';
 import {validatePackageFiles} from '../market/package.mjs';
 import {createCacheStore, createCookieStore, createTestHost} from '../sdk/host-helpers.mjs';
-import {originMatches, unrestrictedUrlMatches, validateMethods, validateProxyResponse, validateRatingResult, validateResource, validateResult} from '../sdk/validate.mjs';
+import {originMatches, unrestrictedUrlMatches, validateMethods, validateOpaqueAccountId, validateProxyResponse, validateRatingResult, validateResource, validateResult} from '../sdk/validate.mjs';
 
 const USAGE = [
   '用法：',
@@ -16,27 +16,44 @@ const USAGE = [
   '  node scripts/smoke.mjs <plugin-dir> [--query=关键词] [--settings=\'{"key":"val"}\'] [--unrestricted]',
   '',
   '选项：',
-  '  --query <文本>          搜索关键词（仅支持搜索的连接器必填；支持 browse 时会同时测 latest 与 search）',
-  '  --settings <JSON>       传入插件设置的 JSON 对象，例如 \'{"region":"0","imageFormat":"1"}\'',
-  '  --item <itemId>         指定第 3 步详情与目录使用的作品 ID（默认取列表第一项）',
-  '  --chapter <id>          指定第 4 步阅读或解析使用的章节 ID（默认取目录第一项）',
-  '  --rating-title <标题>   评分查询标题（声明 ratings 能力时使用，默认中立测试词「星海来信」）',
-  '  --rating-year <年份>    评分查询年份（可选，如 2026）',
-  '  --rating-media <类型>   评分查询媒体类型（video | novel | manga | audio，默认取清单 mediaType）',
-  '  --proxy-path <路径>     显式探测插件导出的 proxy(input, host) 钩子（如 /stream.mp4 或 /index.m3u8）',
-  '  --proxy-params <JSON>   传入 proxy() 的 params JSON 对象（配合 --proxy-path 使用）',
-  '  --proxy-range <Range>   自定义 proxy() GET 探测使用的 Range 头（默认 bytes=0-16383）',
-  '  --timeout <毫秒>        单次网络请求超时时间（默认 15000）',
-  '  --unrestricted          非沙箱宽松网络模式（允许 http://、本机/局域网、自定义方法/请求头、',
-  '  --no-sandbox            followRedirects:false、base64 载荷、cookieMode:"manual" 及完整响应头）',
-  '  -H, --header <Key:Val>  附加默认请求头，可重复指定（用于本地联调自定义协议头）',
-  '  --cookie <Cookie串>     附加默认会话 Cookie（用于本地带会话联调）',
-  '  --skip-media            跳过封面、插图、整本电子书与音视频流的可达性探测',
-  '  --json                  以 JSON 格式输出完整检测报告',
-  '  --help                  显示帮助',
+  '  --query <文本>                搜索关键词（仅支持搜索的连接器必填；支持 browse 或 --search-filter 时可选）',
+  '  --search-filter <JSON>        传入 search() 的多维筛选对象，例如 \'{"genre":["scifi"]}\'',
+  '  --search-field <字段>         search() 的检索字段（author | tag | title | all）',
+  '  --author-id <ID>              传入 search() 的 authorId（配合 --search-field=author 使用）',
+  '  --tag-id <ID>                 传入 search() 的 tagId（配合 --search-field=tag 使用）',
+  '  --settings <JSON>             传入插件设置的 JSON 对象，例如 \'{"line":"main","region":"0"}\'',
+  '  --sub-source <ID>             指定多子源扩展的 subSourceId（用于账号收藏夹/同步/动作探测）',
+  '  --item <itemId>               指定第 3 步详情与目录使用的作品 ID（默认取列表第一项）',
+  '  --chapter <id>                指定第 4 步阅读或解析使用的章节 ID（默认取目录第一项）',
+  '  --rating-title <标题>         评分查询标题（声明 ratings 能力时使用，默认中立测试词「星海来信」）',
+  '  --rating-year <年份>          评分查询年份（可选，如 2026）',
+  '  --rating-media <类型>         评分查询媒体类型（video | novel | manga | audio，默认取清单 mediaType）',
+  '  --proxy-path <路径>           显式探测插件导出的 proxy(input, host) 钩子（如 /stream.mp4 或 /index.m3u8）',
+  '  --proxy-params <JSON>         传入 proxy() 的 params JSON 对象（配合 --proxy-path 使用）',
+  '  --proxy-range <Range>         自定义 proxy() GET 探测使用的 Range 头（默认 bytes=0-16383）',
+  '  --probe-login-ui              在第 1 步校验 loginUi() 返回结构与多子源凭据声明',
+  '  --probe-account-collections   探测 accountCollections() 远端收藏夹列表与 canCreate 契约',
+  '  --mutate-collection <JSON>    探测 mutateCollection()（如 \'{"collectionId":"fav","action":"add"}\'）',
+  '  --sync-event <事件>           探测 syncAccountState()（如 favorite | progress | history | bookshelf | watchLater）',
+  '  --sync-active <true|false>    配合 --sync-event 传入 active 布尔值',
+  '  --sync-progress <0..1>        配合 --sync-event 传入 progress 归一化进度（0..1）',
+  '  --probe-item-actions          探测 itemActions() 条目上下文动作与 picker/confirm 契约',
+  '  --action-placement <位置>     配合 --probe-item-actions 指定位置（contextMenu | detail | player，默认 detail）',
+  '  --run-item-action <actionId>  探测 runItemAction() 执行指定条目动作',
+  '  --action-options <id1,id2>    配合 --run-item-action 传入逗号分隔的 selectedOptionIds',
+  '  --timeout <毫秒>              单次网络请求超时时间（默认 15000）',
+  '  --unrestricted                非沙箱宽松网络模式（允许 http://、本机/局域网、自定义方法/请求头、',
+  '  --no-sandbox                  followRedirects:false、base64 载荷、cookieMode:"manual" 及完整响应头）',
+  '  -H, --header <Key:Val>        附加默认请求头，可重复指定（用于本地联调自定义协议头）',
+  '  --cookie <Cookie串>           附加默认会话 Cookie（用于本地带会话联调）',
+  '  --skip-media                  跳过封面、插图、整本电子书与音视频流的可达性探测',
+  '  --json                        以 JSON 格式输出完整检测报告',
+  '  --help                        显示帮助',
 ].join('\n');
 
 const VALID_RATING_MEDIA = new Set(['novel', 'manga', 'video', 'audio']);
+const VALID_SEARCH_FIELDS = new Set(['author', 'tag', 'title', 'all']);
+const VALID_ACTION_PLACEMENTS = new Set(['contextMenu', 'detail', 'player']);
 const DEFAULT_RATING_TITLE = '星海来信';
 
 const PUBLIC_HEADERS = new Set(['referer', 'accept', 'accept-language', 'user-agent', 'origin']);
@@ -599,12 +616,48 @@ function createLiveHost({
 export async function smokePlugin(pluginDir, options = {}) {
   const dir = resolve(pluginDir);
   const query = typeof options.query === 'string' ? options.query.trim() : '';
+  const searchFilter = options.searchFilter && typeof options.searchFilter === 'object' && !Array.isArray(options.searchFilter)
+    ? options.searchFilter
+    : null;
+  const searchField = typeof options.searchField === 'string' ? options.searchField.trim() : '';
+  const authorId = typeof options.authorId === 'string' ? options.authorId.trim() : '';
+  const tagId = typeof options.tagId === 'string' ? options.tagId.trim() : '';
+  if (searchField && !VALID_SEARCH_FIELDS.has(searchField)) {
+    throw new Error('--search-field 仅支持 author | tag | title | all');
+  }
+  const subSourceId = typeof options.subSourceId === 'string' && options.subSourceId.trim()
+    ? validateOpaqueAccountId(options.subSourceId.trim(), '--sub-source 必须为 1..128 个无控制字符', 128)
+    : undefined;
   const ratingTitle = typeof options.ratingTitle === 'string' ? options.ratingTitle.trim() : '';
   const ratingYear = typeof options.ratingYear === 'string' ? options.ratingYear.trim() : '';
   const ratingMedia = typeof options.ratingMedia === 'string' ? options.ratingMedia.trim() : '';
   const proxyPath = typeof options.proxyPath === 'string' ? options.proxyPath.trim() : '';
   const proxyParams = options.proxyParams && typeof options.proxyParams === 'object' ? options.proxyParams : {};
   const proxyRange = typeof options.proxyRange === 'string' && options.proxyRange.trim() ? options.proxyRange.trim() : undefined;
+  const probeLoginUi = Boolean(options.probeLoginUi);
+  const probeAccountCollections = Boolean(options.probeAccountCollections);
+  const mutateCollectionSpec = options.mutateCollection && typeof options.mutateCollection === 'object' && !Array.isArray(options.mutateCollection)
+    ? options.mutateCollection
+    : null;
+  const syncEvent = typeof options.syncEvent === 'string' ? options.syncEvent.trim() : '';
+  const syncActive = typeof options.syncActive === 'boolean' ? options.syncActive : undefined;
+  const syncProgress = typeof options.syncProgress === 'number' && Number.isFinite(options.syncProgress) ? options.syncProgress : undefined;
+  if (syncProgress !== undefined && (syncProgress < 0 || syncProgress > 1)) {
+    throw new Error('--sync-progress 必须在 0 到 1 之间');
+  }
+  const probeItemActions = Boolean(options.probeItemActions);
+  const actionPlacement = typeof options.actionPlacement === 'string' && options.actionPlacement.trim()
+    ? options.actionPlacement.trim()
+    : 'detail';
+  if (!VALID_ACTION_PLACEMENTS.has(actionPlacement)) {
+    throw new Error('--action-placement 仅支持 contextMenu | detail | player');
+  }
+  const runItemActionId = typeof options.runItemAction === 'string' && options.runItemAction.trim()
+    ? validateOpaqueAccountId(options.runItemAction.trim(), '--run-item-action 必须为 1..128 个无控制字符', 128)
+    : '';
+  const actionOptionIds = Array.isArray(options.actionOptions)
+    ? options.actionOptions.map(v => validateOpaqueAccountId(String(v).trim(), '--action-options 含无效选项 ID', 128))
+    : [];
   if (ratingMedia && !VALID_RATING_MEDIA.has(ratingMedia)) {
     throw new Error('--rating-media 仅支持 video | novel | manga | audio');
   }
@@ -676,11 +729,13 @@ export async function smokePlugin(pluginDir, options = {}) {
     plugin = validateMethods(await instantiateInSandbox(sourceText, join(dir, 'index.js'), runtime.host), manifest);
 
     let settingsCount = 0;
+    let lineSettings = [];
     if (typeof plugin.settings === 'function') {
       runtime.resetCounter();
       const input = methodInput();
       const settingsRes = validateResult('settings', await plugin.settings(input), runtime.effectiveManifest, input, validateOpts);
       settingsCount = settingsRes.items.length;
+      lineSettings = settingsRes.items.filter(item => item.role === 'line').map(item => item.key);
       const defaults = {};
       for (const field of settingsRes.items) {
         if (field.defaultValue !== undefined) defaults[field.key] = String(field.defaultValue);
@@ -707,9 +762,27 @@ export async function smokePlugin(pluginDir, options = {}) {
       filterGroups = Object.keys(fRes.items);
     }
 
+    let loginUiInfo = null;
+    if (probeLoginUi && typeof plugin.loginUi === 'function') {
+      runtime.resetCounter();
+      const input = methodInput(subSourceId ? {subSourceId} : {});
+      const uiRes = validateResult('loginUi', await plugin.loginUi(input), runtime.effectiveManifest, input, validateOpts);
+      const rawSubs = uiRes.subSources ?? uiRes.accounts ?? uiRes.sites ?? uiRes.providers ?? uiRes.sources;
+      const subCount = Array.isArray(rawSubs) ? rawSubs.length : (rawSubs && typeof rawSubs === 'object' ? Object.keys(rawSubs).length : 0);
+      loginUiInfo = {
+        qrLogin: Boolean(uiRes.qrLogin),
+        captureWebCookies: Boolean(uiRes.captureWebCookies),
+        fieldCount: Array.isArray(uiRes.fields) ? uiRes.fields.length : 0,
+        subSourceCount: subCount,
+        scopeKey: uiRes.scopeKey ?? uiRes.subSourceKey ?? uiRes.siteKey ?? uiRes.sourceKey ?? uiRes.providerKey ?? null,
+      };
+    }
+
     return {
       summary: `${manifest.id} v${manifest.version} (${manifest.mediaType}) · mode=${mode} · ${manifest.permissions.network.origins.length} origins · ${settingsCount} settings` +
-        (filterGroups.length ? ` · filters=[${filterGroups.join(',')}]` : ''),
+        (lineSettings.length ? ` · line=[${lineSettings.join(',')}]` : '') +
+        (filterGroups.length ? ` · filters=[${filterGroups.join(',')}]` : '') +
+        (loginUiInfo ? ` · loginUi(subSources=${loginUiInfo.subSourceCount},fields=${loginUiInfo.fieldCount})` : ''),
       mode,
       plugin: {
         id: manifest.id,
@@ -719,7 +792,9 @@ export async function smokePlugin(pluginDir, options = {}) {
         features: manifest.features ?? [],
         origins: manifest.permissions.network.origins.length,
         settingsCount,
+        lineSettings,
         filterGroups,
+        ...(loginUiInfo ? {loginUi: loginUiInfo} : {}),
       },
     };
   });
@@ -736,9 +811,16 @@ export async function smokePlugin(pluginDir, options = {}) {
     typeof plugin.chapters === 'function' &&
     typeof plugin[contentMethod] === 'function';
   const hasExplicitProxy = Boolean(proxyPath);
-  const expectedStages = (hasCatalog ? 4 : 1) + (hasRatings ? 1 : 0) + (hasExplicitProxy ? 1 : 0);
+  const extraAccountStages =
+    (probeAccountCollections ? 1 : 0) +
+    (mutateCollectionSpec ? 1 : 0) +
+    (syncEvent ? 1 : 0) +
+    (probeItemActions ? 1 : 0) +
+    (runItemActionId ? 1 : 0);
+  const expectedStages = (hasCatalog ? 4 : 1) + (hasRatings ? 1 : 0) + (hasExplicitProxy ? 1 : 0) + extraAccountStages;
 
   let sampleItem = null;
+  let detectedSubSourceId = subSourceId;
 
   async function runRatingStage(stageId) {
     return runStage(stageId, 'lookupRating', async () => {
@@ -826,10 +908,135 @@ export async function smokePlugin(pluginDir, options = {}) {
     });
   }
 
+  async function runAccountProbeStages(startStageId, {itemId: activeItemId, chapterId: activeChapterId} = {}) {
+    let stageId = startStageId;
+    const effectiveSub = detectedSubSourceId;
+    if (probeAccountCollections && stages.at(-1)?.status === 'passed') {
+      await runStage(stageId++, 'accountCollections', async () => {
+        if (typeof plugin.accountCollections !== 'function') {
+          throw runtime.host.error('UNSUPPORTED_METHOD', '插件未导出 accountCollections() 方法');
+        }
+        runtime.resetCounter();
+        const input = methodInput({
+          media: manifest.mediaType,
+          ...(activeItemId ? {itemId: activeItemId} : {}),
+          ...(effectiveSub ? {subSourceId: effectiveSub} : {}),
+        });
+        const res = validateResult('accountCollections', await plugin.accountCollections(input), runtime.effectiveManifest, input, validateOpts);
+        const list = res.collections ?? res.items ?? [];
+        return {
+          summary: `${list.length} 个远端集合 · canCreate=${Boolean(res.canCreate)}` + (effectiveSub ? ` · subSourceId=${effectiveSub}` : ''),
+          count: list.length,
+          canCreate: Boolean(res.canCreate),
+          subSourceId: effectiveSub ?? null,
+          collectionIds: list.map(c => c.id),
+        };
+      });
+    }
+    if (mutateCollectionSpec && stages.at(-1)?.status === 'passed') {
+      await runStage(stageId++, 'mutateCollection', async () => {
+        if (typeof plugin.mutateCollection !== 'function') {
+          throw runtime.host.error('UNSUPPORTED_METHOD', '插件未导出 mutateCollection() 方法');
+        }
+        runtime.resetCounter();
+        const input = methodInput({
+          media: manifest.mediaType,
+          collectionId: '',
+          ...(activeItemId ? {itemId: activeItemId} : {}),
+          ...(effectiveSub ? {subSourceId: effectiveSub} : {}),
+          ...mutateCollectionSpec,
+        });
+        const res = validateResult('mutateCollection', await plugin.mutateCollection(input), runtime.effectiveManifest, input, validateOpts);
+        return {
+          summary: `action=${input.action} · ok=${res.ok !== false}` + (res.collectionId ? ` · collectionId=${res.collectionId}` : '') + (res.message ? ` · ${res.message}` : ''),
+          action: input.action,
+          ok: res.ok !== false,
+          collectionId: res.collectionId ?? null,
+          message: res.message ?? null,
+        };
+      });
+    }
+    if (syncEvent && stages.at(-1)?.status === 'passed') {
+      await runStage(stageId++, 'syncAccountState', async () => {
+        if (typeof plugin.syncAccountState !== 'function') {
+          throw runtime.host.error('UNSUPPORTED_METHOD', '插件未导出 syncAccountState() 方法');
+        }
+        runtime.resetCounter();
+        const input = methodInput({
+          event: syncEvent,
+          media: manifest.mediaType,
+          itemId: activeItemId || options.itemId || 'sample-item',
+          ...(activeChapterId ? {chapterId: activeChapterId} : {}),
+          ...(syncActive !== undefined ? {active: syncActive} : {}),
+          ...(syncProgress !== undefined ? {progress: syncProgress} : {}),
+          ...(effectiveSub ? {subSourceId: effectiveSub} : {}),
+        });
+        const res = validateResult('syncAccountState', await plugin.syncAccountState(input), runtime.effectiveManifest, input, validateOpts);
+        return {
+          summary: `event=${syncEvent} · ok=${res.ok !== false}` + (res.message ? ` · ${res.message}` : ''),
+          event: syncEvent,
+          ok: res.ok !== false,
+          synced: res.synced ?? null,
+          message: res.message ?? null,
+        };
+      });
+    }
+    if (probeItemActions && stages.at(-1)?.status === 'passed') {
+      await runStage(stageId++, 'itemActions', async () => {
+        if (typeof plugin.itemActions !== 'function') {
+          throw runtime.host.error('UNSUPPORTED_METHOD', '插件未导出 itemActions() 方法');
+        }
+        runtime.resetCounter();
+        const input = methodInput({
+          media: manifest.mediaType,
+          placement: actionPlacement,
+          itemId: activeItemId || options.itemId || 'sample-item',
+          ...(activeChapterId ? {chapterId: activeChapterId} : {}),
+          ...(effectiveSub ? {subSourceId: effectiveSub} : {}),
+        });
+        const res = validateResult('itemActions', await plugin.itemActions(input), runtime.effectiveManifest, input, validateOpts);
+        const list = res.actions ?? res.items ?? [];
+        return {
+          summary: `${list.length} 个条目动作 (${actionPlacement})` + (effectiveSub ? ` · subSourceId=${effectiveSub}` : ''),
+          placement: actionPlacement,
+          count: list.length,
+          actionIds: list.map(a => a.id),
+        };
+      });
+    }
+    if (runItemActionId && stages.at(-1)?.status === 'passed') {
+      await runStage(stageId++, 'runItemAction', async () => {
+        if (typeof plugin.runItemAction !== 'function') {
+          throw runtime.host.error('UNSUPPORTED_METHOD', '插件未导出 runItemAction() 方法');
+        }
+        runtime.resetCounter();
+        const input = methodInput({
+          actionId: runItemActionId,
+          media: manifest.mediaType,
+          itemId: activeItemId || options.itemId || 'sample-item',
+          ...(activeChapterId ? {chapterId: activeChapterId} : {}),
+          ...(actionOptionIds.length ? {selectedOptionIds: actionOptionIds} : {}),
+          ...(effectiveSub ? {subSourceId: effectiveSub} : {}),
+        });
+        const res = validateResult('runItemAction', await plugin.runItemAction(input), runtime.effectiveManifest, input, validateOpts);
+        return {
+          summary: `action=${runItemActionId} · ok=${res.ok !== false}` + (res.active !== undefined ? ` · active=${res.active}` : '') + (res.message ? ` · ${res.message}` : ''),
+          actionId: runItemActionId,
+          ok: res.ok !== false,
+          active: res.active ?? null,
+          message: res.message ?? null,
+        };
+      });
+    }
+    return stageId;
+  }
+
   // Pure rating-provider plugins run Stage 1 (manifest & check) + Stage 2 (lookupRating).
   if (hasRatings && !hasCatalog) {
-    const rs = await runRatingStage(2);
-    if (hasExplicitProxy && rs.status === 'passed') await runProxyStage(3);
+    let nextStageId = 2;
+    const rs = await runRatingStage(nextStageId++);
+    if (hasExplicitProxy && rs.status === 'passed') await runProxyStage(nextStageId++);
+    if (extraAccountStages > 0) await runAccountProbeStages(nextStageId);
     const passed = stages.length === expectedStages && stages.every(s => s.status === 'passed');
     return {passed, mode, expectedStages, totalLatencyMs: Date.now() - totalStart, manifest, stages};
   }
@@ -837,8 +1044,9 @@ export async function smokePlugin(pluginDir, options = {}) {
   // Stage 2: browse (latest) &/or search
   const s2 = await runStage(2, 'browse & search', async () => {
     const canBrowse = Boolean(manifest.features?.includes('browse'));
-    if (!canBrowse && !query) {
-      throw runtime.host.error('QUERY_REQUIRED', '此扩展不支持 browse，请传入 --query=关键词 进行搜索检测');
+    const hasSearchTrigger = Boolean(query || searchFilter || searchField || authorId || tagId);
+    if (!canBrowse && !hasSearchTrigger) {
+      throw runtime.host.error('QUERY_REQUIRED', '此扩展不支持 browse，请传入 --query=关键词 或 --search-filter 进行搜索检测');
     }
     const notes = [];
     let browseResult = null;
@@ -850,26 +1058,40 @@ export async function smokePlugin(pluginDir, options = {}) {
       browseResult = validateResult('latest', await plugin.latest(input), runtime.effectiveManifest, input, validateOpts);
       notes.push(`latest=${browseResult.items.length}项`);
     }
-    if (query) {
+    if (hasSearchTrigger) {
       runtime.resetCounter();
-      const input = methodInput({query, page: 1});
+      const input = methodInput({
+        query,
+        page: 1,
+        ...(searchFilter ? {filter: searchFilter} : {}),
+        ...(searchField ? {field: searchField} : {}),
+        ...(authorId ? {authorId} : {}),
+        ...(tagId ? {tagId} : {}),
+      });
       searchResult = validateResult('search', await plugin.search(input), runtime.effectiveManifest, input, validateOpts);
-      notes.push(`search("${query}")=${searchResult.items.length}项`);
+      notes.push(`search("${query}"${searchField ? `,field=${searchField}` : ''}${searchFilter ? ',filtered' : ''})=${searchResult.items.length}项`);
     }
 
-    const picked = (query ? searchResult?.items?.[0] : null) ?? browseResult?.items?.[0] ?? searchResult?.items?.[0];
+    const picked = (hasSearchTrigger ? searchResult?.items?.[0] : null) ?? browseResult?.items?.[0] ?? searchResult?.items?.[0];
     if (!picked) {
       throw runtime.host.error('EMPTY_RESULT', '列表与搜索均未返回可供抽查的作品，请换 --query 关键词重试');
     }
     sampleItem = picked;
+    const pickedSub = picked.subSourceId ?? picked.metadata?.subSourceId ?? null;
+    if (!detectedSubSourceId && typeof pickedSub === 'string' && pickedSub.trim()) {
+      detectedSubSourceId = pickedSub.trim();
+    }
     return {
-      summary: `${notes.join(' | ')} · 首项「${picked.title}」(id=${picked.id})`,
+      summary: `${notes.join(' | ')} · 首项「${picked.title}」(id=${picked.id}${pickedSub ? `,subSource=${pickedSub}` : ''})`,
       browseCount: browseResult?.items.length ?? null,
       searchCount: searchResult?.items.length ?? null,
       firstItem: {
         id: picked.id,
         title: picked.title,
         coverUrl: picked.cover?.url ?? null,
+        subSourceId: pickedSub,
+        sourceName: picked.sourceName ?? picked.metadata?.sourceName ?? null,
+        latestChapter: picked.latestChapter ?? picked.metadata?.latestChapter ?? null,
       },
     };
   });
@@ -904,6 +1126,10 @@ export async function smokePlugin(pluginDir, options = {}) {
     const coverLabel = coverCheck
       ? `封面 HTTP ${coverCheck.status} (${coverCheck.contentType || 'image'}, ${formatBytes(coverCheck.bytes)})`
       : coverResource ? '封面已跳过探测' : '无封面';
+    const detailSub = detailRes.subSourceId ?? detailRes.metadata?.subSourceId ?? null;
+    if (!detectedSubSourceId && typeof detailSub === 'string' && detailSub.trim()) {
+      detectedSubSourceId = detailSub.trim();
+    }
     return {
       summary: `详情「${detailRes.title}」· ${coverLabel} · 目录 ${chapRes.items.length} 章${chapRes.nextPage ? '+' : ''} · 首章「${sampleChapter.title}」`,
       detail: {
@@ -911,6 +1137,7 @@ export async function smokePlugin(pluginDir, options = {}) {
         title: detailRes.title,
         authors: detailRes.authors ?? (detailRes.artist ? [detailRes.artist] : []),
         tags: detailRes.tags ?? [],
+        subSourceId: detailSub,
       },
       cover: coverCheck,
       chapterCount: chapRes.items.length,
@@ -1041,6 +1268,11 @@ export async function smokePlugin(pluginDir, options = {}) {
     await runProxyStage(nextStageId++);
   }
 
+  // Optional v0.1.3 account / itemAction stages when explicitly enabled
+  if (extraAccountStages > 0 && stages.at(-1)?.status === 'passed') {
+    nextStageId = await runAccountProbeStages(nextStageId, {itemId: targetItemId, chapterId: targetChapterId});
+  }
+
   const passed = stages.length === expectedStages && stages.every(s => s.status === 'passed');
   return {passed, mode, expectedStages, totalLatencyMs: Date.now() - totalStart, manifest, stages};
 }
@@ -1082,7 +1314,12 @@ async function main(argv) {
     allowPositionals: true,
     options: {
       query: {type: 'string', short: 'q'},
+      'search-filter': {type: 'string'},
+      'search-field': {type: 'string'},
+      'author-id': {type: 'string'},
+      'tag-id': {type: 'string'},
       settings: {type: 'string', short: 's'},
+      'sub-source': {type: 'string'},
       item: {type: 'string'},
       chapter: {type: 'string'},
       'rating-title': {type: 'string'},
@@ -1091,6 +1328,16 @@ async function main(argv) {
       'proxy-path': {type: 'string'},
       'proxy-params': {type: 'string'},
       'proxy-range': {type: 'string'},
+      'probe-login-ui': {type: 'boolean'},
+      'probe-account-collections': {type: 'boolean'},
+      'mutate-collection': {type: 'string'},
+      'sync-event': {type: 'string'},
+      'sync-active': {type: 'string'},
+      'sync-progress': {type: 'string'},
+      'probe-item-actions': {type: 'boolean'},
+      'action-placement': {type: 'string'},
+      'run-item-action': {type: 'string'},
+      'action-options': {type: 'string'},
       timeout: {type: 'string'},
       unrestricted: {type: 'boolean'},
       'no-sandbox': {type: 'boolean'},
@@ -1115,6 +1362,42 @@ async function main(argv) {
       throw new Error('--settings 必须是有效的 JSON 对象，例如 --settings=\'{"region":"0"}\'');
     }
   }
+  let searchFilter;
+  if (values['search-filter'] !== undefined) {
+    try {
+      const parsed = JSON.parse(values['search-filter']);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error();
+      searchFilter = parsed;
+    } catch {
+      throw new Error('--search-filter 必须是有效的 JSON 对象，例如 --search-filter=\'{"genre":["scifi"]}\'');
+    }
+  }
+  let mutateCollection;
+  if (values['mutate-collection'] !== undefined) {
+    try {
+      const parsed = JSON.parse(values['mutate-collection']);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error();
+      mutateCollection = parsed;
+    } catch {
+      throw new Error('--mutate-collection 必须是有效的 JSON 对象，例如 --mutate-collection=\'{"collectionId":"fav","action":"add"}\'');
+    }
+  }
+  let syncActive;
+  if (values['sync-active'] !== undefined) {
+    if (values['sync-active'] === 'true') syncActive = true;
+    else if (values['sync-active'] === 'false') syncActive = false;
+    else throw new Error('--sync-active 必须是 true 或 false');
+  }
+  let syncProgress;
+  if (values['sync-progress'] !== undefined) {
+    syncProgress = Number(values['sync-progress']);
+    if (!Number.isFinite(syncProgress) || syncProgress < 0 || syncProgress > 1) {
+      throw new Error('--sync-progress 必须是 0 到 1 之间的数字');
+    }
+  }
+  const actionOptions = values['action-options'] !== undefined
+    ? values['action-options'].split(',').map(s => s.trim()).filter(Boolean)
+    : [];
   const timeoutMs = values.timeout !== undefined ? Number(values.timeout) : 15000;
   if (!Number.isFinite(timeoutMs) || timeoutMs < 1000) {
     throw new Error('--timeout 必须是 >= 1000 的毫秒数');
@@ -1142,12 +1425,27 @@ async function main(argv) {
   }
   const report = await smokePlugin(positionals[0], {
     query: values.query ?? '',
+    searchFilter,
+    searchField: values['search-field'] ?? '',
+    authorId: values['author-id'] ?? '',
+    tagId: values['tag-id'] ?? '',
+    subSourceId: values['sub-source'],
     ratingTitle: values['rating-title'] ?? '',
     ratingYear: values['rating-year'] ?? '',
     ratingMedia,
     proxyPath: values['proxy-path'] ?? '',
     proxyParams,
     proxyRange: values['proxy-range'],
+    probeLoginUi: Boolean(values['probe-login-ui']),
+    probeAccountCollections: Boolean(values['probe-account-collections']),
+    mutateCollection,
+    syncEvent: values['sync-event'] ?? '',
+    syncActive,
+    syncProgress,
+    probeItemActions: Boolean(values['probe-item-actions']),
+    actionPlacement: values['action-placement'] ?? 'detail',
+    runItemAction: values['run-item-action'] ?? '',
+    actionOptions,
     settings,
     itemId: values.item,
     chapterId: values.chapter,

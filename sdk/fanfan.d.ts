@@ -2,10 +2,31 @@
 export type MediaType = 'novel' | 'manga' | 'video' | 'audio';
 export type Feature = 'browse' | 'filters' | 'account' | 'library' | 'bookshelf' | 'recommend'
   | 'tags' | 'authorSearch' | 'tagSearch'
-  | 'related' | 'accountProfile' | 'removeFromLibrary' | 'likeReview' | 'spoiler' | 'reviewSort'
+  | 'related' | 'accountProfile' | 'accountCollections' | 'accountSync'
+  | 'accountSync:favorite' | 'accountSync:progress' | 'accountSync:history'
+  | `accountSync:${string}` | 'itemActions'
+  | 'removeFromLibrary' | 'likeReview' | 'spoiler' | 'reviewSort'
   | 'reviews' | 'chapterReviews' | 'postReview' | 'checkIn' | 'lyrics' | 'comments' | 'danmaku'
   | 'sendDanmaku' | 'liveEmotes' | 'ratings';
 export type Charset = 'utf-8' | 'gbk' | 'gb18030' | 'latin1';
+/** Declared upstream sub-source inside an aggregate (multi-source) plugin. */
+export interface DeclaredSubSource {
+  /** Opaque sub-source identifier (1–128 chars, no ASCII control characters). */
+  id: string;
+  /** Human-readable label shown in account drawers and source labels (1–128 chars). */
+  label?: string;
+  name?: string;
+  title?: string;
+  /** Scope key passed to login / credential forms (e.g. 'site' | 'source' | 'provider' | 'subSource'). */
+  scopeKey?: string;
+  /** Optional visual group / category label. */
+  group?: string;
+  /** Optional declared HTTPS origin used to scope credentials and cookies. */
+  origin?: string;
+  webLoginUrl?: string;
+  /** Optional per-sub-source login fields. */
+  fields?: LoginField[];
+}
 export interface Manifest {
   id: string; name: string; version: string; apiVersion: '0.1';
   mediaType: MediaType; entry: 'index.js'; languages: string[];
@@ -15,6 +36,18 @@ export interface Manifest {
   mirrors?: (string | {label?: string; url: string})[];
   /** Opt in to the corresponding App controls; a method alone does not enable its control. */
   features?: Feature[];
+  /** Optional static multi-sub-source catalog for aggregate plugins requiring isolated per-sub-source credentials. */
+  subSources?: (string | DeclaredSubSource)[] | Record<string, string | DeclaredSubSource>;
+  /** Optional default sub-source identifier when subSources are declared. */
+  defaultSubSource?: string;
+  /** Optional scope key name for per-sub-source account forms (e.g. 'site', 'source', 'provider', 'subSource'). */
+  subSourceKey?: string;
+  /** Dynamic per-site account UI backed by settings(). */
+  perSite?: boolean;
+  subSourceSettingKey?: string;
+  /** Optional static account/loginUi declaration. */
+  account?: LoginUi;
+  loginUi?: LoginUi;
   /** Miru package IDs for which this native plugin provides a replacement. */
   replacesMiruPackages?: string[];
   /** Exact HTTPS origins; https://*.example.com covers subdomains, not example.com. */
@@ -277,6 +310,17 @@ export interface RatingInfo {
 }
 export interface Markers { introStartMs?: number; introEndMs?: number; creditsStartMs?: number; creditsEndMs?: number }
 export interface CatalogFields extends Markers {
+  /**
+   * Optional opaque sub-source ID (1–128 chars, no ASCII control characters) identifying which
+   * upstream sub-source owns this item/chapter inside an aggregate multi-source plugin.
+   */
+  subSourceId?: string;
+  /**
+   * Arbitrary structured metadata. Recognized source-switching and display keys include:
+   * `subSourceId`, `sourceName`, `subSource`, `siteName`, `originName`,
+   * `latestChapter`, `latestChapterTitle`, `chapterCount`, `isComplete`,
+   * `update`, `lastUpdate`, `orientation`, `aspectRatio`, `genre`, `genres`.
+   */
   metadata?: Record<string, MetadataValue>; markers?: Markers | MetadataValue[];
   credits?: {cast?: Credit[]; crew?: Credit[]} | Credit[]; cast?: Credit[]; crew?: Credit[];
   rating?: number | RatingInfo; ratingInfo?: RatingInfo; reviews?: Review[]; embeddedReviews?: Review[];
@@ -294,7 +338,13 @@ export interface Item extends CatalogFields {
   authorId?: string;
   artist?: string;
   description?: string;
+  /** Upstream source / sub-source display labels for source switching and multi-source aggregation. */
   sourceName?: string;
+  subSource?: string;
+  siteName?: string;
+  /** Latest chapter title and total chapter count surfaced in source-switcher candidate rows. */
+  latestChapter?: string;
+  chapterCount?: number;
   tags?: string[];
   /** Display label → opaque tag identity; up to 16 non-empty pairs (key ≤64, ID ≤512). */
   tagIds?: Record<string, string>;
@@ -311,10 +361,157 @@ export interface SourceAccountProfile {
   displayName?: string; handle?: string; avatarUrl?: string; tierLabel?: string;
   vipActive?: boolean; vipExpiresAt?: string; quotaSummary?: string; signedIn?: boolean;
 }
+/** Semantic kind of a remote collection owned by a source account. */
+export type PluginAccountCollectionKind = 'favorite' | 'playlist' | 'watchlist' | 'shelf' | 'custom';
+/** Sanitized remote collection returned by accountCollections(). */
+export interface PluginAccountCollection {
+  /** Opaque stable collection identifier (1–128 chars, no ASCII control characters). */
+  id: string;
+  /** Display title (1–80 chars). */
+  title: string;
+  /** Optional subtitle / description (≤ 160 chars). */
+  subtitle?: string;
+  /** Optional non-negative item count. */
+  count?: number;
+  /** Semantic collection kind; defaults to 'custom'. */
+  kind?: PluginAccountCollectionKind;
+  /** Whether items can be added/removed (default true). */
+  writable?: boolean;
+  /** Whether the queried item/track is already in this collection. */
+  containsItem?: boolean;
+  /** Whether creating new collections is supported. */
+  canCreate?: boolean;
+}
+export interface PluginAccountCollectionsInput extends PluginInput {
+  media: MediaType;
+  itemId?: string;
+  trackId?: string;
+  subSourceId?: string;
+}
+export interface PluginAccountCollectionsResult {
+  /** Up to 128 unique remote collections (host also accepts items alias). */
+  collections?: PluginAccountCollection[];
+  items?: PluginAccountCollection[];
+  /** Root-level creation capability preserved even when collections is empty. */
+  canCreate?: boolean;
+}
+export type PluginCollectionAction = 'add' | 'remove' | 'create';
+export interface MutateCollectionInput extends PluginInput {
+  /** Target collection ID (1–128 chars; may be '' when action is 'create'). */
+  collectionId: string;
+  action: PluginCollectionAction;
+  media: MediaType;
+  itemId?: string;
+  itemIds?: string[];
+  trackId?: string;
+  trackIds?: string[];
+  /** Required when action is 'create' (1–80 chars). */
+  title?: string;
+  metadata?: Record<string, MetadataValue>;
+  subSourceId?: string;
+}
+export interface MutateCollectionResult extends ActionResult {
+  /** Newly created or mutated collection ID when applicable (1–128 chars). */
+  collectionId?: string;
+}
+/** Lifecycle events synchronized back to the source account when explicitly enabled. */
+export type PluginAccountSyncEvent = 'favorite' | 'progress' | 'history' | 'bookshelf' | 'watchLater' | (string & {});
+export interface PluginAccountSyncInput extends PluginInput {
+  event: PluginAccountSyncEvent;
+  media: MediaType;
+  itemId: string;
+  active?: boolean;
+  chapterId?: string;
+  trackId?: string;
+  positionMs?: number;
+  durationMs?: number;
+  /** Normalized playback or reading progress in [0, 1]. */
+  progress?: number;
+  title?: string;
+  subSourceId?: string;
+}
+export interface PluginAccountSyncResult extends ActionResult {
+  synced?: boolean;
+}
+export type PluginItemActionPlacement = 'contextMenu' | 'detail' | 'player';
+export type PluginItemActionIcon =
+  | 'heart' | 'heartFilled' | 'star' | 'thumbsUp' | 'bookmark' | 'playlist'
+  | 'folder' | 'userPlus' | 'share' | 'sparkles' | 'flag' | 'clock'
+  | 'check' | 'trash' | 'more';
+export interface PluginItemActionOption {
+  /** Opaque option ID (1–128 chars, no ASCII control characters). */
+  id: string;
+  /** Display label (1–80 chars). */
+  label: string;
+  /** Optional subtitle (≤ 160 chars). */
+  subtitle?: string;
+  selected?: boolean;
+}
+export interface PluginItemActionPicker {
+  /** Picker dialog title (≤ 80 chars). */
+  title: string;
+  multiSelect?: boolean;
+  /** 1–64 unique selectable options. */
+  options: PluginItemActionOption[];
+}
+export interface PluginItemAction {
+  /** Opaque action ID (1–128 chars, no ASCII control characters). */
+  id: string;
+  /** Display label (1–64 chars). */
+  label: string;
+  /** Optional subtitle (≤ 140 chars). */
+  subtitle?: string;
+  /** Semantic icon key from the host allowlist; defaults to 'sparkles'. */
+  icon?: PluginItemActionIcon;
+  /** Active / toggled visual state. */
+  active?: boolean;
+  destructive?: boolean;
+  /** Optional confirmation prompt shown before execution (≤ 240 chars). */
+  confirmText?: string;
+  /** Optional confirmation flag or prompt text alias (≤ 240 chars). */
+  confirm?: boolean | string;
+  /** Optional option picker presented before calling runItemAction(). */
+  picker?: PluginItemActionPicker;
+  requiresAuth?: boolean;
+  disabled?: boolean;
+}
+export interface PluginItemActionsInput extends PluginInput {
+  media: MediaType;
+  placement: PluginItemActionPlacement;
+  itemId: string;
+  chapterId?: string;
+  trackId?: string;
+  subSourceId?: string;
+}
+export interface PluginItemActionsResult {
+  /** Up to 16 contextual actions (host also accepts items alias). */
+  actions?: PluginItemAction[];
+  items?: PluginItemAction[];
+}
+export interface RunItemActionInput extends PluginInput {
+  actionId: string;
+  media: MediaType;
+  itemId: string;
+  chapterId?: string;
+  trackId?: string;
+  selectedOptionIds?: string[];
+  subSourceId?: string;
+}
+export interface PluginItemActionResult extends ActionResult {
+  /** Updated active / toggled state after execution. */
+  active?: boolean;
+}
 export interface LoginField {
-  key: string; label: string; type?: 'text' | 'password' | 'captcha'; secret?: boolean;
+  key: string; label: string; type?: 'text' | 'password' | 'captcha' | 'radio' | 'select'; secret?: boolean;
   /** captcha 图可指向同站的 /checkcode.php 等白名单 HTTPS 地址；宿主用本插件的会话取图，供用户输入。 */
   imageUrl?: string;
+  /** Selectable options when type is 'radio' or 'select' (e.g. sub-source picker). */
+  options?: Record<string, string | {label?: string; title?: string; name?: string; group?: string; origin?: string; webLoginUrl?: string}> | (string | DeclaredSubSource)[];
+  defaultValue?: string;
+  /** Tag an individual field with its owning sub-source for isolated credential vaulting. */
+  subSourceId?: string; subSource?: string; site?: string; source?: string; provider?: string;
+  subSourceName?: string; siteName?: string; sourceName?: string; providerName?: string;
+  group?: string; origin?: string; webLoginUrl?: string;
 }
 export interface LoginUi {
   qrLogin?: boolean;
@@ -330,6 +527,20 @@ export interface LoginUi {
   webDesktopUserAgent?: string;
   registerUrl?: string;
   tips?: string;
+  /** Multi-sub-source credential isolation declarations (per-sub-source vault scoping). */
+  subSources?: (string | DeclaredSubSource)[] | Record<string, string | DeclaredSubSource>;
+  accounts?: (string | DeclaredSubSource)[] | Record<string, string | DeclaredSubSource>;
+  sites?: (string | DeclaredSubSource)[] | Record<string, string | DeclaredSubSource>;
+  providers?: (string | DeclaredSubSource)[] | Record<string, string | DeclaredSubSource>;
+  sources?: (string | DeclaredSubSource)[] | Record<string, string | DeclaredSubSource>;
+  /** Default active sub-source ID. */
+  defaultSubSource?: string; defaultSite?: string; defaultSource?: string;
+  /** Scope key name used for per-sub-source account isolation (e.g. 'site', 'source', 'provider', 'subSource'). */
+  scopeKey?: string; subSourceKey?: string; siteKey?: string; sourceKey?: string; providerKey?: string;
+  /** Dynamic per-site account UI backed by settings(). */
+  perSite?: boolean; perSiteAccount?: boolean; subSourceSettingKey?: string;
+  /** Optional explicit HTTPS origin scoping for this login surface. */
+  origin?: string;
 }
 export interface QrLoginInput extends PluginInput {
   origin?: string;
@@ -370,8 +581,16 @@ export interface FilterGroup {
 export type PluginFilterGroup = FilterGroup;
 export interface Setting {
   key: string; title: string; description?: string;
-  role?: 'mirror' | 'line' | 'domain' | 'baseUrl';
-  type?: 'text' | 'toggle' | 'radio' | 'secret'; options?: Record<string, string>; secret?: boolean;
+  /**
+   * Protocol role linking this setting to the Discover page route/mirror bar.
+   * Declaring `role: 'line'` (or `'mirror'`, `'domain'`, `'baseUrl'`, etc.) surfaces the
+   * switcher directly in Discover and re-runs `filters()` / `latest()` on change.
+   */
+  role?: 'mirror' | 'line' | 'domain' | 'baseUrl' | 'route' | 'source' | 'site' | 'provider' | 'subSource';
+  type?: 'text' | 'toggle' | 'radio' | 'secret'; options?: Record<string, string>;
+  /** Optional group label per option key for large route/line pickers. */
+  optionGroups?: Record<string, string>;
+  secret?: boolean;
   defaultValue?: string | boolean;
 }
 /** Includes the same optional tags, update status and metadata as a list Item. */
@@ -638,6 +857,8 @@ export interface PluginInput {
   settings?: Record<string, string>;
   /** Local selection; baseUrl retains the declared base's path. */
   activeOrigin?: string; baseUrl?: string;
+  /** Active upstream sub-source ID for multi-sub-source aggregate plugins. */
+  subSourceId?: string;
 }
 export interface ChapterInput extends PluginInput { itemId: string; chapterId: string }
 export interface AudioSettingsInput extends PluginInput {}
@@ -682,7 +903,21 @@ export interface Plugin {
   profile?(input?: PluginInput): Promise<AccountProfile>;
   account?(input?: PluginInput): Promise<AccountProfile>;
   accountProfile?(input?: PluginInput): Promise<SourceAccountProfile>;
-  /** With only a filter selected the host may pass an empty query. */
+  /** Required when manifest.features contains accountCollections. Lists remote writable/readable collections. */
+  accountCollections?(input: PluginAccountCollectionsInput): Promise<PluginAccountCollectionsResult>;
+  /** Optional write companion to accountCollections: add/remove items or create a new remote collection. */
+  mutateCollection?(input: MutateCollectionInput): Promise<MutateCollectionResult>;
+  /** Required when manifest.features contains accountSync or accountSync:<scope>. */
+  syncAccountState?(input: PluginAccountSyncInput): Promise<PluginAccountSyncResult>;
+  /** Required when manifest.features contains itemActions. Returns contextual actions for contextMenu/detail/player. */
+  itemActions?(input: PluginItemActionsInput): Promise<PluginItemActionsResult>;
+  /** Required when manifest.features contains itemActions. Executes a contextual action returned by itemActions(). */
+  runItemAction?(input: RunItemActionInput): Promise<PluginItemActionResult>;
+  /**
+   * Search catalog entries. Supports multi-dimensional discovery `filter` values (including empty `query`
+   * when browsing by filter) and scoped lookups via `field` (`'author' | 'tag' | 'title' | 'all'`),
+   * `authorId` and `tagId`.
+   */
   search(input: {
     query: string; page: number; filter?: FilterValues;
     field?: 'author' | 'tag' | 'title' | 'all'; authorId?: string; tagId?: string;

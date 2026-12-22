@@ -7,7 +7,7 @@ description: Use when creating, updating, debugging, testing, or packaging Orbis
 
 Build cross-platform Orbis 0.1 plugins (JavaScriptCore on iOS, QuickJS on Android) using Node.js 20+ with zero external npm dependencies. All examples below use placeholder domains (`example.com`, `api.example.com`, `ratings.example.com`, `127.0.0.1`) and synthetic fixture data.
 
-> **SDK v1.2.0 · Orbis `v0.1.2+`**: 100% backward compatible with existing `0.1` plugins. Plugins that use `host.cache`, `responseCacheKey`, `host.crypto.sm3`, `aesEncrypt`/`aesDecrypt` (`padding: 'none'`), `aesCtrEncryptBatch`/`aesCtrDecryptBatch`, or loopback `proxy()` require **Orbis `v0.1.2+`** (which also adds streaming multi-source search, 128 requests per call in relaxed/trusted mode, per-request `timeoutMs` isolation, smart plaintext `http://` routing while keeping native HTTP/2 for `https://`, and automatic Discover filtering for pure `ratings` plugins).
+> **SDK v1.3.0 · Orbis `v0.1.3+`**: 100% backward compatible with existing `0.1` plugins. Adds universal account collections (`accountCollections` / `mutateCollection`), scoped account state sync (`accountSync` / `accountSync:<scope>` + `syncAccountState`), contextual item actions (`itemActions` / `runItemAction` with confirm prompts & pickers), multi-sub-source credential isolation (`subSources` / `subSourceId` / `loginUi` `scopeKey` & `origin`), source-switching metadata (`sourceName` / `subSource` / `siteName` / `latestChapter` / `chapterCount` / `isComplete`), Discover `settings()` `role: 'line'` route linkage, and multi-dimensional `search()` filtering (`filter` / `field` / `authorId` / `tagId`). Plugins using these v1.3.0 APIs should note **Orbis `v0.1.3+`**; plugins using `host.cache`, `responseCacheKey`, `sm3`, batch AES-CTR, or loopback `proxy()` require **Orbis `v0.1.2+`**.
 
 For full field tables and copy-ready minimal skeletons, read [`references/api-cheatsheet.md`](references/api-cheatsheet.md).
 
@@ -68,12 +68,12 @@ Swap `--template`, `--id`, `--name`, `--origin`, and `--out` for your plugin.
 - **Discovery & Config**: `latest({ page })`, `filters({ filter })`, `settings()`, `related({ itemId, relation, page })`, `checkUpdate({ itemId, url })`.
 - **Media, Live & Images**: `lyrics({ itemId, chapterId })`, `comments({ itemId, chapterId, page })`, `searchDanmaku({ query, episode })`, `getDanmaku({ episodeId, animeId, title, episode })`, `pollLiveDanmaku({ itemId, chapterId, cursor })`, `parseLiveDanmaku({ frames })`, `sendDanmaku({ itemId, chapterId, text, color, mode, emoteId })`, `liveEmotes({ itemId, chapterId })`, `imageTransform({ url, itemId, chapterId, pageIndex, width, height })`, `decodeImage({ url, itemId, chapterId, pageIndex, dataBase64, mimeType, width, height })`.
 - **Reviews & Social**: `reviews({ itemId, chapterId, threadId, sort, page })`, `postReview({ itemId, chapterId, threadId, parentId, replyToId, replyToAuthor, title, content, spoiler })`, `likeReview({ itemId, reviewId, chapterId, threadId, liked })`, `recommend({ itemId })`.
-- **Account & Remote Library**: `loginUi()`, `login(values)`, `logout()`, `profile()`, `account()`, `accountProfile()`, `qrLoginStart({ origin })`, `qrLoginPoll({ qrId, context, origin })`, `library({ page })`, `addToLibrary({ itemId })`, `removeFromLibrary({ itemId })`, `checkIn()`.
+- **Account, Sync & Item Actions**: `loginUi()`, `login(values)`, `logout()`, `profile()`, `account()`, `accountProfile()`, `qrLoginStart({ origin })`, `qrLoginPoll({ qrId, context, origin })`, `library({ page })`, `addToLibrary({ itemId })`, `removeFromLibrary({ itemId })`, `accountCollections({ media, itemId, trackId, subSourceId })`, `mutateCollection({ collectionId, action, media, itemId, itemIds, trackId, trackIds, title, metadata, subSourceId })`, `syncAccountState({ event, media, itemId, active, chapterId, trackId, positionMs, durationMs, progress, title, subSourceId })`, `itemActions({ media, placement, itemId, chapterId, trackId, subSourceId })`, `runItemAction({ actionId, media, itemId, chapterId, trackId, selectedOptionIds, subSourceId })`, `checkIn()`.
 - **Universal Ratings**: `lookupRating({ title, originalTitle, year, season, mediaType, mediaKind, author, externalIds, maxReviews, settings })`.
 
 ### `Feature` Flags Quick Reference
 
-`browse` (`latest`), `filters` (`filters`), `tags` (`tags`/`tagIds`), `authorSearch`, `tagSearch`, `account` (`loginUi`/`login`/`logout`/`profile`/`qrLogin*`), `accountProfile`, `library`, `bookshelf` (`addToLibrary`), `removeFromLibrary`, `related`, `recommend`, `reviews`, `chapterReviews`, `reviewSort`, `postReview`, `spoiler`, `likeReview`, `checkIn`, `lyrics`, `comments`, `danmaku`, `sendDanmaku`, `liveEmotes`, `ratings` (`lookupRating`).
+`browse` (`latest`), `filters` (`filters`), `tags` (`tags`/`tagIds`), `authorSearch`, `tagSearch`, `account` (`loginUi`/`login`/`logout`/`profile`/`qrLogin*`), `accountProfile`, `accountCollections` (`accountCollections`, optional `mutateCollection`), `accountSync` / `accountSync:<scope>` (e.g. `accountSync:favorite`, `accountSync:progress`, `accountSync:history`, `accountSync:bookshelf`, `accountSync:watchLater` -> `syncAccountState`), `itemActions` (`itemActions` + `runItemAction`), `library`, `bookshelf` (`addToLibrary`), `removeFromLibrary`, `related`, `recommend`, `reviews`, `chapterReviews`, `reviewSort`, `postReview`, `spoiler`, `likeReview`, `checkIn`, `lyrics`, `comments`, `danmaku`, `sendDanmaku`, `liveEmotes`, `ratings` (`lookupRating`).
 
 ### `host.*` API Quick Reference
 
@@ -158,6 +158,18 @@ Use `VideoSource.proxy` and the optional exported `proxy(input, host)` handler f
 - Match by `input.externalIds` first when available, then score candidates by `title` / `originalTitle`, `year`, `mediaType` / `mediaKind`, `author`, and `season`. Return `null` when there is no confident match.
 - Support any positive `scale` (`5`, `10`, `100`, etc.), optional 5- or 10-bucket `distribution`, `votes`, `rank`, `summary`, `tags`, and `reviews` (with inline `replies`). Cache lookups in `host.storage` with `ttlMs`.
 
+### Account Collections, Scoped Sync & Contextual Item Actions (`v1.3.0 / Orbis v0.1.3+`)
+
+- **Remote collections (`features: ["accountCollections"]`)**: Export `accountCollections({ media, itemId?, trackId?, subSourceId? })` returning `{ collections, canCreate? }` (up to 128 collections; opaque `id` 1..128 chars with no ASCII control chars, `title` 1..80, `subtitle` <= 160, `kind`: `'favorite' | 'playlist' | 'watchlist' | 'shelf' | 'custom'`, `writable`, `containsItem`, `count`). Export optional `mutateCollection({ collectionId, action: 'add' | 'remove' | 'create', media, itemId?, itemIds?, trackId?, trackIds?, title?, metadata?, subSourceId? })` to mutate or create collections (`title` required on `'create'`).
+- **Scoped account state sync (`features: ["accountSync"]` or `["accountSync:<scope>"]`)**: Broad `"accountSync"` enables `favorite` and `progress`; explicit sub-features (`"accountSync:favorite"`, `"accountSync:progress"`, `"accountSync:history"`, `"accountSync:bookshelf"`, `"accountSync:watchLater"`) opt in to exact scopes. Export `syncAccountState({ event, media, itemId, active?, chapterId?, trackId?, positionMs?, durationMs?, progress?, title?, subSourceId? })`. Orbis automatically suppresses calls in private mode or across space switches.
+- **Contextual item actions (`features: ["itemActions"]`)**: Export `itemActions({ media, placement: 'contextMenu' | 'detail' | 'player', itemId, chapterId?, trackId?, subSourceId? })` returning up to 16 actions (`id` 1..128 opaque, `label` 1..64, `subtitle` <= 140, `icon` from the 15 allowlisted icons: `heart`, `heartFilled`, `star`, `thumbsUp`, `bookmark`, `playlist`, `folder`, `userPlus`, `share`, `sparkles`, `flag`, `clock`, `check`, `trash`, `more`, optional `confirmText` / `confirm` <= 240, optional `picker` with up to 64 unique options) and `runItemAction({ actionId, media, itemId, chapterId?, trackId?, selectedOptionIds?, subSourceId? })` returning `{ ok, active?, message? }` (`message` <= 240).
+
+### Multi-Sub-Source Isolation, Source-Switching Metadata & Discover `role: 'line'`
+
+- **Per-sub-source credential isolation**: Aggregate plugins covering multiple upstream sites declare `subSources` in `manifest.json` or `loginUi()` (with `id`, `label`, `scopeKey`, `origin`, or per-sub-source tagged `fields` / dynamic `perSite` + `subSourceSettingKey`). Orbis isolates each sub-source's credentials in its own vault namespace and fails closed on unscoped account writes when `subSourceId` is missing.
+- **Source-switching metadata on `Item` / `Detail`**: Populate `subSourceId` (top-level or in `metadata`, 1..128 chars, no control chars) along with `sourceName`, `subSource`, `siteName`, `latestChapter`, `chapterCount`, and `isComplete` so Orbis's source switcher renders accurate `<plugin> · <subSource>` labels, latest chapter previews, and completion status.
+- **Discover route linkage & multi-dimensional `search()`**: Declare a `settings()` radio field with `role: 'line'` (and optional `optionGroups`) to bind directly to the Discover page's route switcher. Handle `filter`, `field` (`'author' | 'tag' | 'title' | 'all'`), `authorId`, and `tagId` inside `search()` (supporting empty `query` when browsing by filter).
+
 ### Account Login & Web Verification (`loginUi`, `qrLogin*`, `verifyUrl`)
 
 - **WebView login**: declare `"account"`, return `{ webLoginUrl, webLoginDesktopUrl?, captureWebCookies: true, requiredCookies: ['session'], cookieProbeUrls: [...] }` from `loginUi()`, and verify session state inside `profile()`.
@@ -218,9 +230,16 @@ npm run smoke -- plugins/example-proto --query="sea" --unrestricted \
 # Universal rating provider smoke test
 npm run smoke -- plugins/example-ratings \
   --rating-title="Starlight Letter" --rating-year=2026 --rating-media=video --json
+
+# Account collections, scoped sync, item actions & filtered search smoke test (v1.3.0 / Orbis v0.1.3+)
+npm run smoke -- plugins/example-multi \
+  --query="Harbor" --search-filter='{"genre":["scifi"]}' --search-field=author --author-id=auth-1 \
+  --probe-login-ui --sub-source=alpha \
+  --probe-account-collections --mutate-collection='{"action":"create","title":"Favorites"}' \
+  --sync-event=favorite --sync-active=true --probe-item-actions --run-item-action=shelf-move --skip-media
 ```
 
-Useful `smoke` flags: `--item=<id>`, `--chapter=<id>`, `--proxy-path=<path>`, `--proxy-params='{...}'`, `--proxy-range='bytes=0-16383'`, `--skip-media`, `--timeout=15000`, `--settings='{...}'`, `--json`. Video sources declaring `proxy` are automatically probed (`HEAD` + `GET Range` + `releaseAfterSend` verification) during Stage 4.
+Useful `smoke` flags: `--item=<id>`, `--chapter=<id>`, `--sub-source=<id>`, `--search-filter='{...}'`, `--search-field=<author|tag|title|all>`, `--author-id=<id>`, `--tag-id=<id>`, `--probe-login-ui`, `--probe-account-collections`, `--mutate-collection='{...}'`, `--sync-event=<scope>`, `--sync-active=<true|false>`, `--sync-progress=<0..1>`, `--probe-item-actions`, `--action-placement=<contextMenu|detail|player>`, `--run-item-action=<id>`, `--action-options=<id1,id2>`, `--proxy-path=<path>`, `--proxy-params='{...}'`, `--proxy-range='bytes=0-16383'`, `--skip-media`, `--timeout=15000`, `--settings='{...}'`, `--json`. For offline unit tests, use `createSubSourceVault()` and `createAccountTestHarness(plugin, manifest)` from `sdk/host-helpers.mjs`. Video sources declaring `proxy` are automatically probed (`HEAD` + `GET Range` + `releaseAfterSend` verification) during Stage 4.
 
 ### 3. Package & Publish
 

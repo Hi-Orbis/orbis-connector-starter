@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createCipheriv, createHash} from 'node:crypto';
 import {deflateSync, deflateRawSync} from 'node:zlib';
-import {createBridgeHost, createCacheStore, createTestHost} from '../sdk/host-helpers.mjs';
+import {createAccountTestHarness, createBridgeHost, createCacheStore, createSubSourceVault, createTestHost} from '../sdk/host-helpers.mjs';
 import {api} from './fixtures.mjs';
 
 test('crypto matches standard hash, PKCE, HMAC, AES, and raw modular exponentiation vectors', async () => {
@@ -791,4 +791,141 @@ test('host.crypto supports SM3 GB/T 32905 vectors, binary/cacheKey hashes, AES p
     key: ctrKeyHex, keyEncoding: 'hex', data: '00112233', dataEncoding: 'hex',
     segments: [{offset: 0, length: 4, iv: iv8Hex, ivEncoding: 'hex', skipBytes: -1}],
   }), {code: 'BAD_INPUT'});
+});
+
+test('createSubSourceVault isolates credentials strictly by subSourceId and rejects reserved keys', () => {
+  const vault = createSubSourceVault();
+  vault.set('site', 'token', 'tok-root', {origin: 'https://site.example.com/login'});
+  vault.set('site:alt', 'token', 'tok-alt', {origin: 'https://alt.example.com/login'});
+  assert.equal(vault.get('site', 'token'), 'tok-root');
+  assert.equal(vault.get('site:alt', 'token'), 'tok-alt');
+  assert.equal(vault.origin('site'), 'https://site.example.com');
+  assert.equal(vault.origin('site:alt'), 'https://alt.example.com');
+  assert.deepEqual(vault.entries('site'), {token: 'tok-root'});
+  assert.deepEqual(vault.subSourceIds().sort(), ['site', 'site:alt']);
+
+  // Clearing 'site' never affects 'site:alt'
+  vault.clear('site');
+  assert.equal(vault.has('site'), false);
+  assert.equal(vault.get('site', 'token'), null);
+  assert.equal(vault.get('site:alt', 'token'), 'tok-alt');
+  assert.equal(vault.origin('site:alt'), 'https://alt.example.com');
+
+  // Reserved vault prefixes and control chars are rejected
+  for (const badKey of ['@origin', '__sub:a:token', '__sub_verified__', 'bad\nkey', '']) {
+    assert.throws(() => vault.set('site:alt', badKey, 'v'), {code: 'BAD_INPUT'});
+  }
+  for (const badSub of ['', '   ', 'bad\x00sub', 'x'.repeat(129)]) {
+    assert.throws(() => vault.set(badSub, 'token', 'v'), {code: 'BAD_INPUT'});
+  }
+});
+
+test('createAccountTestHarness mirrors Orbis v0.1.3 privacy guards, multi-sub-source scoping, accountCollections, accountSync, itemActions and search filters', async () => {
+  const manifest = {
+    id: 'org.example.multi',
+    name: '多子源示例',
+    version: '1.0.0',
+    apiVersion: '0.1',
+    mediaType: 'novel',
+    entry: 'index.js',
+    languages: ['zh-CN'],
+    author: 'Example',
+    license: 'MIT',
+    features: ['account', 'accountCollections', 'accountSync:favorite', 'accountSync:bookshelf', 'itemActions', 'filters', 'authorSearch', 'tagSearch'],
+    subSources: [
+      {id: 'alpha', label: '甲源', origin: 'https://alpha.example.com'},
+      {id: 'beta', label: '乙源', origin: 'https://beta.example.com'},
+    ],
+    permissions: {network: {origins: ['https://alpha.example.com', 'https://beta.example.com']}},
+  };
+  const calls = [];
+  const plugin = {
+    async search(input) {
+      calls.push({method: 'search', input});
+      return {
+        items: [{
+          id: 'b1', title: '星海来信', url: 'https://alpha.example.com/b/1',
+          subSourceId: 'alpha', sourceName: '甲源', latestChapter: '第 10 章', chapterCount: 10, isComplete: false,
+        }],
+        nextPage: null,
+      };
+    },
+    async accountCollections(input) {
+      calls.push({method: 'accountCollections', input});
+      return {
+        canCreate: true,
+        collections: [{id: 'fav', title: '收藏', kind: 'favorite', count: 3, writable: true, containsItem: false}],
+      };
+    },
+    async mutateCollection(input) {
+      calls.push({method: 'mutateCollection', input});
+      return {ok: true, collectionId: input.collectionId || 'col-created', message: '完成'};
+    },
+    async syncAccountState(input) {
+      calls.push({method: 'syncAccountState', input});
+      return {ok: true, synced: true, message: '已同步'};
+    },
+    async itemActions(input) {
+      calls.push({method: 'itemActions', input});
+      return {
+        actions: [{
+          id: 'tag', label: '归类', icon: 'folder',
+          picker: {title: '选择标签', options: [{id: 't1', label: '科幻'}]},
+        }],
+      };
+    },
+    async runItemAction(input) {
+      calls.push({method: 'runItemAction', input});
+      return {ok: true, active: true, message: '已归类'};
+    },
+  };
+
+  const harness = createAccountTestHarness(plugin, manifest);
+  assert.equal(harness.isMultiSubSource, true);
+
+  // 1. Multi-sub-source missing subSourceId fails closed with zero plugin calls
+  assert.deepEqual(await harness.accountCollections({media: 'novel'}), {collections: [], canCreate: false});
+  assert.equal(await harness.syncAccountState({event: 'favorite', media: 'novel', itemId: 'b1', active: true}), null);
+  assert.deepEqual(await harness.itemActions({media: 'novel', placement: 'detail', itemId: 'b1'}), {actions: []});
+  await assert.rejects(harness.mutateCollection({collectionId: 'fav', action: 'add', media: 'novel', itemId: 'b1'}), {code: 'BAD_INPUT'});
+  await assert.rejects(harness.runItemAction({actionId: 'tag', media: 'novel', itemId: 'b1'}), {code: 'BAD_INPUT'});
+  assert.equal(calls.length, 0);
+
+  // 2. Scoped multi-sub-source calls succeed and validate
+  const cols = await harness.accountCollections({media: 'novel', itemId: 'b1', subSourceId: 'alpha'});
+  assert.equal(cols.canCreate, true);
+  assert.equal(cols.collections[0].id, 'fav');
+
+  const created = await harness.mutateCollection({action: 'create', media: 'novel', title: '新书单', subSourceId: 'alpha'});
+  assert.equal(created.collectionId, 'col-created');
+  await assert.rejects(harness.mutateCollection({action: 'create', media: 'novel', subSourceId: 'alpha'}), {code: 'BAD_INPUT'});
+
+  const synced = await harness.syncAccountState({event: 'bookshelf', media: 'novel', itemId: 'b1', active: true, progress: 0.5, subSourceId: 'alpha'});
+  assert.equal(synced.synced, true);
+  // Undeclared sync scope rejected
+  await assert.rejects(harness.syncAccountState({event: 'history', media: 'novel', itemId: 'b1', subSourceId: 'alpha'}), {code: 'UNSUPPORTED_METHOD'});
+  await assert.rejects(harness.syncAccountState({event: 'favorite', media: 'novel', itemId: 'b1', progress: 1.5, subSourceId: 'alpha'}), {code: 'BAD_INPUT'});
+
+  const actions = await harness.itemActions({media: 'novel', placement: 'detail', itemId: 'b1', subSourceId: 'alpha'});
+  assert.equal(actions.actions[0].id, 'tag');
+  const ran = await harness.runItemAction({actionId: 'tag', media: 'novel', itemId: 'b1', selectedOptionIds: ['t1'], subSourceId: 'alpha'});
+  assert.equal(ran.active, true);
+
+  // 3. Privacy mode fails closed with zero additional calls
+  const beforePrivacy = calls.length;
+  harness.setPrivateMode(true);
+  assert.deepEqual(await harness.accountCollections({media: 'novel', subSourceId: 'alpha'}), {collections: [], canCreate: false});
+  assert.equal(await harness.syncAccountState({event: 'favorite', media: 'novel', itemId: 'b1', subSourceId: 'alpha'}), null);
+  assert.deepEqual(await harness.itemActions({media: 'novel', placement: 'detail', itemId: 'b1', subSourceId: 'alpha'}), {actions: []});
+  await assert.rejects(harness.mutateCollection({collectionId: 'fav', action: 'add', media: 'novel', itemId: 'b1', subSourceId: 'alpha'}), {code: 'PRIVACY_BLOCKED'});
+  await assert.rejects(harness.runItemAction({actionId: 'tag', media: 'novel', itemId: 'b1', subSourceId: 'alpha'}), {code: 'PRIVACY_BLOCKED'});
+  assert.equal(calls.length, beforePrivacy);
+
+  // 4. Scoped search with filter / field / authorId / tagId
+  const searchRes = await harness.search({query: '林舟', page: 1, field: 'author', authorId: 'auth-1', filter: {genre: ['scifi']}});
+  assert.equal(searchRes.items[0].subSourceId, 'alpha');
+  assert.equal(calls.at(-1).input.field, 'author');
+  assert.equal(calls.at(-1).input.authorId, 'auth-1');
+  assert.deepEqual(calls.at(-1).input.filter, {genre: ['scifi']});
+  await assert.rejects(harness.search({query: 'x', field: 'invalid'}), {code: 'BAD_INPUT'});
 });

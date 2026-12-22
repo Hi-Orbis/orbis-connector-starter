@@ -2,12 +2,11 @@
 
 Pick one item you have permission to use. Find it, open its details, then read a chapter or play a track. Add rankings, filters, lyrics and sign-in once that path works.
 
-> **What’s New (SDK v1.2.0 · Orbis `v0.1.2`)**: 100% backward compatible with existing `0.1` plugins. Connectors using the new APIs below should note **Orbis `v0.1.2+`** as the minimum host version; see [CHANGELOG.md](../CHANGELOG.md).
+> **What’s New (SDK v1.3.0 · Orbis `v0.1.3`)**: 100% backward compatible with existing `0.1` plugins. Connectors using the v1.3.0 APIs below should note **Orbis `v0.1.3+`** (`host.cache`/`sm3`/`proxy()` require `v0.1.2+`); see [CHANGELOG.md](../CHANGELOG.md).
 
-- **Loopback stream proxy `proxy()` & `VideoSource.proxy`**: Supports `HEAD`, raw `Range` (`206` seek/resume), M3U8 subpaths and `upstream` passthrough, `bodyCacheKey` + `releaseAfterSend: true` pin-and-release, and immediate cancel on seek/disconnect.
-- **16 MiB volatile memory cache `host.cache` & `responseCacheKey`**: Twelve zero-copy slice/compose/read/write primitives; large responses write directly to host memory while keeping `status`, `byteLength`, and `headers` (including `content-range`/`content-length`/`accept-ranges`).
-- **Standard cryptography upgrades in `host.crypto`**: Adds `sm3`, binary `inputEncoding` and `cacheKey` inputs across all hashes, `padding: 'none'`, and batch `aesCtrEncryptBatch`/`aesCtrDecryptBatch` with 8/16-byte IVs and unaligned `skipBytes`.
-- **Orbis `v0.1.2` host runtime alignment**: Streaming incremental multi-source search, 128-request per-call quota in relaxed/trusted mode, isolated per-request `timeoutMs`, smart plaintext `http://` routing (keeping native HTTP/2 for `https://`), and automatic Discover filtering for pure `ratings` plugins.
+- **Universal account collections, scoped state sync & contextual item actions**: Adds `accountCollections` / `mutateCollection`, `accountSync` / `accountSync:<scope>` + `syncAccountState`, and `itemActions` / `runItemAction` (`confirmText`/`confirm`, 15 allowlisted icons, up to 64-option `picker`, and automatic privacy-mode suppression).
+- **Multi-sub-source declarations, credential isolation & source-switching metadata**: Declare `subSources` (`scopeKey`/`origin`/sub-source fields) in `manifest.json` or `loginUi()` for strict per-sub-source vault isolation; emit `subSourceId` and source-switching metadata (`sourceName`/`subSource`/`siteName`/`latestChapter`/`chapterCount`/`isComplete`) on items and chapters.
+- **Discover `role: 'line'` route linkage & multi-dimensional `search()` filtering**: Bind `settings()` `role: 'line'` directly to Discover's route switcher, formalize `search()` `filter`/`field`/`authorId`/`tagId`, and test offline/live via `createSubSourceVault()`, `createAccountTestHarness()`, and new `smoke.mjs` probe flags.
 
 1. [Eight templates and a ten-minute quick start](#start)
 2. [Optional features: manifest.features](#features)
@@ -111,6 +110,9 @@ Orbis exposes controls only for features you declare and implement. For example,
 | `tagSearch` | `search({field:'tag',tagId,query,page})` prefers IDs from `tagIds`. |
 | `account` | Use the host credential form or implement `loginUi`, `login`, `logout`, `profile` / `account` and native QR sign-in (`qrLoginStart` / `qrLoginPoll`) as in chapter 5. |
 | `accountProfile` | `accountProfile()` reads a rich profile card: `signedIn`, `displayName`, `handle`, `avatarUrl`, `tierLabel`, `vipActive`, `vipExpiresAt` and `quotaSummary`. |
+| `accountCollections` | `accountCollections(input)` lists remote collections/playlists/shelves (up to 128 entries, with `canCreate`); optional `mutateCollection(input)` performs `add`, `remove` or `create`. |
+| `accountSync` / `accountSync:<scope>` | `syncAccountState(input)` syncs favorite, progress, history or custom scoped states (broad `accountSync` enables `favorite` and `progress`; explicit `accountSync:favorite` / `progress` / `history` / `bookshelf` / `watchLater` opt in per scope). Silently skipped in private mode. |
+| `itemActions` | `itemActions(input)` + `runItemAction(input)` expose contextual actions in `contextMenu`, `detail` and `player` (up to 16 actions, 15 allowlisted icons, confirmation prompts and up to 64-option `picker`). |
 | `library` | `library({page})` lists remote library/favorites. Throw `AUTH_REQUIRED` when signed out. |
 | `bookshelf` | `addToLibrary({itemId})` adds to the remote library/shelf. |
 | `removeFromLibrary` | `removeFromLibrary({itemId})` removes from that shelf. Declare read, add and remove separately for two-way cloud library management. |
@@ -995,6 +997,58 @@ export const streamProxyExample = {
       await host.cache.remove(rawKey);
     }
   },
+};
+```
+
+### Universal account collections/sync/item actions, multi-sub-source isolation & source-switching metadata (Orbis `v0.1.3+`)
+
+For connectors offering remote collections, cross-device state sync, contextual item actions, or multi-source aggregation, SDK `v1.3.0` (aligned with Orbis `v0.1.3+`) adds a backward-compatible protocol set:
+
+| Area | APIs / fields | Bounds & host behavior |
+| --- | --- | --- |
+| Remote collections | `features: ["accountCollections"]` + `accountCollections` / `mutateCollection` | Up to 128 unique collections (opaque `id` 1..128 chars without control chars, `title` ≤ 80, `subtitle` ≤ 160, `kind`: `favorite\|playlist\|watchlist\|shelf\|custom`, root-level `canCreate`); `mutateCollection` accepts `action: 'add' \| 'remove' \| 'create'` (`title` required on `'create'`) |
+| Scoped account sync | `features: ["accountSync"]` or `["accountSync:<scope>"]` + `syncAccountState` | Broad `accountSync` syncs `favorite` and `progress`; explicit scopes match `/^accountSync:[a-z][a-zA-Z0-9_-]{0,27}$/` (e.g. `favorite`, `progress`, `history`, `bookshelf`, `watchLater`). Automatically skipped with zero outbound calls in private mode or on space switch |
+| Contextual item actions | `features: ["itemActions"]` + `itemActions` / `runItemAction` | Up to 16 actions per `contextMenu`/`detail`/`player` placement (`id` 1..128, `label` 1..64, `subtitle` ≤ 140, `confirmText`/`confirm` ≤ 240, 15 allowlisted icons, optional `picker` with ≤ 64 options); `runItemAction` returns `{ ok, active?, message? }` (`message` ≤ 240) |
+| Multi-sub-source & switching | `subSources`, `loginUi` (`scopeKey`/`origin`), `subSourceId`, switching metadata, `settings()` `role: 'line'`, filtered `search()` | Declaring `subSources` in `manifest.json` or `loginUi()` isolates credentials per sub-source (failing closed if `subSourceId` is omitted); items carry `subSourceId` and `sourceName`/`subSource`/`siteName`/`latestChapter`/`chapterCount`/`isComplete`; `settings()` `role: 'line'` links to Discover's route switcher and `search()` handles `filter`/`field`/`authorId`/`tagId` |
+
+```js
+// Multi-sub-source isolation, account collections/sync/item actions & Discover line linkage (neutral example.com)
+export const accountAndSubSourceExample = {
+  settings: async () => ({
+    items: [{key: 'line', title: 'Discover Route', type: 'radio', role: 'line', defaultValue: 'alpha', options: {alpha: 'Catalog Alpha', beta: 'Catalog Beta'}}],
+  }),
+  loginUi: async () => ({
+    scopeKey: 'site', defaultSubSource: 'alpha',
+    subSources: [
+      {id: 'alpha', label: 'Catalog Alpha', origin: 'https://alpha.example.com', fields: [{key: 'token', label: 'Token', type: 'password', secret: true}]},
+      {id: 'beta', label: 'Catalog Beta', origin: 'https://beta.example.com', fields: [{key: 'token', label: 'Token', type: 'password', secret: true}]},
+    ],
+  }),
+  search: async ({query, filter, field, authorId, tagId}) => ({
+    items: [{
+      id: 'alpha:b1', title: `Starlight Letter (${query || field || 'all'})`, url: 'https://alpha.example.com/b/1',
+      subSourceId: 'alpha', sourceName: 'Catalog Alpha', latestChapter: 'Chapter 88', chapterCount: 88, isComplete: false,
+      metadata: {subSourceId: 'alpha', latestChapter: 'Chapter 88', chapterCount: 88, filter, authorId, tagId},
+    }],
+    nextPage: null,
+  }),
+  accountCollections: async ({subSourceId}) => ({
+    canCreate: true,
+    collections: [{id: `${subSourceId}:fav`, title: 'Favorites', kind: 'favorite', count: 6, writable: true, containsItem: false}],
+  }),
+  mutateCollection: async ({action, collectionId, title, subSourceId}) => ({
+    ok: true, collectionId: collectionId || `${subSourceId}:col-1`, message: `${action}:${title || collectionId}`,
+  }),
+  syncAccountState: async ({event, itemId, active, progress, subSourceId}) => ({
+    ok: true, synced: true, message: `${subSourceId}:${event}:${itemId}:${active ?? progress ?? ''}`,
+  }),
+  itemActions: async ({placement}) => ({
+    actions: [{
+      id: 'move-folder', label: 'Move to Folder', subtitle: placement, icon: 'folder', confirmText: 'Apply folder change?',
+      picker: {title: 'Choose Folders', multiSelect: true, options: [{id: 'g1', label: 'Featured', selected: true}, {id: 'g2', label: 'Reading List'}]},
+    }],
+  }),
+  runItemAction: async ({actionId, selectedOptionIds = []}) => ({ok: true, active: true, message: `${actionId}:${selectedOptionIds.join(',')}`}),
 };
 ```
 

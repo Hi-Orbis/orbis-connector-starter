@@ -1,5 +1,8 @@
 import {createFixtureHtml} from './fixture-html.mjs';
-import {browserUrlMatches, originMatches, unrestrictedUrlMatches} from './validate.mjs';
+import {
+  browserUrlMatches, isReservedAccountKey, originMatches,
+  unrestrictedUrlMatches, validateOpaqueAccountId, validateResult,
+} from './validate.mjs';
 import {createHash, createHmac, createCipheriv, createDecipheriv, randomBytes} from 'node:crypto';
 import {deflateSync, gunzipSync, gzipSync, inflateRawSync, inflateSync} from 'node:zlib';
 
@@ -1364,6 +1367,320 @@ export function createBridgeHost(native) {
       zlibDeflate: (text, inputEncoding) => crypt('zlibDeflate', inputEncoding === undefined ? {text} : {text, inputEncoding}),
       zlibInflate: (text, outputEncoding) => crypt('zlibInflate', outputEncoding === undefined ? {text} : {text, outputEncoding}),
       krcDecode: text => crypt('krcDecode', {text}),
+    },
+  };
+}
+
+/**
+ * Isolated per-sub-source credential vault mirroring Orbis's `__sub:<subSourceId>:<field>`
+ * namespace isolation (strict subSourceId equality, no cross-sub-source leakage or reserved key collisions).
+ */
+export function createSubSourceVault() {
+  const buckets = new Map(); // subSourceId -> Map<fieldKey, string>
+  const origins = new Map(); // subSourceId -> string
+
+  function checkSubId(subSourceId) {
+    try {
+      return validateOpaqueAccountId(subSourceId, 'subSourceId 必须为 1..128 个非空无控制字符', 128).trim();
+    } catch (err) {
+      throw error('BAD_INPUT', err.message);
+    }
+  }
+  function checkFieldKey(fieldKey) {
+    if (isReservedAccountKey(fieldKey)) {
+      throw error('BAD_INPUT', '凭据字段名使用了保留前缀或包含无效字符：' + String(fieldKey));
+    }
+    return fieldKey;
+  }
+
+  return {
+    set(subSourceId, fieldKey, value, {origin} = {}) {
+      const subId = checkSubId(subSourceId);
+      const key = checkFieldKey(fieldKey);
+      if (typeof value !== 'string') throw error('BAD_INPUT', '凭据值必须是字符串');
+      let bucket = buckets.get(subId);
+      if (!bucket) {
+        bucket = new Map();
+        buckets.set(subId, bucket);
+      }
+      bucket.set(key, value);
+      if (origin !== undefined) {
+        if (typeof origin !== 'string' || !unrestrictedUrlMatches(origin)) {
+          throw error('BAD_INPUT', '子源 origin 必须是合法的 http(s) 地址');
+        }
+        origins.set(subId, new URL(origin).origin);
+      }
+    },
+    get(subSourceId, fieldKey) {
+      const subId = checkSubId(subSourceId);
+      const key = checkFieldKey(fieldKey);
+      return buckets.get(subId)?.get(key) ?? null;
+    },
+    origin(subSourceId) {
+      const subId = checkSubId(subSourceId);
+      return origins.get(subId) ?? null;
+    },
+    entries(subSourceId) {
+      const subId = checkSubId(subSourceId);
+      const bucket = buckets.get(subId);
+      return bucket ? Object.fromEntries(bucket.entries()) : {};
+    },
+    has(subSourceId) {
+      const subId = checkSubId(subSourceId);
+      return (buckets.get(subId)?.size ?? 0) > 0 || origins.has(subId);
+    },
+    subSourceIds() {
+      return [...new Set([...buckets.keys(), ...origins.keys()])];
+    },
+    clear(subSourceId) {
+      if (subSourceId === undefined) {
+        buckets.clear();
+        origins.clear();
+        return;
+      }
+      const subId = checkSubId(subSourceId);
+      buckets.delete(subId);
+      origins.delete(subId);
+    },
+  };
+}
+
+function countDeclaredSubSources(raw) {
+  if (Array.isArray(raw)) return raw.length;
+  if (raw && typeof raw === 'object') return Object.keys(raw).length;
+  return 0;
+}
+
+/**
+ * Offline test harness mirroring Orbis v0.1.3 host guards for accountCollections,
+ * mutateCollection, syncAccountState, itemActions, runItemAction and scoped search():
+ * enforces privacy-mode fail-closed behavior, multi-sub-source scoping, input bounds,
+ * and result contract validation.
+ */
+export function createAccountTestHarness(plugin, manifest, {
+  unrestricted = false,
+  privateMode = false,
+  multiSubSource,
+  settings = {},
+} = {}) {
+  let isPrivate = Boolean(privateMode);
+  const features = Array.isArray(manifest?.features) ? manifest.features : [];
+  const inferredMulti = countDeclaredSubSources(manifest?.subSources) > 1 ||
+    manifest?.perSite === true ||
+    typeof manifest?.subSourceSettingKey === 'string';
+  const isMultiSubSource = multiSubSource ?? inferredMulti;
+  const validateOpts = {unrestricted: Boolean(unrestricted)};
+
+  function requireMedia(media) {
+    const clean = typeof media === 'string' ? media.trim().toLowerCase() : '';
+    if (!['novel', 'manga', 'video', 'audio'].includes(clean)) {
+      throw error('BAD_INPUT', '媒体类型无效：' + String(media));
+    }
+    return clean;
+  }
+
+  function cleanOptionalSubSourceId(raw) {
+    if (raw === undefined || raw === null) return undefined;
+    try {
+      return validateOpaqueAccountId(raw, 'subSourceId 必须为 1..128 个非空无控制字符', 128).trim();
+    } catch (err) {
+      throw error('BAD_INPUT', err.message);
+    }
+  }
+
+  function supportsSyncEvent(event) {
+    const specific = features.filter(f => typeof f === 'string' && f.startsWith('accountSync:'));
+    if (specific.length > 0) return specific.includes('accountSync:' + event);
+    if (features.includes('accountSync')) return event === 'favorite' || event === 'progress';
+    return false;
+  }
+
+  function baseInput(extra, callSettings) {
+    const merged = {...settings, ...(callSettings ?? {})};
+    return {
+      ...extra,
+      settings: merged,
+      ...(manifest?.baseUrl ? {baseUrl: manifest.baseUrl, activeOrigin: new URL(manifest.baseUrl).origin} : {}),
+    };
+  }
+
+  return {
+    setPrivateMode(next) { isPrivate = Boolean(next); },
+    get privateMode() { return isPrivate; },
+    get isMultiSubSource() { return isMultiSubSource; },
+
+    async search({query = '', page = 1, filter, field, authorId, tagId, settings: callSettings} = {}) {
+      if (field !== undefined && !['author', 'tag', 'title', 'all'].includes(field)) {
+        throw error('BAD_INPUT', '搜索字段无效：' + String(field));
+      }
+      const input = baseInput({
+        query, page,
+        ...(filter !== undefined ? {filter} : {}),
+        ...(field !== undefined ? {field} : {}),
+        ...(authorId !== undefined ? {authorId} : {}),
+        ...(tagId !== undefined ? {tagId} : {}),
+      }, callSettings);
+      return validateResult('search', await plugin.search(input), manifest, input, validateOpts);
+    },
+
+    async accountCollections({media, itemId, trackId, subSourceId, settings: callSettings} = {}) {
+      const cleanMedia = requireMedia(media ?? manifest?.mediaType);
+      if (isPrivate) return {collections: [], canCreate: false};
+      if (!features.includes('accountCollections') || typeof plugin.accountCollections !== 'function') {
+        throw error('UNSUPPORTED_METHOD', '扩展未声明或未导出 accountCollections');
+      }
+      const cleanSub = cleanOptionalSubSourceId(subSourceId);
+      if (isMultiSubSource && !cleanSub) return {collections: [], canCreate: false};
+      const input = baseInput({
+        media: cleanMedia,
+        ...(itemId !== undefined ? {itemId} : {}),
+        ...(trackId !== undefined ? {trackId} : {}),
+        ...(cleanSub !== undefined ? {subSourceId: cleanSub} : {}),
+      }, callSettings);
+      return validateResult('accountCollections', await plugin.accountCollections(input), manifest, input, validateOpts);
+    },
+
+    async mutateCollection({
+      collectionId = '', action, media, itemId, itemIds, trackId, trackIds, title, metadata, subSourceId, settings: callSettings,
+    } = {}) {
+      const cleanMedia = requireMedia(media ?? manifest?.mediaType);
+      if (isPrivate) throw error('PRIVACY_BLOCKED', '隐私模式下不会修改来源账号集合');
+      if (!features.includes('accountCollections') || typeof plugin.mutateCollection !== 'function') {
+        throw error('UNSUPPORTED_METHOD', '扩展未声明 accountCollections 或未导出 mutateCollection');
+      }
+      const cleanAction = typeof action === 'string' ? action.trim() : '';
+      if (!['add', 'remove', 'create'].includes(cleanAction)) {
+        throw error('BAD_INPUT', '集合操作仅支持 add、remove 或 create');
+      }
+      const cleanSub = cleanOptionalSubSourceId(subSourceId);
+      if (isMultiSubSource && !cleanSub) {
+        throw error('BAD_INPUT', '多子源扩展缺少 subSourceId，已阻止写入');
+      }
+      let cleanCollectionId = '';
+      if (cleanAction === 'create') {
+        if (collectionId !== '') {
+          try { cleanCollectionId = validateOpaqueAccountId(collectionId, '集合 ID 无效', 128); }
+          catch (err) { throw error('BAD_INPUT', err.message); }
+        }
+        if (typeof title !== 'string' || !title.trim() || title.length > 80) {
+          throw error('BAD_INPUT', '新建集合时标题必须为 1..80 个字符');
+        }
+      } else {
+        try { cleanCollectionId = validateOpaqueAccountId(collectionId, '集合 ID 无效', 128); }
+        catch (err) { throw error('BAD_INPUT', err.message); }
+      }
+      const input = baseInput({
+        collectionId: cleanCollectionId,
+        action: cleanAction,
+        media: cleanMedia,
+        ...(itemId !== undefined ? {itemId} : {}),
+        ...(Array.isArray(itemIds) && itemIds.length ? {itemIds} : {}),
+        ...(trackId !== undefined ? {trackId} : {}),
+        ...(Array.isArray(trackIds) && trackIds.length ? {trackIds} : {}),
+        ...(title !== undefined ? {title} : {}),
+        ...(metadata !== undefined ? {metadata} : {}),
+        ...(cleanSub !== undefined ? {subSourceId: cleanSub} : {}),
+      }, callSettings);
+      return validateResult('mutateCollection', await plugin.mutateCollection(input), manifest, input, validateOpts);
+    },
+
+    async syncAccountState({
+      event, media, itemId, active, chapterId, trackId, positionMs, durationMs, progress, title, subSourceId, settings: callSettings,
+    } = {}) {
+      const cleanMedia = requireMedia(media ?? manifest?.mediaType);
+      if (isPrivate) return null;
+      if (typeof event !== 'string' || !event.trim() || !supportsSyncEvent(event.trim()) || typeof plugin.syncAccountState !== 'function') {
+        throw error('UNSUPPORTED_METHOD', '扩展不支持此账号同步事件：' + String(event));
+      }
+      const cleanSub = cleanOptionalSubSourceId(subSourceId);
+      if (isMultiSubSource && !cleanSub) return null;
+      if (typeof itemId !== 'string' || !itemId.trim() || itemId.length > 2048) {
+        throw error('BAD_INPUT', '作品 ID 无效');
+      }
+      if (positionMs !== undefined && (!Number.isSafeInteger(positionMs) || positionMs < 0)) {
+        throw error('BAD_INPUT', 'positionMs 必须为非负整数');
+      }
+      if (durationMs !== undefined && (!Number.isSafeInteger(durationMs) || durationMs < 0)) {
+        throw error('BAD_INPUT', 'durationMs 必须为非负整数');
+      }
+      if (progress !== undefined && (typeof progress !== 'number' || !Number.isFinite(progress) || progress < 0 || progress > 1)) {
+        throw error('BAD_INPUT', 'progress 必须在 0 到 1 之间');
+      }
+      const input = baseInput({
+        event: event.trim(),
+        media: cleanMedia,
+        itemId: itemId.trim(),
+        ...(active !== undefined ? {active} : {}),
+        ...(chapterId !== undefined ? {chapterId} : {}),
+        ...(trackId !== undefined ? {trackId} : {}),
+        ...(positionMs !== undefined ? {positionMs} : {}),
+        ...(durationMs !== undefined ? {durationMs} : {}),
+        ...(progress !== undefined ? {progress} : {}),
+        ...(title !== undefined ? {title} : {}),
+        ...(cleanSub !== undefined ? {subSourceId: cleanSub} : {}),
+      }, callSettings);
+      return validateResult('syncAccountState', await plugin.syncAccountState(input), manifest, input, validateOpts);
+    },
+
+    async itemActions({media, placement = 'detail', itemId, chapterId, trackId, subSourceId, settings: callSettings} = {}) {
+      const cleanMedia = requireMedia(media ?? manifest?.mediaType);
+      if (!['contextMenu', 'detail', 'player'].includes(placement)) {
+        throw error('BAD_INPUT', 'placement 仅支持 contextMenu | detail | player');
+      }
+      if (isPrivate) return {actions: []};
+      if (!features.includes('itemActions') || typeof plugin.itemActions !== 'function') {
+        throw error('UNSUPPORTED_METHOD', '扩展未声明或未导出 itemActions');
+      }
+      const cleanSub = cleanOptionalSubSourceId(subSourceId);
+      if (isMultiSubSource && !cleanSub) return {actions: []};
+      if (typeof itemId !== 'string' || !itemId.trim() || itemId.length > 2048) {
+        throw error('BAD_INPUT', '作品 ID 无效');
+      }
+      const input = baseInput({
+        media: cleanMedia,
+        placement,
+        itemId: itemId.trim(),
+        ...(chapterId !== undefined ? {chapterId} : {}),
+        ...(trackId !== undefined ? {trackId} : {}),
+        ...(cleanSub !== undefined ? {subSourceId: cleanSub} : {}),
+      }, callSettings);
+      return validateResult('itemActions', await plugin.itemActions(input), manifest, input, validateOpts);
+    },
+
+    async runItemAction({
+      actionId, media, itemId, chapterId, trackId, selectedOptionIds = [], subSourceId, settings: callSettings,
+    } = {}) {
+      const cleanMedia = requireMedia(media ?? manifest?.mediaType);
+      if (isPrivate) throw error('PRIVACY_BLOCKED', '隐私模式下不会执行来源账号动作');
+      if (!features.includes('itemActions') || typeof plugin.runItemAction !== 'function') {
+        throw error('UNSUPPORTED_METHOD', '扩展未声明 itemActions 或未导出 runItemAction');
+      }
+      const cleanSub = cleanOptionalSubSourceId(subSourceId);
+      if (isMultiSubSource && !cleanSub) {
+        throw error('BAD_INPUT', '多子源扩展缺少 subSourceId，已阻止执行动作');
+      }
+      try { validateOpaqueAccountId(actionId, '动作 ID 无效', 128); }
+      catch (err) { throw error('BAD_INPUT', err.message); }
+      if (typeof itemId !== 'string' || !itemId.trim() || itemId.length > 2048) {
+        throw error('BAD_INPUT', '作品 ID 无效');
+      }
+      if (!Array.isArray(selectedOptionIds) || selectedOptionIds.length > 64) {
+        throw error('BAD_INPUT', 'selectedOptionIds 必须为不超过 64 项的数组');
+      }
+      for (const optId of selectedOptionIds) {
+        try { validateOpaqueAccountId(optId, '选项 ID 无效', 128); }
+        catch (err) { throw error('BAD_INPUT', err.message); }
+      }
+      const input = baseInput({
+        actionId,
+        media: cleanMedia,
+        itemId: itemId.trim(),
+        ...(chapterId !== undefined ? {chapterId} : {}),
+        ...(trackId !== undefined ? {trackId} : {}),
+        ...(selectedOptionIds.length ? {selectedOptionIds} : {}),
+        ...(cleanSub !== undefined ? {subSourceId: cleanSub} : {}),
+      }, callSettings);
+      return validateResult('runItemAction', await plugin.runItemAction(input), manifest, input, validateOpts);
     },
   };
 }

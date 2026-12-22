@@ -1,6 +1,6 @@
 # Orbis 0.1 Plugin API Cheatsheet & Skeletons
 
-Compact reference for `orbis-plugin-dev` (SDK `v1.2.0` · aligned with **Orbis `v0.1.2+`**, 100% backward compatible with existing `0.1` plugins). All code uses placeholder `example.com` domains and synthetic data.
+Compact reference for `orbis-plugin-dev` (SDK `v1.3.0` · aligned with **Orbis `v0.1.3+`**, 100% backward compatible with existing `0.1` plugins). All code uses placeholder `example.com` domains and synthetic data.
 
 ---
 
@@ -20,7 +20,10 @@ Compact reference for `orbis-plugin-dev` (SDK `v1.2.0` · aligned with **Orbis `
   "description": "Short description",
   "baseUrl": "https://api.example.com/v1",
   "mirrors": [{ "label": "Backup", "url": "https://mirror.example.org" }],
-  "features": ["browse", "filters"],
+  "features": ["browse", "filters", "accountCollections", "accountSync:favorite", "itemActions"],
+  "subSources": [
+    { "id": "alpha", "label": "Catalog Alpha", "scopeKey": "site", "origin": "https://api.example.com" }
+  ],
   "permissions": {
     "network": {
       "origins": ["https://api.example.com", "https://mirror.example.org", "https://cdn.example.com"]
@@ -30,7 +33,8 @@ Compact reference for `orbis-plugin-dev` (SDK `v1.2.0` · aligned with **Orbis `
 ```
 
 - `mediaType`: `'novel' | 'manga' | 'video' | 'audio'`
-- `features`: `'browse' | 'filters' | 'account' | 'accountProfile' | 'library' | 'bookshelf' | 'removeFromLibrary' | 'recommend' | 'tags' | 'authorSearch' | 'tagSearch' | 'related' | 'reviews' | 'chapterReviews' | 'reviewSort' | 'postReview' | 'spoiler' | 'likeReview' | 'checkIn' | 'lyrics' | 'comments' | 'danmaku' | 'sendDanmaku' | 'liveEmotes' | 'ratings'`
+- `features`: `'browse' | 'filters' | 'account' | 'accountProfile' | 'accountCollections' | 'accountSync' | 'accountSync:<scope>' | 'itemActions' | 'library' | 'bookshelf' | 'removeFromLibrary' | 'recommend' | 'tags' | 'authorSearch' | 'tagSearch' | 'related' | 'reviews' | 'chapterReviews' | 'reviewSort' | 'postReview' | 'spoiler' | 'likeReview' | 'checkIn' | 'lyrics' | 'comments' | 'danmaku' | 'sendDanmaku' | 'liveEmotes' | 'ratings'`
+  - `accountSync:<scope>` regex: `/^accountSync:[a-z][a-zA-Z0-9_-]{0,27}$/` (e.g. `accountSync:favorite`, `accountSync:progress`, `accountSync:history`, `accountSync:bookshelf`, `accountSync:watchLater`).
 
 ---
 
@@ -502,6 +506,85 @@ export default function createPlugin(host) {
       } finally {
         await active.cache.remove(rawKey);
       }
+    },
+  };
+}
+```
+
+### 4.8 Account Collections, Scoped Sync, Item Actions & Multi-Sub-Source Isolation (`v1.3.0 / Orbis v0.1.3+`)
+
+```js
+export default function createPlugin(host) {
+  const origins = { alpha: 'https://alpha.example.com', beta: 'https://beta.example.com' };
+  return {
+    async settings() {
+      return {
+        items: [{
+          key: 'line', title: 'Discover Route', type: 'radio', role: 'line',
+          defaultValue: 'alpha', options: { alpha: 'Alpha Catalog', beta: 'Beta Catalog' },
+        }],
+      };
+    },
+    async loginUi() {
+      return {
+        scopeKey: 'site',
+        defaultSubSource: 'alpha',
+        subSources: [
+          { id: 'alpha', label: 'Alpha Catalog', origin: origins.alpha, fields: [{ key: 'token', label: 'Token', type: 'password', secret: true }] },
+          { id: 'beta', label: 'Beta Catalog', origin: origins.beta, fields: [{ key: 'token', label: 'Token', type: 'password', secret: true }] },
+        ],
+      };
+    },
+    async search({ query, page = 1, filter, field, authorId, tagId, settings = {} }) {
+      const sub = settings.line === 'beta' ? 'beta' : 'alpha';
+      return {
+        items: [{
+          id: `${sub}:b1`, title: `Harbor Notes (${query || field || 'all'})`, url: `${origins[sub]}/books/b1`,
+          subSourceId: sub, sourceName: sub === 'alpha' ? 'Alpha Catalog' : 'Beta Catalog',
+          latestChapter: 'Chapter 42', chapterCount: 42, isComplete: false,
+          metadata: { subSourceId: sub, latestChapter: 'Chapter 42', chapterCount: 42, filter, authorId, tagId },
+        }],
+        nextPage: null,
+      };
+    },
+    async detail({ itemId }) {
+      const sub = itemId.startsWith('beta:') ? 'beta' : 'alpha';
+      return {
+        id: itemId, title: 'Harbor Notes', url: `${origins[sub]}/books/b1`,
+        description: 'Sample multi-sub-source work.', authors: ['Author A'], subSourceId: sub,
+      };
+    },
+    async chapters() { return { items: [{ id: 'ch-1', title: 'Chapter 1' }], nextPage: null }; },
+    async read() { return { kind: 'novel', blocks: [{ type: 'paragraph', text: 'Sample chapter.' }] }; },
+    // features: ["accountCollections"] -> max 128 collections, id<=128, title<=80, subtitle<=160
+    async accountCollections({ media, itemId, subSourceId }) {
+      return {
+        canCreate: true,
+        collections: [{
+          id: `${subSourceId}:fav`, title: 'Favorites', subtitle: `Media: ${media}`,
+          count: 8, kind: 'favorite', writable: true, containsItem: Boolean(itemId),
+        }],
+      };
+    },
+    async mutateCollection({ collectionId, action, title, subSourceId }) {
+      return { ok: true, collectionId: collectionId || `${subSourceId}:col-new`, message: `${action}:${title || collectionId}` };
+    },
+    // features: ["accountSync:favorite", "accountSync:progress"]
+    async syncAccountState({ event, itemId, active, progress, subSourceId }) {
+      return { ok: true, synced: true, message: `${subSourceId}:${event}:${itemId}:${active ?? progress ?? ''}` };
+    },
+    // features: ["itemActions"] -> max 16 actions, id<=128, label<=64, 15 allowlisted icons, picker<=64 options
+    async itemActions({ placement, subSourceId }) {
+      return {
+        actions: [{
+          id: 'move-folder', label: 'Move to Folder', subtitle: `${placement} · ${subSourceId}`,
+          icon: 'folder', confirmText: 'Apply folder change?',
+          picker: { title: 'Select Folders', multiSelect: true, options: [{ id: 'f1', label: 'Reading', selected: true }, { id: 'f2', label: 'Archive' }] },
+        }],
+      };
+    },
+    async runItemAction({ actionId, selectedOptionIds = [] }) {
+      return { ok: true, active: true, message: `${actionId}:${selectedOptionIds.join(',')}` };
     },
   };
 }

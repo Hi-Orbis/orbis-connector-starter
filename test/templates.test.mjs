@@ -1019,3 +1019,234 @@ test('custom-protocol proxy() serves HEAD and non-aligned Range seeks via respon
     await f.host.cache.remove(res.bodyCacheKey);
   }
 });
+
+test('v1.3.0 accountCollections, mutateCollection, accountSync:<scope>, itemActions and runItemAction contracts enforce bounds and host limits', async () => {
+  const f = await loadFixture('novel');
+  const fullFeatures = [
+    'account', 'accountCollections', 'accountSync', 'accountSync:favorite',
+    'accountSync:progress', 'accountSync:history', 'accountSync:bookshelf', 'accountSync:watchLater',
+    'itemActions',
+  ];
+  const manifest = validateManifest({...f.manifest, features: fullFeatures});
+  const plugin = {
+    ...f.plugin,
+    accountCollections() {},
+    mutateCollection() {},
+    syncAccountState() {},
+    itemActions() {},
+    runItemAction() {},
+  };
+  validateMethods(plugin, manifest);
+
+  // Feature -> required method checks
+  assert.throws(() => validateMethods({...plugin, accountCollections: undefined}, {...manifest, features: ['accountCollections']}), /Missing method: accountCollections/);
+  assert.throws(() => validateMethods({...plugin, syncAccountState: undefined}, {...manifest, features: ['accountSync']}), /Missing method: syncAccountState/);
+  assert.throws(() => validateMethods({...plugin, syncAccountState: undefined}, {...manifest, features: ['accountSync:watchLater']}), /Missing method: syncAccountState/);
+  assert.throws(() => validateMethods({...plugin, itemActions: undefined}, {...manifest, features: ['itemActions']}), /Missing method: itemActions/);
+  assert.throws(() => validateMethods({...plugin, runItemAction: undefined}, {...manifest, features: ['itemActions']}), /Missing method: runItemAction/);
+  assert.throws(() => validateMethods({...plugin, mutateCollection: 'bad'}, manifest), /mutateCollection must be function/);
+
+  // Invalid accountSync:<scope> feature names rejected
+  for (const bad of ['accountSync:', 'accountSync:123', 'accountSync:bad scope', 'accountSync:' + 'a'.repeat(29)]) {
+    assert.throws(() => validateManifest({...f.manifest, features: [bad]}), /feature/);
+  }
+
+  // accountCollections positive & boundary cases (max 128 collections, id ≤ 128, title ≤ 80, subtitle ≤ 160)
+  validateResult('accountCollections', {
+    canCreate: true,
+    collections: [
+      {id: 'fav-1', title: '我的收藏', subtitle: '常用合集', count: 12, kind: 'favorite', writable: true, containsItem: true, canCreate: true},
+      {id: 'shelf-2', title: '待读清单', count: 0, kind: 'shelf', writable: false, containsItem: false},
+    ],
+  }, manifest);
+  validateResult('accountCollections', {items: [], canCreate: true}, manifest);
+  assert.throws(() => validateResult('accountCollections', {
+    collections: Array.from({length: 129}, (_, i) => ({id: 'c-' + i, title: '合集 ' + i})),
+  }, manifest), /128/);
+  assert.throws(() => validateResult('accountCollections', {
+    collections: [{id: 'dup', title: '甲'}, {id: 'dup', title: '乙'}],
+  }, manifest), /duplicate/);
+  assert.throws(() => validateResult('accountCollections', {
+    collections: [{id: 'bad\nid', title: '甲'}],
+  }, manifest), /collection id/);
+  assert.throws(() => validateResult('accountCollections', {
+    collections: [{id: 'x'.repeat(129), title: '甲'}],
+  }, manifest), /collection id/);
+  assert.throws(() => validateResult('accountCollections', {
+    collections: [{id: 'c1', title: '标'.repeat(81)}],
+  }, manifest), /collection title/);
+  assert.throws(() => validateResult('accountCollections', {
+    collections: [{id: 'c1', title: '合集', subtitle: '副'.repeat(161)}],
+  }, manifest), /subtitle/);
+  assert.throws(() => validateResult('accountCollections', {
+    collections: [{id: 'c1', title: '合集', kind: 'unknownKind'}],
+  }, manifest), /kind/);
+  assert.throws(() => validateResult('accountCollections', {
+    collections: [{id: 'c1', title: '合集', count: -1}],
+  }, manifest), /count/);
+  assert.throws(() => validateResult('accountCollections', {collections: [], canCreate: 'yes'}, manifest), /canCreate/);
+
+  // mutateCollection & syncAccountState
+  validateResult('mutateCollection', {ok: true, collectionId: 'col-new-1', message: '已加入收藏夹'}, manifest);
+  validateResult('mutateCollection', {ok: false, message: '收藏夹已满'}, manifest);
+  assert.throws(() => validateResult('mutateCollection', {ok: true, collectionId: 'bad\x00id'}, manifest), /collectionId/);
+  assert.throws(() => validateResult('mutateCollection', {ok: true, collectionId: 'x'.repeat(129)}, manifest), /collectionId/);
+
+  validateResult('syncAccountState', {ok: true, synced: true, message: '进度已同步'}, manifest);
+  validateResult('syncAccountState', {}, manifest);
+  assert.throws(() => validateResult('syncAccountState', {synced: 'yes'}, manifest), /synced/);
+
+  // itemActions & runItemAction positive & boundary cases (max 16 actions, 15 allowlisted icons, picker ≤ 64 options)
+  validateResult('itemActions', {
+    actions: [
+      {
+        id: 'act-fav', label: '加入精选', subtitle: '同步到来源账号', icon: 'heart',
+        active: false, destructive: false, confirmText: '确认加入精选？',
+      },
+      {
+        id: 'act-shelf', label: '移动到分组', icon: 'folder', confirm: true,
+        picker: {
+          title: '选择目标分组',
+          multiSelect: true,
+          options: [
+            {id: 'opt-1', label: '科幻', subtitle: '12 项', selected: true},
+            {id: 'opt-2', label: '悬疑', selected: false},
+          ],
+        },
+      },
+      {id: 'act-del', label: '移出历史', icon: 'trash', destructive: true, confirm: '确定移出远端历史？', requiresAuth: true, disabled: false},
+    ],
+  }, manifest);
+  assert.throws(() => validateResult('itemActions', {
+    actions: Array.from({length: 17}, (_, i) => ({id: 'a-' + i, label: '动作 ' + i})),
+  }, manifest), /16/);
+  assert.throws(() => validateResult('itemActions', {
+    actions: [{id: 'a1', label: '字'.repeat(65)}],
+  }, manifest), /label/);
+  assert.throws(() => validateResult('itemActions', {
+    actions: [{id: 'a1', label: '动作', subtitle: '字'.repeat(141)}],
+  }, manifest), /subtitle/);
+  assert.throws(() => validateResult('itemActions', {
+    actions: [{id: 'a1', label: '动作', icon: 'not-an-icon'}],
+  }, manifest), /icon/);
+  assert.throws(() => validateResult('itemActions', {
+    actions: [{id: 'a1', label: '动作', confirmText: '字'.repeat(241)}],
+  }, manifest), /confirmText/);
+  assert.throws(() => validateResult('itemActions', {
+    actions: [{id: 'a1', label: '动作', confirm: 123}],
+  }, manifest), /confirm/);
+  assert.throws(() => validateResult('itemActions', {
+    actions: [{id: 'a1', label: '动作', picker: {title: '空选择', options: []}}],
+  }, manifest), /picker options/);
+  assert.throws(() => validateResult('itemActions', {
+    actions: [{
+      id: 'a1', label: '动作',
+      picker: {title: '重复选项', options: [{id: 'o1', label: '甲'}, {id: 'o1', label: '乙'}]},
+    }],
+  }, manifest), /duplicate/);
+  assert.throws(() => validateResult('itemActions', {
+    actions: [{id: 'bad\x7f', label: '控制字符'}],
+  }, manifest), /item action id/);
+
+  validateResult('runItemAction', {ok: true, active: true, message: '操作成功'}, manifest);
+  assert.throws(() => validateResult('runItemAction', {ok: true, message: '字'.repeat(241)}, manifest), /240/);
+  assert.throws(() => validateResult('runItemAction', {ok: true, active: 'true'}, manifest), /active/);
+});
+
+test('v1.3.0 multi-sub-source declarations, loginUi scoping, item switching metadata and settings line role validate accurately', async () => {
+  const {manifest: base} = await loadFixture('novel');
+  const origins = ['https://alpha.example.com', 'https://beta.example.com'];
+  const manifest = validateManifest({
+    ...base,
+    permissions: {network: {origins}},
+    subSources: [
+      {id: 'alpha', label: '书源甲', scopeKey: 'site', origin: 'https://alpha.example.com'},
+      {id: 'beta', label: '书源乙', scopeKey: 'site', origin: 'https://beta.example.com'},
+    ],
+    defaultSubSource: 'alpha',
+    subSourceKey: 'site',
+  });
+
+  // Reject undeclared subSource origin, duplicate IDs, reserved scopeKey, control characters
+  assert.throws(() => validateManifest({
+    ...base,
+    permissions: {network: {origins}},
+    subSources: [{id: 'ext', label: '越界', origin: 'https://outside.invalid'}],
+  }), /origin/);
+  assert.throws(() => validateManifest({
+    ...base,
+    permissions: {network: {origins}},
+    subSources: [{id: 'dup', label: '甲'}, {id: 'dup', label: '乙'}],
+  }), /duplicate/);
+  assert.throws(() => validateManifest({
+    ...base,
+    permissions: {network: {origins}},
+    subSourceKey: '__sub:bad',
+  }), /reserved/);
+
+  // loginUi multi-sub-source scoping (explicit subSources, scopeKey, origin & per-sub-source tagged fields)
+  validateResult('loginUi', {
+    scopeKey: 'site',
+    defaultSubSource: 'alpha',
+    subSources: [
+      {id: 'alpha', label: '书源甲', origin: 'https://alpha.example.com', fields: [{key: 'token', label: '令牌', type: 'password', secret: true}]},
+      {id: 'beta', label: '书源乙', origin: 'https://beta.example.com', fields: [{key: 'token', label: '令牌', type: 'password', secret: true}]},
+    ],
+    fields: [
+      {key: 'site', label: '子源', type: 'radio', options: {alpha: '书源甲', beta: '书源乙'}, defaultValue: 'alpha'},
+      {key: 'cookie', label: '甲 Cookie', type: 'password', secret: true, subSourceId: 'alpha', origin: 'https://alpha.example.com'},
+      {key: 'cookie', label: '乙 Cookie', type: 'password', secret: true, subSourceId: 'beta', origin: 'https://beta.example.com'},
+    ],
+  }, manifest);
+  assert.throws(() => validateResult('loginUi', {scopeKey: '@origin'}, manifest), /reserved/);
+  assert.throws(() => validateResult('loginUi', {origin: 'https://outside.invalid'}, manifest), /origin/);
+
+  // Item subSourceId + source-switching metadata (top-level & nested metadata)
+  validateResult('search', {
+    items: [{
+      id: 'b-alpha-1',
+      title: '星海来信',
+      url: 'https://alpha.example.com/books/1',
+      subSourceId: 'alpha',
+      sourceName: '书源甲',
+      subSource: '书源甲',
+      siteName: '甲站',
+      latestChapter: '第 120 章 归航',
+      chapterCount: 120,
+      isComplete: true,
+      metadata: {
+        subSourceId: 'alpha',
+        sourceName: '书源甲',
+        latestChapter: '第 120 章 归航',
+        chapterCount: 120,
+        isComplete: true,
+      },
+    }],
+    nextPage: null,
+  }, manifest, {page: 1});
+  assert.throws(() => validateResult('search', {
+    items: [{id: 'b1', title: '坏子源', url: 'https://alpha.example.com/1', subSourceId: 'bad\x00sub'}],
+    nextPage: null,
+  }, manifest, {page: 1}), /subSourceId/);
+  assert.throws(() => validateResult('search', {
+    items: [{id: 'b1', title: '坏嵌套子源', url: 'https://alpha.example.com/1', metadata: {subSourceId: 'x'.repeat(129)}}],
+    nextPage: null,
+  }, manifest, {page: 1}), /subSourceId/);
+  assert.throws(() => validateResult('search', {
+    items: [{id: 'b1', title: '负章节数', url: 'https://alpha.example.com/1', chapterCount: -5}],
+    nextPage: null,
+  }, manifest, {page: 1}), /chapterCount/);
+
+  // settings() role: 'line' + optionGroups
+  validateResult('settings', {
+    items: [{
+      key: 'line',
+      title: '发现线路',
+      type: 'radio',
+      role: 'line',
+      defaultValue: 'alpha',
+      options: {alpha: '书源甲', beta: '书源乙'},
+      optionGroups: {alpha: '主分组', beta: '备用分组'},
+    }],
+  }, manifest);
+});

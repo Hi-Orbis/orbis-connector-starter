@@ -2,12 +2,11 @@
 
 이용 권한이 있는 작품 하나를 고릅니다. 검색하고 상세 정보를 연 다음 한 장을 읽거나 한 곡을 재생해 보세요. 순위, 필터, 가사, 로그인은 이 과정이 제대로 작동한 뒤에 추가합니다.
 
-> **최신 업데이트 (SDK v1.2.0 · Orbis `v0.1.2` 대응)**: 기존 `0.1` 플러그인과 100% 하위 호환됩니다. 아래 새 기능을 사용하는 플러그인은 **Orbis `v0.1.2+`** 요구 사항 표기를 권장합니다. 전체 내용은 [CHANGELOG.md](../CHANGELOG.md)을 참고하세요.
+> **최신 업데이트 (SDK v1.3.0 · Orbis `v0.1.3` 대응)**: 기존 `0.1` 플러그인과 100% 하위 호환됩니다. 아래 v1.3.0 새 기능을 사용하는 플러그인은 **Orbis `v0.1.3+`**(`host.cache`/`sm3`/`proxy()`는 `v0.1.2+`) 요구 사항 표기를 권장합니다. 전체 내용은 [CHANGELOG.md](../CHANGELOG.md)을 참고하세요.
 
-- **로컬 루프백 스트림 프록시 `proxy()` & `VideoSource.proxy`**: `HEAD`·원본 `Range`(`206` 임의 탐색), M3U8 하위 경로 및 `upstream` 전달, `bodyCacheKey` + `releaseAfterSend: true` 전송 후 자동 해제, 연결 종료 시 즉시 취소를 지원합니다.
-- **16 MiB 휘발성 메모리 캐시 `host.cache` & `responseCacheKey`**: 12종 슬라이스·결합·읽기/쓰기 기본 API와 대용량 응답 호스트 메모리 직접 기록을 제공하며 `status`/`byteLength`/`headers`(`content-range`/`content-length`/`accept-ranges` 포함)를 유지합니다.
-- **표준 암호화 보강 `host.crypto`**: `sm3`, 모든 해시의 바이너리 `inputEncoding`/`cacheKey` 지원, `padding: 'none'`, 8/16바이트 IV 및 비정렬 `skipBytes`를 지원하는 배치 `aesCtrEncryptBatch`/`aesCtrDecryptBatch`를 추가했습니다.
-- **Orbis `v0.1.2` 호스트 동작 정렬**: 다중 소스 검색 스트리밍 표시, 완화/신뢰 모드 호출당 128회 요청 한도, 개별 요청 `timeoutMs` 독립 격리, 평문 `http://` 스마트 라우팅(`https://`는 네이티브 HTTP/2 유지), 순수 `ratings` 플러그인의 탐색 목록 자동 제외.
+- **범용 계정 컬렉션·상태 동기화·항목 액션 프로토콜**: `accountCollections` / `mutateCollection`, `accountSync` / `accountSync:<scope>` + `syncAccountState`, `itemActions` / `runItemAction`(`confirmText`/`confirm`·허용 아이콘 15종·최대 64개 옵션 `picker`·프라이빗 모드 자동 차단)을 추가했습니다.
+- **다중 서브소스 선언·자격 증명 격리 및 소스 전환 메타데이터**: `manifest.json` / `loginUi()`에서 `subSources`(`scopeKey`/`origin`/서브소스별 필드)로 자격 증명을 격리하며, 작품·장 항목의 `subSourceId` 및 `sourceName`/`subSource`/`siteName`/`latestChapter`/`chapterCount`/`isComplete`를 표준화했습니다.
+- **탐색 화면 `role: 'line'` 경로 연동 및 검색 시 다차원 필터 규격**: `settings()`의 `role: 'line'`으로 탐색 화면 회선 전환에 직결하고, `search()`의 `filter`/`field`/`authorId`/`tagId`와 `createSubSourceVault()`·`createAccountTestHarness()`·`smoke.mjs` 검증 옵션을 추가했습니다.
 
 1. [템플릿 8종으로 10분 안에 시작하기](#start)
 2. [선택 기능 목록: manifest.features](#features)
@@ -111,6 +110,9 @@ Orbis는 선언하고 구현한 기능만 표시합니다. 예를 들어 `"featu
 | `tagSearch` | `search({field:'tag',tagId,query,page})`는 `tagIds`의 ID를 우선합니다. |
 | `account` | 기본 인증 양식이나 5장의 `loginUi`, `login`, `logout`, `profile` / `account` 및 기본 QR 로그인(`qrLoginStart` / `qrLoginPoll`)을 사용합니다. |
 | `accountProfile` | `accountProfile()`은 리치 프로필 카드(`signedIn`, `displayName`, `handle`, `avatarUrl`, `tierLabel`, `vipActive`, `vipExpiresAt`, `quotaSummary`)를 읽기 전용으로 제공합니다. |
+| `accountCollections` | `accountCollections(input)`으로 원격 컬렉션/재생목록/서재를 조회하고(최대 128개, `canCreate` 지원) 선택적 `mutateCollection(input)`으로 `add`/`remove`/`create`를 수행합니다. |
+| `accountSync` / `accountSync:<scope>` | `syncAccountState(input)`로 즐겨찾기·진행률·기록 등 계정 상태를 동기화합니다(광범위 `accountSync`는 `favorite`·`progress`, 세분화 선언은 `accountSync:favorite`/`progress`/`history`/`bookshelf`/`watchLater`). 프라이빗 모드에서는 자동 건너뜁니다. |
+| `itemActions` | `itemActions(input)` + `runItemAction(input)`으로 `contextMenu`/`detail`/`player` 맥락 액션을 제공합니다(최대 16개, 허용 아이콘 15종, 확인 창, 최대 64개 옵션 `picker`). |
 | `library` | `library({page})`로 원격 개인 라이브러리/즐겨찾기를 읽습니다. 로그인하지 않았다면 `AUTH_REQUIRED`를 던집니다. |
 | `bookshelf` | `addToLibrary({itemId})`로 원격 서재/개인 라이브러리에 추가합니다. |
 | `removeFromLibrary` | `removeFromLibrary({itemId})`로 원격 서재에서 삭제합니다. 읽기, 추가, 삭제를 따로 선언해 클라우드 서재를 양방향 관리합니다. |
@@ -995,6 +997,58 @@ export const streamProxyExample = {
       await host.cache.remove(rawKey);
     }
   },
+};
+```
+
+### 범용 계정 컬렉션·동기화·항목 액션, 다중 서브소스 격리 및 소스 전환 메타데이터(Orbis `v0.1.3+`)
+
+원격 컬렉션 관리, 계정 상태 동기화, 항목별 컨텍스트 액션, 다중 서브소스 통합을 구현하는 커넥터를 위해 SDK `v1.3.0`(Orbis `v0.1.3+` 대응)은 하위 호환 프로토콜 세트를 제공합니다.
+
+| 기능 영역 | 핵심 API / 필드 | 한도 및 호스트 동작 |
+| --- | --- | --- |
+| 원격 컬렉션 | `features: ["accountCollections"]` + `accountCollections` / `mutateCollection` | 고유 컬렉션 최대 128개(불투명 `id` 1–128자 제어문자 금지, `title` ≤ 80, `subtitle` ≤ 160, `kind`: `favorite\|playlist\|watchlist\|shelf\|custom`, 루트 `canCreate`). `mutateCollection`은 `action: 'add' \| 'remove' \| 'create'` 지원(`create` 시 `title` 필수) |
+| 범위 지정 상태 동기화 | `features: ["accountSync"]` 또는 `["accountSync:<scope>"]` + `syncAccountState` | 광범위 `accountSync`는 `favorite`과 `progress`를 동기화하며 세분화 범위는 `/^accountSync:[a-z][a-zA-Z0-9_-]{0,27}$/`(`favorite`/`progress`/`history`/`bookshelf`/`watchLater` 등)를 따름. 프라이빗 모드·공간 전환 시 외부 요청 없이 자동 건너뜀 |
+| 항목 컨텍스트 액션 | `features: ["itemActions"]` + `itemActions` / `runItemAction` | `contextMenu`/`detail`/`player` 위치별 최대 16개 액션(`id` 1–128, `label` 1–64, `subtitle` ≤ 140, `confirmText`/`confirm` ≤ 240, 허용 아이콘 15종, 최대 64개 옵션 `picker`). `runItemAction`은 `{ ok, active?, message? }`(`message` ≤ 240) 반환 |
+| 다중 서브소스 및 전환 | `subSources`, `loginUi`(`scopeKey`/`origin`), `subSourceId`, 전환 메타데이터, `settings()` `role: 'line'`, 다차원 `search()` | `manifest.json` / `loginUi()`에 `subSources`를 선언해 서브소스별 자격 증명을 격리(`subSourceId` 누락 시 실패 닫힘). 항목에 `subSourceId`와 `sourceName`/`subSource`/`siteName`/`latestChapter`/`chapterCount`/`isComplete`를 포함하고, `settings()` `role: 'line'`으로 탐색 회선 전환, `search()`에서 `filter`/`field`/`authorId`/`tagId`를 처리 |
+
+```js
+// 다중 서브소스 격리, 계정 컬렉션/동기화/항목 액션 및 탐색 회선 연동 예제(중립 example.com)
+export const accountAndSubSourceExample = {
+  settings: async () => ({
+    items: [{key: 'line', title: '탐색 회선', type: 'radio', role: 'line', defaultValue: 'alpha', options: {alpha: '카탈로그 갑', beta: '카탈로그 을'}}],
+  }),
+  loginUi: async () => ({
+    scopeKey: 'site', defaultSubSource: 'alpha',
+    subSources: [
+      {id: 'alpha', label: '카탈로그 갑', origin: 'https://alpha.example.com', fields: [{key: 'token', label: '토큰', type: 'password', secret: true}]},
+      {id: 'beta', label: '카탈로그 을', origin: 'https://beta.example.com', fields: [{key: 'token', label: '토큰', type: 'password', secret: true}]},
+    ],
+  }),
+  search: async ({query, filter, field, authorId, tagId}) => ({
+    items: [{
+      id: 'alpha:b1', title: `별바다의 편지 (${query || field || 'all'})`, url: 'https://alpha.example.com/b/1',
+      subSourceId: 'alpha', sourceName: '카탈로그 갑', latestChapter: '88화 귀항', chapterCount: 88, isComplete: false,
+      metadata: {subSourceId: 'alpha', latestChapter: '88화 귀항', chapterCount: 88, filter, authorId, tagId},
+    }],
+    nextPage: null,
+  }),
+  accountCollections: async ({subSourceId}) => ({
+    canCreate: true,
+    collections: [{id: `${subSourceId}:fav`, title: '즐겨찾기', kind: 'favorite', count: 6, writable: true, containsItem: false}],
+  }),
+  mutateCollection: async ({action, collectionId, title, subSourceId}) => ({
+    ok: true, collectionId: collectionId || `${subSourceId}:col-1`, message: `${action}:${title || collectionId}`,
+  }),
+  syncAccountState: async ({event, itemId, active, progress, subSourceId}) => ({
+    ok: true, synced: true, message: `${subSourceId}:${event}:${itemId}:${active ?? progress ?? ''}`,
+  }),
+  itemActions: async ({placement}) => ({
+    actions: [{
+      id: 'move-folder', label: '폴더로 이동', subtitle: placement, icon: 'folder', confirmText: '폴더를 변경할까요?',
+      picker: {title: '대상 폴더 선택', multiSelect: true, options: [{id: 'g1', label: '추천', selected: true}, {id: 'g2', label: '읽을 목록'}]},
+    }],
+  }),
+  runItemAction: async ({actionId, selectedOptionIds = []}) => ({ok: true, active: true, message: `${actionId}:${selectedOptionIds.join(',')}`}),
 };
 ```
 

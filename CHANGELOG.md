@@ -2,6 +2,22 @@
 
 本文件记录 **Orbis Open Connector SDK（`orbis-connector-starter`）** 各版本的新增能力、宿主行为对齐与兼容性说明。所有更新均保持 `apiVersion: "0.1"` 向后兼容。
 
+## [1.3.0] - 2026-12-22
+
+> **对应宿主 / Target Host**：**Orbis App `v0.1.3`**。**兼容性说明 / Compatibility**：100% 向后兼容既有 `0.1` 插件，无需修改已有连接器。若插件使用通用账号收藏夹（`accountCollections` / `mutateCollection`）、账号状态同步（`accountSync` / `accountSync:<scope>` + `syncAccountState`）、条目上下文动作（`itemActions` / `runItemAction`）或多子源凭据隔离（`subSources` / `subSourceId`），建议在插件文档中标注最低宿主版本要求 **Orbis `v0.1.3+`**。
+
+- **通用扩展账号收藏夹、状态同步与条目动作协议**：
+  - `accountCollections` & `mutateCollection`：声明 `features: ["accountCollections"]` 并导出 `accountCollections(input)`（最多 128 个集合，`id` ≤ 128 字符无控制字符，`title` ≤ 80、`subtitle` ≤ 160，支持 `kind`、`count`、`writable`、`containsItem` 与根级/条目级 `canCreate`）及可选 `mutateCollection(input)`（`action: 'add' | 'remove' | 'create'`，支持批量 `itemIds`/`trackIds` 与附加元数据）。
+  - `accountSync` / `accountSync:<scope>` & `syncAccountState`：支持声明宽泛 `accountSync`（默认同步 `favorite` 与 `progress`）或按细粒度作用域声明 `accountSync:<scope>`（如 `accountSync:favorite`、`accountSync:progress`、`accountSync:history`、`accountSync:bookshelf`、`accountSync:watchLater`），统一由 `syncAccountState(input)` 接收生命周期事件并由宿主在隐私模式或空间切换时自动静默隔离。
+  - `itemActions` & `runItemAction`：声明 `features: ["itemActions"]` 并导出 `itemActions(input)`（面向 `contextMenu` / `detail` / `player` 三种入口，最多 16 项动作，15 个白名单图标、`confirmText`/`confirm` 二次确认与最多 64 项的 `picker` 单/多选器）及 `runItemAction(input)`（返回 `{ ok, active?, message? }`，`message` ≤ 240 字符）。
+- **多子源声明、凭据隔离与换源元数据约定**：
+  - 支持在 `manifest.json` 或 `loginUi()` 中声明 `subSources`（含 `scopeKey`、`origin`、分组与子源级表单字段）及动态 `perSite` / `subSourceSettingKey`，宿主按子源严格隔离凭据存储，并在多子源扩展缺失 `subSourceId` 时默认失败关闭（fail-closed）以防跨账号误写。
+  - 作品与章节统一支持 `subSourceId`（顶层或 `metadata` 内，1–128 字符无控制字符）以及换源候选元数据（`sourceName`、`subSource`、`siteName`、`latestChapter`、`chapterCount`、`isComplete`），帮助聚合型多子源扩展在书源/换源列表中清晰展示来源与最新章节。
+- **发现页 `role: 'line'` 线路联动与搜索期多维筛选规范**：
+  - `settings()` 声明 `role: 'line'`（及 `mirror`、`domain`、`baseUrl`、`route`、`source`、`site`、`provider`、`subSource`）与可选 `optionGroups` 可直接联动发现页顶部线路切换栏，切换后自动刷新 `filters()` 与发现列表。
+  - 明确 `search()` 对多维筛选 `filter`（支持空关键词按筛选浏览）、`field`（`'author' | 'tag' | 'title' | 'all'`）、`authorId` 与 `tagId` 的参数契约与离线/冒烟校验支持。
+- **类型、校验器、离线测试宿主与真网冒烟同步升级**：[`sdk/fanfan.d.ts`](sdk/fanfan.d.ts) 与 `sdk/validate.mjs` 1:1 对齐 Orbis `v0.1.3` 宿主契约与边界限制；[`sdk/host-helpers.mjs`](sdk/host-helpers.mjs) 新增 `createSubSourceVault()` 与 `createAccountTestHarness()` 模拟隐私拦截、多子源隔离与账号写操作校验；`scripts/smoke.mjs` 新增 `--sub-source`、`--search-filter`、`--search-field`、`--author-id`、`--tag-id`、`--probe-login-ui`、`--probe-account-collections`、`--mutate-collection`、`--sync-event`、`--probe-item-actions`、`--run-item-action`；Agent Skill（[`skills/orbis-plugin-dev/SKILL.md`](skills/orbis-plugin-dev/SKILL.md)）与 5 语开发手册同步升级。
+
 ## v1.2.0（2026-12-18 · 对应 Orbis App v0.1.2）
 
 > **兼容性说明 / Compatibility**：100% 向后兼容既有 `0.1` 插件，无需修改已有连接器。若插件使用 `host.cache`、`responseCacheKey`、`host.crypto.sm3`、`aesEncrypt`/`aesDecrypt`（`padding: 'none'`）、`aesCtrEncryptBatch`/`aesCtrDecryptBatch` 或本地回环流代理 `proxy()`，建议在插件文档中标注最低宿主版本要求 **Orbis `v0.1.2+`**。

@@ -955,4 +955,153 @@ test('smoke probes VideoSource.proxy (HEAD, Range, bodyCacheKey + releaseAfterSe
   assert.match(helpText, /--proxy-path/);
   assert.match(helpText, /--proxy-params/);
   assert.match(helpText, /--proxy-range/);
+  assert.match(helpText, /--probe-account-collections/);
+  assert.match(helpText, /--probe-item-actions/);
+  assert.match(helpText, /--sync-event/);
+  assert.match(helpText, /--sub-source/);
+  assert.match(helpText, /--search-filter/);
+});
+
+test('smoke exercises v1.3.0 accountCollections, mutateCollection, syncAccountState, itemActions, runItemAction, loginUi subSources, line settings and filtered search in VM', async t => {
+  const cwd = await temp(t);
+  const dir = join(cwd, 'multi-account-novel');
+  run('create', cwd, ...args('novel', 'org.example.multiaccount', 'https://alpha.example.com'), '--out', 'multi-account-novel');
+
+  const manifest = JSON.parse(await readFile(join(dir, 'manifest.json'), 'utf8'));
+  manifest.permissions.network.origins = ['https://alpha.example.com', 'https://beta.example.com'];
+  manifest.features = [
+    'account', 'filters', 'authorSearch', 'tagSearch',
+    'accountCollections', 'accountSync:favorite', 'accountSync:bookshelf', 'itemActions',
+  ];
+  manifest.subSources = [
+    {id: 'alpha', label: '书源甲', scopeKey: 'site', origin: 'https://alpha.example.com'},
+    {id: 'beta', label: '书源乙', scopeKey: 'site', origin: 'https://beta.example.com'},
+  ];
+  await writeFile(join(dir, 'manifest.json'), JSON.stringify(manifest, null, 2));
+  await writeFile(join(dir, 'index.js'), `
+    export default function createPlugin() {
+      const origin = 'https://alpha.example.com';
+      return {
+        async settings() {
+          return {
+            items: [{
+              key: 'line', title: '发现线路', type: 'radio', role: 'line',
+              defaultValue: 'alpha', options: {alpha: '书源甲', beta: '书源乙'},
+            }],
+          };
+        },
+        async filters() {
+          return {items: {genre: {title: '分类', options: {scifi: '科幻', essay: '散文'}}}};
+        },
+        async loginUi() {
+          return {
+            scopeKey: 'site',
+            defaultSubSource: 'alpha',
+            subSources: [
+              {id: 'alpha', label: '书源甲', origin: 'https://alpha.example.com'},
+              {id: 'beta', label: '书源乙', origin: 'https://beta.example.com'},
+            ],
+            fields: [
+              {key: 'token', label: '访问令牌', type: 'password', secret: true, subSourceId: 'alpha'},
+              {key: 'token', label: '访问令牌', type: 'password', secret: true, subSourceId: 'beta'},
+            ],
+          };
+        },
+        async search({query, filter, field, authorId}) {
+          if (field !== 'author' || authorId !== 'auth-42' || filter?.genre?.[0] !== 'scifi') {
+            throw new Error('unexpected search filter params');
+          }
+          return {
+            items: [{
+              id: 'b-1', title: '星海来信 · ' + query, url: origin + '/b/1',
+              subSourceId: 'alpha', sourceName: '书源甲', subSource: '书源甲',
+              latestChapter: '第 88 章 归途', chapterCount: 88, isComplete: false,
+            }],
+            nextPage: null,
+          };
+        },
+        async detail({itemId}) {
+          return {
+            id: itemId, title: '星海来信', url: origin + '/b/1',
+            description: '多子源与账号同步测试作品。', authors: ['林舟'],
+            subSourceId: 'alpha', sourceName: '书源甲', latestChapter: '第 88 章 归途', chapterCount: 88,
+          };
+        },
+        async chapters() {
+          return {items: [{id: 'c-1', title: '第 1 章'}], nextPage: null};
+        },
+        async read() {
+          return {kind: 'novel', blocks: [{type: 'paragraph', text: '海风拂过港湾。'}]};
+        },
+        async accountCollections({subSourceId}) {
+          if (subSourceId !== 'alpha') throw new Error('expected subSourceId=alpha');
+          return {
+            canCreate: true,
+            collections: [{id: 'fav-1', title: '常用收藏', kind: 'favorite', count: 5, writable: true, containsItem: false}],
+          };
+        },
+        async mutateCollection({action, collectionId, title, subSourceId}) {
+          if (subSourceId !== 'alpha') throw new Error('expected subSourceId=alpha');
+          return {ok: true, collectionId: collectionId || 'col-new', message: action + ':' + (title || collectionId)};
+        },
+        async syncAccountState({event, active, progress, subSourceId}) {
+          if (subSourceId !== 'alpha') throw new Error('expected subSourceId=alpha');
+          return {ok: true, synced: true, message: event + ':' + String(active) + ':' + String(progress)};
+        },
+        async itemActions({placement, subSourceId}) {
+          if (subSourceId !== 'alpha') throw new Error('expected subSourceId=alpha');
+          return {
+            actions: [{
+              id: 'shelf-move', label: '移动到书单', icon: 'folder', confirmText: '确认移动？',
+              picker: {title: '选择书单', options: [{id: 'g1', label: '精选'}, {id: 'g2', label: '待读'}]},
+            }],
+          };
+        },
+        async runItemAction({actionId, selectedOptionIds, subSourceId}) {
+          if (subSourceId !== 'alpha') throw new Error('expected subSourceId=alpha');
+          return {ok: true, active: true, message: actionId + ':' + (selectedOptionIds || []).join(',')};
+        },
+      };
+    }
+  `);
+
+  const jsonOut = JSON.parse(await runAsync(
+    'smoke', cwd, dir,
+    '--query', '林舟',
+    '--search-filter', JSON.stringify({genre: ['scifi']}),
+    '--search-field', 'author',
+    '--author-id', 'auth-42',
+    '--probe-login-ui',
+    '--probe-account-collections',
+    '--mutate-collection', JSON.stringify({action: 'create', title: '年度书单'}),
+    '--sync-event', 'favorite',
+    '--sync-active', 'true',
+    '--sync-progress', '0.75',
+    '--probe-item-actions',
+    '--action-placement', 'detail',
+    '--run-item-action', 'shelf-move',
+    '--action-options', 'g1,g2',
+    '--skip-media',
+    '--json'
+  ));
+  assert.equal(jsonOut.passed, true, JSON.stringify(jsonOut.stages));
+  assert.equal(jsonOut.expectedStages, 9);
+  assert.deepEqual(jsonOut.stages[0].plugin.lineSettings, ['line']);
+  assert.equal(jsonOut.stages[0].plugin.loginUi.subSourceCount, 2);
+  assert.equal(jsonOut.stages[0].plugin.loginUi.scopeKey, 'site');
+  assert.equal(jsonOut.stages[1].firstItem.subSourceId, 'alpha');
+  assert.equal(jsonOut.stages[1].firstItem.latestChapter, '第 88 章 归途');
+  assert.equal(jsonOut.stages[2].detail.subSourceId, 'alpha');
+  assert.equal(jsonOut.stages[4].title, 'accountCollections');
+  assert.equal(jsonOut.stages[4].canCreate, true);
+  assert.equal(jsonOut.stages[4].subSourceId, 'alpha');
+  assert.equal(jsonOut.stages[5].title, 'mutateCollection');
+  assert.equal(jsonOut.stages[5].collectionId, 'col-new');
+  assert.equal(jsonOut.stages[6].title, 'syncAccountState');
+  assert.equal(jsonOut.stages[6].synced, true);
+  assert.equal(jsonOut.stages[7].title, 'itemActions');
+  assert.deepEqual(jsonOut.stages[7].actionIds, ['shelf-move']);
+  assert.equal(jsonOut.stages[8].title, 'runItemAction');
+  assert.equal(jsonOut.stages[8].active, true);
+  assert.equal(jsonOut.stages[8].message, 'shelf-move:g1,g2');
 });

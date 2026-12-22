@@ -12,19 +12,18 @@
 </p>
 <!-- /github-only -->
 
-[개발자 노트](https://hi-orbis.github.io/orbis-connector-starter/?lang=ko) · [변경 이력 v1.2.0](../CHANGELOG.md) · [Agent Skill](https://hi-orbis.github.io/orbis-connector-starter/?lang=ko#skill) · [Orbis 공식 사이트](https://orbis.4-ox.com/?lang=ko) · [AI 참고 자료](https://hi-orbis.github.io/orbis-connector-starter/llms-full-ko.txt) · [퍼블릭 도메인 예제](https://hi-orbis.github.io/orbis-connector-starter/index.json) · [보안](../SECURITY.md)
+[개발자 노트](https://hi-orbis.github.io/orbis-connector-starter/?lang=ko) · [변경 이력 v1.3.0](../CHANGELOG.md) · [Agent Skill](https://hi-orbis.github.io/orbis-connector-starter/?lang=ko#skill) · [Orbis 공식 사이트](https://orbis.4-ox.com/?lang=ko) · [AI 참고 자료](https://hi-orbis.github.io/orbis-connector-starter/llms-full-ko.txt) · [퍼블릭 도메인 예제](https://hi-orbis.github.io/orbis-connector-starter/index.json) · [보안](../SECURITY.md)
 
-이용 권한이 있는 전자 도서관, 미디어 카탈로그, 평점 플랫폼 또는 직접 운영하는 서버를 Orbis에 연결하세요. 이 독립형 SDK에는 템플릿 8종(루프백 스트림 프록시 지원 `custom-protocol` 및 `rating-provider` 포함), 7개 `host.*` 기본 API 그룹(16 MiB 휘발성 메모리 캐시 `host.cache`, `sm3`, 배치 비정렬 AES-CTR, `proxy()` 포함)을 갖춘 오프라인 테스트 호스트, 구독 목록 배포 도구가 들어 있습니다. 커넥터는 데이터를 제공하고 Orbis는 읽기, 재생, 진행 상황을 관리합니다.
+이용 권한이 있는 전자 도서관, 미디어 카탈로그, 평점 플랫폼 또는 직접 운영하는 서버를 Orbis에 연결하세요. 이 독립형 SDK에는 템플릿 8종(루프백 스트림 프록시 지원 `custom-protocol` 및 `rating-provider` 포함), 7개 `host.*` 기본 API 그룹(16 MiB 휘발성 메모리 캐시 `host.cache`, `sm3`, 배치 비정렬 AES-CTR, `proxy()` 및 계정 동기화·다중 서브소스 격리 테스트 하네스 포함)을 갖춘 오프라인 테스트 호스트, 구독 목록 배포 도구가 들어 있습니다. 커넥터는 데이터를 제공하고 Orbis는 읽기, 재생, 진행 상황을 관리합니다.
 
 <a id="whats-new"></a>
 
-## 최신 업데이트 (v1.2.0 · Orbis v0.1.2 대응)
+## 최신 업데이트 (v1.3.0 · Orbis v0.1.3 대응)
 
-- **범용 로컬 루프백 스트림 프록시 `proxy()` 및 `VideoSource.proxy`**: `HEAD`와 원본 `Range`(`206` 이어받기·임의 탐색), M3U8 하위 경로 및 `upstream` 전달, `bodyCacheKey` + `releaseAfterSend: true` 전송 후 자동 해제, 탐색·연결 종료 시 즉시 취소를 지원합니다.
-- **16 MiB 휘발성 메모리 캐시 `host.cache` & `responseCacheKey`**: 12종 제로카피 슬라이스·결합·읽기/쓰기 기본 API와 대용량 응답의 호스트 메모리 직접 기록을 제공하며 `status`/`byteLength`/`headers`(`content-range`/`content-length`/`accept-ranges` 포함)를 유지합니다.
-- **표준 암호화 보강 `host.crypto`**: `sm3` 추가, 모든 해시에서 바이너리 `inputEncoding` 및 `cacheKey` 지원, `aesEncrypt`/`aesDecrypt`의 `padding: 'none'` 추가, 8/16바이트 IV와 비정렬 `skipBytes`를 지원하는 배치 `aesCtrEncryptBatch`/`aesCtrDecryptBatch`를 제공합니다.
-- **Orbis `v0.1.2` 호스트 동작 정렬**: 다중 소스 검색 스트리밍 점진 표시, 완화/신뢰 모드 호출당 요청 한도 128회 확대, 개별 요청 `timeoutMs` 독립 격리, 평문 `http://` 스마트 라우팅(`https://`는 네이티브 HTTP/2 유지), 순수 `ratings` 플러그인의 탐색 소스 목록 자동 제외.
-- **하위 호환성 및 전체 기록**: 기존 `0.1` 플러그인과 100% 하위 호환됩니다. 새 API를 사용하는 플러그인은 문서에 **Orbis `v0.1.2+`** 요구 사항을 표기하는 것을 권장합니다. 자세한 내용은 [CHANGELOG.md](../CHANGELOG.md)을 참고하세요.
+- **범용 확장 계정 컬렉션·상태 동기화·항목 액션 프로토콜**: `accountCollections` / `mutateCollection`(최대 128개 컬렉션, 루트 `canCreate`, `add`/`remove`/`create`), `accountSync` / `accountSync:<scope>` + `syncAccountState`(`favorite`/`progress`/`history`/`bookshelf`/`watchLater` 등 범위 지원, 프라이빗 모드 자동 차단), `itemActions` / `runItemAction`(`contextMenu`/`detail`/`player`, 허용 아이콘 15종, `confirmText`/`confirm` 확인 창, 최대 64개 옵션 `picker`)을 추가했습니다.
+- **다중 서브소스 선언·자격 증명 격리 및 소스 전환 메타데이터**: `manifest.json` / `loginUi()`에 `subSources`(`scopeKey`/`origin`/서브소스별 필드)를 선언해 자격 증명을 엄격히 분리하며, 작품·장 항목의 `subSourceId` 및 소스 전환 메타데이터(`sourceName`/`subSource`/`siteName`/`latestChapter`/`chapterCount`/`isComplete`)를 표준화했습니다.
+- **탐색 화면 `role: 'line'` 경로 연동 및 검색 시 다차원 필터 규격**: `settings()`의 `role: 'line'`과 `optionGroups`로 탐색 화면 상단 회선 전환에 직결하며, `search()`의 `filter`/`field`/`authorId`/`tagId` 계약을 정리하고 `createSubSourceVault()`, `createAccountTestHarness()` 및 `smoke.mjs` 검증 옵션을 추가했습니다.
+- **하위 호환성 및 전체 기록**: 기존 `0.1` 플러그인과 100% 하위 호환됩니다. v1.3.0 새 API를 사용하는 플러그인은 **Orbis `v0.1.3+`**(`host.cache`/`sm3`/`proxy()`는 `v0.1.2+`) 요구 사항 표기를 권장합니다. 자세한 내용은 [CHANGELOG.md](../CHANGELOG.md)을 참고하세요.
 
 ## Orbis에서 목록 구독 및 설치하기
 

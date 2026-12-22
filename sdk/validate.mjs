@@ -5,6 +5,12 @@ export const FEATURE_METHODS = {
   tags: [], authorSearch: [], tagSearch: [],
   bookshelf: ['addToLibrary'], recommend: ['recommend'],
   removeFromLibrary: ['removeFromLibrary'], related: ['related'], accountProfile: ['accountProfile'],
+  accountCollections: ['accountCollections'],
+  accountSync: ['syncAccountState'],
+  'accountSync:favorite': ['syncAccountState'],
+  'accountSync:progress': ['syncAccountState'],
+  'accountSync:history': ['syncAccountState'],
+  itemActions: ['itemActions', 'runItemAction'],
   likeReview: ['likeReview'], spoiler: [], reviewSort: ['reviews'],
   reviews: ['reviews'], chapterReviews: ['reviews'], postReview: ['postReview'],
   checkIn: ['checkIn'], lyrics: ['lyrics'], comments: ['comments'],
@@ -13,6 +19,18 @@ export const FEATURE_METHODS = {
   ratings: ['lookupRating'],
 };
 const featureMethods = FEATURE_METHODS;
+const accountSyncSubFeature = /^accountSync:[a-z][a-zA-Z0-9_-]{0,27}$/;
+const isKnownFeature = name => Object.hasOwn(featureMethods, name) || accountSyncSubFeature.test(name);
+const methodsForFeature = name => Object.hasOwn(featureMethods, name) ? featureMethods[name] : ['syncAccountState'];
+export const ACCOUNT_COLLECTION_KINDS = ['favorite', 'favorites', 'liked', 'playlist', 'watchlist', 'shelf', 'bookshelf', 'custom'];
+export const ACCOUNT_SYNC_EVENTS = ['favorite', 'progress', 'history', 'bookshelf', 'watchLater'];
+export const ITEM_ACTION_ICONS = [
+  'heart', 'heartFilled', 'star', 'thumbsUp', 'bookmark', 'playlist',
+  'folder', 'userPlus', 'share', 'sparkles', 'flag', 'clock',
+  'check', 'trash', 'more',
+];
+const itemActionIconSet = new Set(ITEM_ACTION_ICONS);
+const opaqueControlChars = /[\x00-\x1f\x7f]/;
 const headerToken = /^[a-z0-9!#$%&'*+.^_`|~-]+$/i;
 const forbiddenResourceHeaders = new Set(['host', 'connection', 'content-length', 'transfer-encoding']);
 const imageTransformTypes = ['horizontalReverse', 'verticalReverse', 'grid', 'slices'];
@@ -26,6 +44,22 @@ function object(value, label) {
 }
 function text(value, label, max = Infinity) {
   requireValue(typeof value === 'string' && value.trim().length > 0 && value.length <= max, label);
+}
+export function validateOpaqueAccountId(value, label = 'invalid opaque id', max = 128) {
+  requireValue(
+    typeof value === 'string' && value.trim().length > 0 && value.length <= max && !opaqueControlChars.test(value),
+    label
+  );
+  return value;
+}
+export function isReservedAccountKey(key) {
+  if (typeof key !== 'string') return true;
+  const trimmed = key.trim();
+  return !trimmed || opaqueControlChars.test(key) || trimmed.startsWith('@') || key.startsWith('__sub') || trimmed.startsWith('__sub');
+}
+function scopeKey(value, label) {
+  validateOpaqueAccountId(value, label, 64);
+  requireValue(!isReservedAccountKey(value), label + ' uses reserved prefix');
 }
 function optionalType(value, key, type) {
   requireValue(value[key] === undefined || typeof value[key] === type, key + ' must be ' + type);
@@ -140,7 +174,7 @@ export function validateManifest(manifest, {unrestricted = false} = {}) {
   requireValue(manifest.languages.length > 0, 'language required');
   if (manifest.features !== undefined) {
     strings(manifest.features, 'invalid features', 64, 40);
-    for (const name of manifest.features) requireValue(Object.hasOwn(featureMethods, name), 'unknown feature: ' + name);
+    for (const name of manifest.features) requireValue(isKnownFeature(name), 'unknown feature: ' + name);
   }
   if (manifest.description !== undefined) requireValue(typeof manifest.description === 'string', 'description must be text');
   if (manifest.replacesMiruPackages !== undefined) strings(manifest.replacesMiruPackages, 'invalid Miru package IDs', 10000, 70);
@@ -176,6 +210,13 @@ export function validateManifest(manifest, {unrestricted = false} = {}) {
       if (mirror.label !== undefined) text(mirror.label, 'invalid mirror label', 120);
     }
   }
+  if (manifest.subSources !== undefined) {
+    validateSubSources(manifest.subSources, manifest, {unrestricted});
+  }
+  if (manifest.defaultSubSource !== undefined) validateOpaqueAccountId(manifest.defaultSubSource, 'invalid defaultSubSource', 128);
+  if (manifest.subSourceKey !== undefined) scopeKey(manifest.subSourceKey, 'invalid subSourceKey');
+  if (manifest.subSourceSettingKey !== undefined) scopeKey(manifest.subSourceSettingKey, 'invalid subSourceSettingKey');
+  optionalType(manifest, 'perSite', 'boolean');
   return manifest;
 }
 /** For trusted fixtures: check the actual factory result against a validated manifest, without calling any actions. */
@@ -183,7 +224,7 @@ export function validateMethods(plugin, manifest) {
   object(plugin, 'plugin required');
   const features = manifest.features ?? [];
   const content = ['audio', 'video'].includes(manifest.mediaType) ? 'resolve' : 'read';
-  const featureRequired = features.flatMap(name => featureMethods[name]);
+  const featureRequired = features.flatMap(name => methodsForFeature(name));
   const required = features.includes('ratings')
     ? featureRequired
     : ['search', 'detail', 'chapters', content, ...featureRequired];
@@ -193,6 +234,7 @@ export function validateMethods(plugin, manifest) {
     'removeFromLibrary', 'qrLoginStart', 'qrLoginPoll', 'resolveShareUrl',
     'pollLiveDanmaku', 'parseLiveDanmaku', 'sendDanmaku', 'liveEmotes',
     'imageTransform', 'decodeImage', 'checkUpdate', 'logout',
+    'syncAccountState', 'accountCollections', 'mutateCollection', 'itemActions', 'runItemAction',
   ]) {
     optionalType(plugin, name, 'function');
   }
@@ -265,7 +307,7 @@ function catalogFields(row, manifest, isChapter = false, opts = {}) {
       }
     }
   }
-  const keys = ['credits', 'cast', 'crew', 'rating', 'ratingInfo', 'reviews', 'embeddedReviews',
+  const keys = ['subSourceId', 'credits', 'cast', 'crew', 'rating', 'ratingInfo', 'reviews', 'embeddedReviews',
     'externalIds', 'trailer', 'trailerUrl', 'wordCount', 'subtitles', 'markers', ...times,
     ...(isChapter ? chapterKeys : [])];
   if (row.metadata !== undefined) {
@@ -274,6 +316,9 @@ function catalogFields(row, manifest, isChapter = false, opts = {}) {
   }
   walk(Object.fromEntries(keys.filter(k => row[k] !== undefined).map(k => [k, row[k]])));
   const fields = {...row.metadata, ...row};
+  if (fields.subSourceId !== undefined) {
+    validateOpaqueAccountId(fields.subSourceId, 'invalid subSourceId (1..128 chars, no control chars)', 128);
+  }
   for (const key of ['wordCount', ...times, ...(isChapter ? ['seasonNumber', 'durationMs'] : [])]) {
     const n = fields[key] ?? fields.markers?.[key];
     if (n !== undefined) requireValue(Number.isSafeInteger(n) && n >= 0, 'invalid ' + key);
@@ -326,10 +371,15 @@ function item(value, manifest, opts = {}) {
   for (const key of ['lastUpdate', 'update']) {
     if (value[key] !== undefined) requireValue(typeof value[key] === 'string', key + ' must be text');
   }
+  for (const key of ['sourceName', 'subSource', 'siteName', 'latestChapter']) {
+    if (value[key] !== undefined) text(value[key], key + ' must be text', 512);
+  }
+  if (value.chapterCount !== undefined) {
+    requireValue(Number.isSafeInteger(value.chapterCount) && value.chapterCount >= 0, 'invalid chapterCount');
+  }
   catalogFields(value, manifest, false, opts);
   if (manifest.mediaType === 'audio') {
     if (value.artist !== undefined) text(value.artist, 'artist must be text');
-    if (value.sourceName !== undefined) text(value.sourceName, 'sourceName must be text');
   }
 }
 function chapter(value, manifest, opts = {}) {
@@ -377,17 +427,86 @@ function review(value, _manifest, _opts, depth = 0) {
     uniqueIds(value.replies);
   }
 }
+function validateLoginFields(fields, manifest, opts = {}) {
+  const urlAllowed = url => opts.unrestricted
+    ? unrestrictedUrlMatches(url)
+    : browserUrlMatches(manifest.permissions.network.origins, url);
+  requireValue(Array.isArray(fields), 'fields must be an array');
+  const keys = new Set();
+  for (const field of fields) {
+    object(field, 'login field required');
+    text(field.key, 'field key required');
+    text(field.label, 'field label required');
+    const subTag = field.subSourceId ?? field.subSource ?? field.site ?? field.source ?? field.provider;
+    if (subTag !== undefined) validateOpaqueAccountId(subTag, 'invalid login field subSource tag', 128);
+    const dedupKey = subTag !== undefined ? `${subTag}:${field.key}` : field.key;
+    requireValue(!keys.has(dedupKey), 'duplicate field key: ' + field.key);
+    keys.add(dedupKey);
+    if (field.type !== undefined) requireValue(['text', 'password', 'captcha', 'radio', 'select'].includes(field.type), 'invalid field type');
+    if (field.imageUrl !== undefined) validateResource({url: field.imageUrl}, manifest, opts);
+    if (field.origin !== undefined) requireValue(urlAllowed(field.origin), 'field origin must match a declared HTTPS origin');
+    if (field.webLoginUrl !== undefined) requireValue(urlAllowed(field.webLoginUrl), 'field webLoginUrl must match a declared HTTPS origin');
+    if (field.options !== undefined) {
+      requireValue(Array.isArray(field.options) || (field.options && typeof field.options === 'object'), 'field options must be an array or object');
+    }
+    optionalType(field, 'secret', 'boolean');
+  }
+}
+function validateSubSources(raw, manifest, opts = {}) {
+  const urlAllowed = url => opts.unrestricted
+    ? unrestrictedUrlMatches(url)
+    : browserUrlMatches(manifest.permissions.network.origins, url);
+  const isArray = Array.isArray(raw);
+  requireValue(isArray || (raw && typeof raw === 'object'), 'subSources must be an array or object');
+  const entries = isArray ? raw.map(item => [null, item]) : Object.entries(raw);
+  requireValue(entries.length <= 256, 'subSources exceeds 256 entries');
+  const seen = new Set();
+  for (const [mapKey, entry] of entries) {
+    if (typeof entry === 'string') {
+      const id = mapKey ?? entry;
+      validateOpaqueAccountId(id, 'subSource id required (1..128 chars, no control chars)', 128);
+      text(entry, 'subSource label must be text', 128);
+      requireValue(!seen.has(id), 'duplicate subSource id: ' + id);
+      seen.add(id);
+      continue;
+    }
+    object(entry, 'subSource entry must be a string or object');
+    const id = entry.id ?? entry.site ?? entry.source ?? entry.provider ?? entry.subSource ?? entry.subSourceId ?? entry.key ?? mapKey;
+    validateOpaqueAccountId(id, 'subSource id required (1..128 chars, no control chars)', 128);
+    requireValue(!seen.has(id), 'duplicate subSource id: ' + id);
+    seen.add(id);
+    for (const k of ['label', 'name', 'title', 'group']) {
+      if (entry[k] !== undefined) text(entry[k], 'invalid subSource ' + k, 128);
+    }
+    if (entry.scopeKey !== undefined) scopeKey(entry.scopeKey, 'invalid subSource scopeKey');
+    for (const k of ['origin', 'webLoginUrl']) {
+      if (entry[k] !== undefined) requireValue(urlAllowed(entry[k]), 'subSource ' + k + ' must match a declared HTTPS origin');
+    }
+    if (entry.fields !== undefined) validateLoginFields(entry.fields, manifest, opts);
+  }
+}
 function loginUi(value, manifest, opts = {}) {
   const urlAllowed = url => opts.unrestricted
     ? unrestrictedUrlMatches(url)
     : browserUrlMatches(manifest.permissions.network.origins, url);
-  for (const key of ['webLoginUrl', 'webLoginDesktopUrl', 'registerUrl']) {
+  for (const key of ['webLoginUrl', 'webLoginDesktopUrl', 'registerUrl', 'origin']) {
     if (value[key] !== undefined) requireValue(urlAllowed(value[key]), key + ' must match a declared HTTPS origin');
   }
   optionalType(value, 'tips', 'string');
   optionalType(value, 'captureWebCookies', 'boolean');
   optionalType(value, 'qrLogin', 'boolean');
   optionalType(value, 'requireAnyCookie', 'boolean');
+  optionalType(value, 'perSite', 'boolean');
+  optionalType(value, 'perSiteAccount', 'boolean');
+  for (const key of ['scopeKey', 'subSourceKey', 'siteKey', 'sourceKey', 'providerKey', 'subSourceSettingKey']) {
+    if (value[key] !== undefined) scopeKey(value[key], 'invalid ' + key);
+  }
+  for (const key of ['defaultSubSource', 'defaultSite', 'defaultSource']) {
+    if (value[key] !== undefined) validateOpaqueAccountId(value[key], 'invalid ' + key, 128);
+  }
+  for (const key of ['subSources', 'accounts', 'sites', 'providers', 'sources']) {
+    if (value[key] !== undefined) validateSubSources(value[key], manifest, opts);
+  }
   for (const key of ['webUserAgent', 'webDesktopUserAgent']) {
     if (value[key] === undefined) continue;
     text(value[key], key + ' must be text', 1024);
@@ -403,18 +522,7 @@ function loginUi(value, manifest, opts = {}) {
       'cookieProbeUrls must match declared HTTPS origins');
   }
   if (value.fields === undefined) return;
-  requireValue(Array.isArray(value.fields), 'fields must be an array');
-  const keys = new Set();
-  for (const field of value.fields) {
-    object(field, 'login field required');
-    text(field.key, 'field key required');
-    text(field.label, 'field label required');
-    requireValue(!keys.has(field.key), 'duplicate field key: ' + field.key);
-    keys.add(field.key);
-    if (field.type !== undefined) requireValue(['text', 'password', 'captcha'].includes(field.type), 'invalid field type');
-    if (field.imageUrl !== undefined) validateResource({url: field.imageUrl}, manifest, opts);
-    optionalType(field, 'secret', 'boolean');
-  }
+  validateLoginFields(value.fields, manifest, opts);
 }
 function qrContext(value) {
   if (value === undefined) return;
@@ -728,6 +836,73 @@ export function validateResult(method, value, manifest, input = {}, options = {}
   } else if (['postReview', 'likeReview', 'addToLibrary', 'removeFromLibrary', 'recommend', 'checkIn', 'logout', 'sendDanmaku'].includes(method)) {
     optionalType(value, 'ok', 'boolean');
     optionalType(value, 'message', 'string');
+  } else if (method === 'syncAccountState') {
+    optionalType(value, 'ok', 'boolean');
+    if (value.message !== undefined) requireValue(typeof value.message === 'string' && value.message.length <= 1024, 'invalid syncAccountState message');
+    optionalType(value, 'synced', 'boolean');
+  } else if (method === 'mutateCollection') {
+    optionalType(value, 'ok', 'boolean');
+    if (value.message !== undefined) requireValue(typeof value.message === 'string' && value.message.length <= 1024, 'invalid mutateCollection message');
+    if (value.collectionId !== undefined) validateOpaqueAccountId(value.collectionId, 'invalid collectionId (1..128 chars, no control chars)', 128);
+  } else if (method === 'accountCollections') {
+    const list = value.collections ?? value.items;
+    requireValue(Array.isArray(list) && list.length <= 128, 'accountCollections collections or items must be an array of at most 128 entries');
+    for (const entry of list) {
+      object(entry, 'collection required');
+      validateOpaqueAccountId(entry.id, 'collection id required (1..128 chars, no control chars)', 128);
+      text(entry.title, 'collection title required (max 80 chars)', 80);
+      if (entry.subtitle !== undefined) requireValue(typeof entry.subtitle === 'string' && entry.subtitle.length <= 160, 'invalid collection subtitle (max 160 chars)');
+      if (entry.count !== undefined) requireValue(Number.isSafeInteger(entry.count) && entry.count >= 0, 'invalid collection count');
+      if (entry.kind !== undefined) {
+        requireValue(typeof entry.kind === 'string' && ACCOUNT_COLLECTION_KINDS.includes(entry.kind.trim().toLowerCase()), 'invalid collection kind');
+      }
+      optionalType(entry, 'writable', 'boolean');
+      optionalType(entry, 'containsItem', 'boolean');
+      optionalType(entry, 'canCreate', 'boolean');
+    }
+    uniqueIds(list);
+    optionalType(value, 'canCreate', 'boolean');
+  } else if (method === 'itemActions') {
+    const list = value.actions ?? value.items;
+    requireValue(Array.isArray(list) && list.length <= 16, 'itemActions actions or items must be an array of at most 16 entries');
+    for (const action of list) {
+      object(action, 'item action required');
+      validateOpaqueAccountId(action.id, 'item action id required (1..128 chars, no control chars)', 128);
+      text(action.label, 'item action label required (max 64 chars)', 64);
+      if (action.subtitle !== undefined) requireValue(typeof action.subtitle === 'string' && action.subtitle.length <= 140, 'invalid item action subtitle (max 140 chars)');
+      if (action.icon !== undefined) requireValue(typeof action.icon === 'string' && itemActionIconSet.has(action.icon), 'invalid item action icon');
+      optionalType(action, 'active', 'boolean');
+      optionalType(action, 'destructive', 'boolean');
+      optionalType(action, 'requiresAuth', 'boolean');
+      optionalType(action, 'disabled', 'boolean');
+      if (action.confirmText !== undefined) text(action.confirmText, 'invalid item action confirmText (max 240 chars)', 240);
+      if (action.confirm !== undefined) {
+        requireValue(
+          typeof action.confirm === 'boolean' || (typeof action.confirm === 'string' && action.confirm.trim().length > 0 && action.confirm.length <= 240),
+          'invalid item action confirm'
+        );
+      }
+      if (action.picker !== undefined) {
+        object(action.picker, 'item action picker must be an object');
+        if (action.picker.title !== undefined) text(action.picker.title, 'item action picker title must be text (max 80 chars)', 80);
+        optionalType(action.picker, 'multiSelect', 'boolean');
+        const options = action.picker.options ?? action.picker.items;
+        requireValue(Array.isArray(options) && options.length > 0 && options.length <= 64, 'item action picker options must be a non-empty array of at most 64 entries');
+        for (const opt of options) {
+          object(opt, 'item action picker option required');
+          validateOpaqueAccountId(opt.id, 'item action picker option id required (1..128 chars, no control chars)', 128);
+          text(opt.label, 'item action picker option label required (max 80 chars)', 80);
+          if (opt.subtitle !== undefined) requireValue(typeof opt.subtitle === 'string' && opt.subtitle.length <= 160, 'invalid item action picker option subtitle (max 160 chars)');
+          optionalType(opt, 'selected', 'boolean');
+        }
+        uniqueIds(options);
+      }
+    }
+    uniqueIds(list);
+  } else if (method === 'runItemAction') {
+    optionalType(value, 'ok', 'boolean');
+    if (value.message !== undefined) requireValue(typeof value.message === 'string' && value.message.length <= 240, 'invalid runItemAction message (max 240 chars)');
+    optionalType(value, 'active', 'boolean');
   } else if (method === 'liveEmotes') {
     const hasGroups = value.groups !== undefined;
     const hasItems = value.items !== undefined;
@@ -869,12 +1044,16 @@ export function validateResult(method, value, manifest, input = {}, options = {}
       optionalType(entry, 'description', 'string');
       optionalType(entry, 'secret', 'boolean');
       requireValue(entry.type === undefined || ['text', 'toggle', 'radio', 'secret'].includes(entry.type), 'invalid setting type');
-      requireValue(entry.role === undefined || ['mirror', 'line', 'domain', 'baseUrl'].includes(entry.role), 'invalid setting role');
+      requireValue(entry.role === undefined || ['mirror', 'line', 'domain', 'baseUrl', 'route', 'source', 'site', 'provider', 'subSource'].includes(entry.role), 'invalid setting role');
       if (entry.type === 'secret') optionalType(entry, 'defaultValue', 'string');
       requireValue(entry.defaultValue === undefined || ['string', 'boolean'].includes(typeof entry.defaultValue), 'invalid setting default');
       if (entry.options !== undefined) {
         object(entry.options, 'setting options must be an object');
         for (const label of Object.values(entry.options)) text(label, 'setting option label required');
+      }
+      if (entry.optionGroups !== undefined) {
+        object(entry.optionGroups, 'setting optionGroups must be an object');
+        for (const label of Object.values(entry.optionGroups)) text(label, 'setting optionGroups label required');
       }
     }
   } else if (method === 'filters') {

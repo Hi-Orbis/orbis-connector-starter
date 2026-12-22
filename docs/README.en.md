@@ -12,19 +12,18 @@
 </p>
 <!-- /github-only -->
 
-[Developer Notebook](https://hi-orbis.github.io/orbis-connector-starter/?lang=en) · [Changelog v1.2.0](../CHANGELOG.md) · [Agent Skill](https://hi-orbis.github.io/orbis-connector-starter/?lang=en#skill) · [Orbis](https://orbis.4-ox.com/?lang=en) · [AI context](https://hi-orbis.github.io/orbis-connector-starter/llms-full-en.txt) · [Public domain examples](https://hi-orbis.github.io/orbis-connector-starter/index.json) · [Security](../SECURITY.md)
+[Developer Notebook](https://hi-orbis.github.io/orbis-connector-starter/?lang=en) · [Changelog v1.3.0](../CHANGELOG.md) · [Agent Skill](https://hi-orbis.github.io/orbis-connector-starter/?lang=en#skill) · [Orbis](https://orbis.4-ox.com/?lang=en) · [AI context](https://hi-orbis.github.io/orbis-connector-starter/llms-full-en.txt) · [Public domain examples](https://hi-orbis.github.io/orbis-connector-starter/index.json) · [Security](../SECURITY.md)
 
-Connect Orbis to a library, media catalog, ratings service or self-hosted service you have permission to use. This standalone SDK includes eight templates (including `custom-protocol` with loopback stream proxy and `rating-provider`), an offline test host covering all seven `host.*` capability groups (including 16 MiB volatile `host.cache`, `sm3`, batch unaligned AES-CTR and `proxy()`), and tools for publishing your own subscription catalog. Connectors supply data. Orbis handles reading, playback and progress.
+Connect Orbis to a library, media catalog, ratings service or self-hosted service you have permission to use. This standalone SDK includes eight templates (including `custom-protocol` with loopback stream proxy and `rating-provider`), an offline test host covering all seven `host.*` capability groups (including 16 MiB volatile `host.cache`, `sm3`, batch unaligned AES-CTR, `proxy()`, plus account sync & multi-sub-source test harnesses), and tools for publishing your own subscription catalog. Connectors supply data. Orbis handles reading, playback and progress.
 
 <a id="whats-new"></a>
 
-## What’s New (v1.2.0 · Orbis v0.1.2)
+## What’s New (v1.3.0 · Orbis v0.1.3)
 
-- **Universal loopback stream proxy `proxy()` & `VideoSource.proxy`**: Supports `HEAD` and raw `Range` (`206` seek/resume), M3U8 subpath rewriting and `upstream` passthrough, `bodyCacheKey` + `releaseAfterSend: true` pin-and-release, and immediate upstream cancellation on seek or disconnect.
-- **16 MiB volatile memory cache `host.cache` & `responseCacheKey`**: Twelve zero-copy slice/compose/read/write primitives; large binary responses write straight to host memory while keeping `status`, `byteLength`, and `headers` (including `content-range`, `content-length`, `accept-ranges`).
-- **Standard cryptography upgrades in `host.crypto`**: Adds `sm3` (GB/T 32905 / ISO/IEC 10118-3), binary `inputEncoding` and `cacheKey` inputs across all hashes, `padding: 'none'` for `aesEncrypt`/`aesDecrypt`, and batch `aesCtrEncryptBatch`/`aesCtrDecryptBatch` supporting 8/16-byte IVs and unaligned `skipBytes`.
-- **Orbis `v0.1.2` host runtime alignment**: Streaming incremental multi-source search, 128-request per-call quota in relaxed/trusted mode, isolated per-request `timeoutMs`, smart plaintext `http://` routing (keeping native HTTP/2 for `https://`), and automatic Discover filtering for pure `ratings` plugins.
-- **Backward compatibility & full notes**: 100% backward compatible with existing `0.1` plugins; connectors using these new APIs should note **Orbis `v0.1.2+`** as the minimum host version. See [CHANGELOG.md](../CHANGELOG.md).
+- **Universal account collections, scoped state sync & contextual item actions**: Adds `accountCollections` / `mutateCollection` (up to 128 collections, root `canCreate`, and `add`/`remove`/`create` mutations), `accountSync` / `accountSync:<scope>` + `syncAccountState` (`favorite`/`progress`/`history`/`bookshelf`/`watchLater`, automatically suppressed in private mode), and `itemActions` / `runItemAction` (`contextMenu`/`detail`/`player`, 15 allowlisted icons, `confirmText`/`confirm` prompts, and up to 64-option `picker` dialogs).
+- **Multi-sub-source declarations, credential isolation & source-switching metadata**: Declare `subSources` (`scopeKey`, `origin`, per-sub-source fields) in `manifest.json` or `loginUi()` for strict per-sub-source vault isolation; return `subSourceId` and source-switching metadata (`sourceName`, `subSource`, `siteName`, `latestChapter`, `chapterCount`, `isComplete`) on items and chapters.
+- **Discover `role: 'line'` route linkage & multi-dimensional `search()` filtering**: `settings()` items with `role: 'line'` and optional `optionGroups` bind directly to Discover's route switcher; formalizes `search()` `filter` / `field` / `authorId` / `tagId` contracts, adds `createSubSourceVault()` and `createAccountTestHarness()` in `sdk/host-helpers.mjs`, and adds matching probe flags to `scripts/smoke.mjs`.
+- **Backward compatibility & full notes**: 100% backward compatible with existing `0.1` plugins; connectors using these v1.3.0 APIs should note **Orbis `v0.1.3+`** (`host.cache` / `sm3` / `proxy()` require `v0.1.2+`). See [CHANGELOG.md](../CHANGELOG.md).
 
 ## Subscribe and install in Orbis
 
