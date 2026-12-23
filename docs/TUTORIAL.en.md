@@ -2,11 +2,11 @@
 
 Pick one item you have permission to use. Find it, open its details, then read a chapter or play a track. Add rankings, filters, lyrics and sign-in once that path works.
 
-> **What’s New (SDK v1.3.0 · Orbis `v0.1.3`)**: 100% backward compatible with existing `0.1` plugins. Connectors using the v1.3.0 APIs below should note **Orbis `v0.1.3+`** (`host.cache`/`sm3`/`proxy()` require `v0.1.2+`); see [CHANGELOG.md](../CHANGELOG.md).
+> **What’s New (SDK v1.4.0 · Orbis `v0.1.4`)**: 100% backward compatible with existing `0.1` plugins. Connectors using the v1.4.0 reader-comments protocol should note **Orbis `v0.1.4+`** (v1.3.0 account APIs require `v0.1.3+`; `host.cache`/`sm3`/`proxy()` require `v0.1.2+`); see [CHANGELOG.md](../CHANGELOG.md).
 
-- **Universal account collections, scoped state sync & contextual item actions**: Adds `accountCollections` / `mutateCollection`, `accountSync` / `accountSync:<scope>` + `syncAccountState`, and `itemActions` / `runItemAction` (`confirmText`/`confirm`, 15 allowlisted icons, up to 64-option `picker`, and automatic privacy-mode suppression).
-- **Multi-sub-source declarations, credential isolation & source-switching metadata**: Declare `subSources` (`scopeKey`/`origin`/sub-source fields) in `manifest.json` or `loginUi()` for strict per-sub-source vault isolation; emit `subSourceId` and source-switching metadata (`sourceName`/`subSource`/`siteName`/`latestChapter`/`chapterCount`/`isComplete`) on items and chapters.
-- **Discover `role: 'line'` route linkage & multi-dimensional `search()` filtering**: Bind `settings()` `role: 'line'` directly to Discover's route switcher, formalize `search()` `filter`/`field`/`authorId`/`tagId`, and test offline/live via `createSubSourceVault()`, `createAccountTestHarness()`, and new `smoke.mjs` probe flags.
+- **Unified in-reader paragraph, chapter & manga page comments (Way 1)**: Adds `paragraphComments` and `pageComments` to `manifest.features`, optional `commentSummary({ itemId, chapterId })` returning `{ chapterCount?, paragraphs?, pages? }`, optional `paraId` / `pageId` (≤ 128 chars; deterministic 0-based plain-text paragraph fallback `"0"`, `"1"`, … skipping image blocks), inline `commentCount`, and `chapterCommentCount` on `read()`, plus `paraId`/`paraIndex`/`pageId`/`pageIndex` on `reviews`/`postReview`/`likeReview`, `resolveParagraphIds()`, `createReaderCommentsTestHarness()`, and `smoke.mjs --probe-comments`.
+- **Universal account collections, scoped state sync & contextual item actions (v1.3.0)**: Adds `accountCollections` / `mutateCollection`, `accountSync` / `accountSync:<scope>` + `syncAccountState`, and `itemActions` / `runItemAction` (`confirmText`/`confirm`, 15 allowlisted icons, up to 64-option `picker`, and automatic privacy-mode suppression).
+- **Multi-sub-source isolation & Discover `role: 'line'` linkage (v1.3.0)**: Declare `subSources` (`scopeKey`/`origin`) in `manifest.json` or `loginUi()`, emit `subSourceId` and source-switching metadata, bind `settings()` `role: 'line'` to Discover, and support `search()` `filter`/`field`/`authorId`/`tagId`.
 
 1. [Eight templates and a ten-minute quick start](#start)
 2. [Optional features: manifest.features](#features)
@@ -119,7 +119,9 @@ Orbis exposes controls only for features you declare and implement. For example,
 | `related` | `related({itemId,relation,page})` lists related works by page without writing. |
 | `recommend` | `recommend({itemId})` submits a recommendation, not a lookup. |
 | `reviews` | `reviews({itemId,page})` lists reviews. Return `threadId` for replies and pass it back to this method. |
-| `chapterReviews` | Pass `chapterId` to `reviews` for chapter reviews. |
+| `chapterReviews` | Pass `chapterId` to `reviews` for chapter reviews, optionally paired with `commentSummary({itemId,chapterId})`. |
+| `paragraphComments` | Novel paragraph comments: optionally attach `paraId` (falls back deterministically to 0-based text paragraph index `"0"`,`"1"`,… skipping image blocks) and `commentCount` on `read()` paragraph blocks, export optional `commentSummary({itemId,chapterId})` returning `{chapterCount?,paragraphs?}`, and handle `paraId`/`paraIndex` in `reviews` / `postReview` / `likeReview`. |
+| `pageComments` | Manga page comments: optionally attach `pageId` and `commentCount` on `read()` manga pages, export optional `commentSummary({itemId,chapterId})` returning `{chapterCount?,pages?}`, and handle `pageId`/`pageIndex` in `reviews` / `postReview` / `likeReview`. |
 | `reviewSort` | `reviews` accepts `sort`: omit for default, or use `newest` or `popular`. |
 | `postReview` | `postReview({itemId,content,title,chapterId,threadId,spoiler})` posts or replies. Omit unused optional fields. |
 | `spoiler` | Read and write the `spoiler` boolean to flag spoilers. |

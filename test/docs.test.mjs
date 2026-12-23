@@ -85,11 +85,13 @@ test('orbis-plugin-dev Agent Skill files and frontmatter are valid and neutral',
     'createAccountTestHarness', 'createSubSourceVault', '--probe-account-collections',
     'optionGroups', 'imageTransform', 'decodeImage', 'liveDanmaku', 'sendDanmaku', 'liveEmotes',
     'postReview', 'lookupRating', 'loginUi', 'qrLoginPoll', 'verifyUrl',
+    'paragraphComments', 'pageComments', 'commentSummary', 'paraId',
+    'resolveParagraphIds', 'createReaderCommentsTestHarness', '--probe-comments',
     'createTestHost', '--unrestricted', '--rating-title', 'npm run pack',
   ]) {
     assert.ok(skillMd.includes(token), `SKILL.md missing ${token}`);
   }
-  for (const token of ['example.com', 'ratings.example.com', 'api.example.com', 'accountCollections', 'syncAccountState', 'runItemAction', 'subSourceId', 'v1.3.0', 'v0.1.3']) {
+  for (const token of ['example.com', 'ratings.example.com', 'api.example.com', 'accountCollections', 'syncAccountState', 'runItemAction', 'subSourceId', 'v1.3.0', 'v0.1.3', 'v1.4.0', 'v0.1.4', 'paragraphComments', 'pageComments', 'commentSummary', 'paraId']) {
     assert.ok(cheatsheet.includes(token), `api-cheatsheet.md missing ${token}`);
   }
 });

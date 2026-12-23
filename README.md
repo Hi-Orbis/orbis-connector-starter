@@ -12,18 +12,18 @@
 </p>
 <!-- /github-only -->
 
-[在线开发手册](https://hi-orbis.github.io/orbis-connector-starter/?lang=zh-CN) · [更新日志 v1.3.0](CHANGELOG.md) · [Agent Skill](https://hi-orbis.github.io/orbis-connector-starter/?lang=zh-CN#skill) · [Orbis 应用官网](https://orbis.4-ox.com/?lang=zh-CN) · [AI 上下文](https://hi-orbis.github.io/orbis-connector-starter/llms-full.txt) · [公版示范源](https://hi-orbis.github.io/orbis-connector-starter/index.json) · [安全说明](SECURITY.md)
+[在线开发手册](https://hi-orbis.github.io/orbis-connector-starter/?lang=zh-CN) · [更新日志 v1.4.0](CHANGELOG.md) · [Agent Skill](https://hi-orbis.github.io/orbis-connector-starter/?lang=zh-CN#skill) · [Orbis 应用官网](https://orbis.4-ox.com/?lang=zh-CN) · [AI 上下文](https://hi-orbis.github.io/orbis-connector-starter/llms-full.txt) · [公版示范源](https://hi-orbis.github.io/orbis-connector-starter/index.json) · [安全说明](SECURITY.md)
 
 把你有权访问的书库、音视频目录、评分平台或自建服务接入 Orbis。这个独立工具包包含 8 种连接器模板（含 `custom-protocol` 自定义协议与回环流代理模板及 `rating-provider` 通用多平台评分模板）、完整 7 组 `host.*` 离线测试宿主（含 16 MiB 易失内存缓存 `host.cache`、`sm3`、批量非对齐 AES-CTR、回环代理 `proxy()` 及账号同步/多子源隔离测试夹具）和可自托管的订阅构建工具。连接器只提供数据；阅读、播放和进度由 Orbis 管理。
 
 <a id="whats-new"></a>
 
-## 最新更新（v1.3.0 · 对应 Orbis v0.1.3）
+## 最新更新（v1.4.0 · 对应 Orbis v0.1.4）
 
-- **通用扩展账号收藏夹、状态同步与条目动作协议**：新增 `accountCollections` / `mutateCollection`（最多 128 个集合、根级 `canCreate` 与 `add`/`remove`/`create` 变更）、`accountSync` / `accountSync:<scope>` + `syncAccountState`（支持 `favorite`/`progress`/`history`/`bookshelf`/`watchLater` 等作用域并由宿主在隐私模式静默拦截）、以及 `itemActions` / `runItemAction`（支持 `contextMenu`/`detail`/`player`、15 个白名单图标、二次确认 `confirmText`/`confirm` 与最多 64 项 `picker` 选择器）。
-- **多子源声明、凭据隔离与换源元数据约定**：支持在 `manifest.json` / `loginUi()` 声明 `subSources`（`scopeKey`/`origin`/子源表单字段）按子源严格隔离凭据；作品与章节支持 `subSourceId` 及换源元数据（`sourceName`/`subSource`/`siteName`/`latestChapter`/`chapterCount`/`isComplete`）。
-- **发现页 `role: 'line'` 线路联动与搜索期多维筛选规范**：`settings()` 声明 `role: 'line'` 与可选 `optionGroups` 直接联动发现页顶部线路切换；明确 `search()` 对 `filter` / `field` / `authorId` / `tagId` 的多维筛选契约，离线测试宿主新增 `createSubSourceVault()` 与 `createAccountTestHarness()`，`smoke.mjs` 新增对应探测选项。
-- **向后兼容与完整记录**：100% 向后兼容既有 `0.1` 插件；使用上述新能力的插件建议标注要求 **Orbis `v0.1.3+`**（`host.cache` / `sm3` / `proxy()` 要求 `v0.1.2+`），详见 [CHANGELOG.md](CHANGELOG.md)。
+- **阅读器段评 / 章评 / 漫画页评统一协议（Way 1）**：`manifest.features` 新增 `"paragraphComments"` 与 `"pageComments"`；新增可选轻量汇总方法 `commentSummary({ itemId, chapterId })` 返回 `{ chapterCount?, paragraphs?, pages? }`；`read()` 段落块与漫画页支持可选 `paraId` / `pageId`（≤ 128 字符，省略时按跳过插图块的 0-based 序号 `"0"`、`"1"`、… 兜底）、内联 `commentCount` 及顶层 `chapterCommentCount`；既有 `reviews` / `postReview` / `likeReview` 统一支持 `paraId` / `paraIndex` / `pageId` / `pageIndex`，新增 `resolveParagraphIds()`、`createReaderCommentsTestHarness()` 与 `smoke.mjs --probe-comments`。
+- **通用账号收藏夹、状态同步与条目动作协议（v1.3.0）**：支持 `accountCollections` / `mutateCollection`、`accountSync` / `accountSync:<scope>` + `syncAccountState` 与 `itemActions` / `runItemAction`（15 个白名单图标、`confirmText`/`confirm`、最多 64 项 `picker` 与隐私模式静默拦截）。
+- **多子源隔离、换源元数据与发现页线路联动（v1.3.0）**：`manifest.json` / `loginUi()` 声明 `subSources`（`scopeKey`/`origin`）按子源严格隔离凭据，作品附 `subSourceId` 及换源元数据；`settings()` `role: 'line'` 直接联动发现页线路切换，`search()` 支持多维 `filter` / `field` / `authorId` / `tagId`。
+- **向后兼容与完整记录**：100% 向后兼容既有 `0.1` 插件；使用段评/页评新能力的插件建议标注要求 **Orbis `v0.1.4+`**（账号扩展要求 `v0.1.3+`，`host.cache` / `sm3` / `proxy()` 要求 `v0.1.2+`），详见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 在 Orbis 中订阅与安装（免费订阅源目录）
 

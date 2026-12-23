@@ -2,11 +2,11 @@
 
 이용 권한이 있는 작품 하나를 고릅니다. 검색하고 상세 정보를 연 다음 한 장을 읽거나 한 곡을 재생해 보세요. 순위, 필터, 가사, 로그인은 이 과정이 제대로 작동한 뒤에 추가합니다.
 
-> **최신 업데이트 (SDK v1.3.0 · Orbis `v0.1.3` 대응)**: 기존 `0.1` 플러그인과 100% 하위 호환됩니다. 아래 v1.3.0 새 기능을 사용하는 플러그인은 **Orbis `v0.1.3+`**(`host.cache`/`sm3`/`proxy()`는 `v0.1.2+`) 요구 사항 표기를 권장합니다. 전체 내용은 [CHANGELOG.md](../CHANGELOG.md)을 참고하세요.
+> **최신 업데이트 (SDK v1.4.0 · Orbis `v0.1.4` 대응)**: 기존 `0.1` 플러그인과 100% 하위 호환됩니다. v1.4.0 리더 댓글 프로토콜을 사용하는 플러그인은 **Orbis `v0.1.4+`**(계정 확장은 `v0.1.3+`, `host.cache`/`sm3`/`proxy()`는 `v0.1.2+`) 요구 사항 표기를 권장합니다. 전체 내용은 [CHANGELOG.md](../CHANGELOG.md)을 참고하세요.
 
-- **범용 계정 컬렉션·상태 동기화·항목 액션 프로토콜**: `accountCollections` / `mutateCollection`, `accountSync` / `accountSync:<scope>` + `syncAccountState`, `itemActions` / `runItemAction`(`confirmText`/`confirm`·허용 아이콘 15종·최대 64개 옵션 `picker`·프라이빗 모드 자동 차단)을 추가했습니다.
-- **다중 서브소스 선언·자격 증명 격리 및 소스 전환 메타데이터**: `manifest.json` / `loginUi()`에서 `subSources`(`scopeKey`/`origin`/서브소스별 필드)로 자격 증명을 격리하며, 작품·장 항목의 `subSourceId` 및 `sourceName`/`subSource`/`siteName`/`latestChapter`/`chapterCount`/`isComplete`를 표준화했습니다.
-- **탐색 화면 `role: 'line'` 경로 연동 및 검색 시 다차원 필터 규격**: `settings()`의 `role: 'line'`으로 탐색 화면 회선 전환에 직결하고, `search()`의 `filter`/`field`/`authorId`/`tagId`와 `createSubSourceVault()`·`createAccountTestHarness()`·`smoke.mjs` 검증 옵션을 추가했습니다.
+- **리더 문단·장·만화 페이지 댓글 통합 프로토콜 (Way 1)**: `manifest.features`에 `paragraphComments`, `pageComments`를 추가하고, 선택적 `commentSummary({ itemId, chapterId })`(`{ chapterCount?, paragraphs?, pages? }`), `read()` 블록/페이지의 `paraId`/`pageId`(128자 이하, 생략 시 삽화 블록 제외 0-based 문단 번호 `"0"`,`"1"`,…로 폴백)·`commentCount`·`chapterCommentCount`, `reviews`/`postReview`/`likeReview`의 `paraId`/`paraIndex`/`pageId`/`pageIndex` 범위와 `resolveParagraphIds()`, `createReaderCommentsTestHarness()`, `smoke.mjs --probe-comments`를 추가했습니다.
+- **범용 계정 컬렉션·상태 동기화·항목 액션 프로토콜 (v1.3.0)**: `accountCollections` / `mutateCollection`, `accountSync` / `accountSync:<scope>` + `syncAccountState`, `itemActions` / `runItemAction`(`confirmText`/`confirm`·허용 아이콘 15종·최대 64개 옵션 `picker`·프라이빗 모드 자동 차단)을 지원합니다.
+- **다중 서브소스 격리 및 탐색 경로 연동 (v1.3.0)**: `subSources`(`scopeKey`/`origin`)로 자격 증명을 격리하며 `subSourceId`·전환 메타데이터, `settings()`의 `role: 'line'`, `search()`의 `filter`/`field`/`authorId`/`tagId`를 제공합니다.
 
 1. [템플릿 8종으로 10분 안에 시작하기](#start)
 2. [선택 기능 목록: manifest.features](#features)
@@ -119,7 +119,9 @@ Orbis는 선언하고 구현한 기능만 표시합니다. 예를 들어 `"featu
 | `related` | `related({itemId,relation,page})`로 관련 작품을 페이지별로 읽습니다. 쓰기는 하지 않습니다. |
 | `recommend` | `recommend({itemId})`로 추천 한 건을 보냅니다. 관련 작품 조회용이 아닙니다. |
 | `reviews` | `reviews({itemId,page})`로 서평을 읽고 답글이 있으면 `threadId`를 반환해 같은 메서드에 다시 넘깁니다. |
-| `chapterReviews` | `reviews`에 `chapterId`를 추가해 장별 리뷰를 읽습니다. |
+| `chapterReviews` | `reviews`에 `chapterId`를 추가해 장별 리뷰를 읽으며, 선택적 `commentSummary({itemId,chapterId})`로 총 댓글 수를 반환할 수 있습니다. |
+| `paragraphComments` | 소설 문단 댓글: `read()` 문단 블록에 선택적 `paraId`(생략 시 삽화 제외 0-based 문단 번호 `"0"`,`"1"`,… 폴백)와 `commentCount`를 넣고, 선택적 `commentSummary({itemId,chapterId})` 및 `reviews`/`postReview`/`likeReview`의 `paraId`/`paraIndex`를 지원합니다. |
+| `pageComments` | 만화 페이지 댓글: `read()` 페이지에 선택적 `pageId`·`commentCount`를 넣고, 선택적 `commentSummary({itemId,chapterId})` 및 `reviews`/`postReview`/`likeReview`의 `pageId`/`pageIndex`를 지원합니다. |
 | `reviewSort` | `reviews`의 `sort`는 기본순이면 생략하고 최신순은 `newest`, 인기순은 `popular`를 사용합니다. |
 | `postReview` | `postReview({itemId,content,title,chapterId,threadId,spoiler})`로 글이나 답글을 작성합니다. 필요 없는 선택 필드는 생략합니다. |
 | `spoiler` | 불리언 `spoiler`로 스포일러 여부를 읽고 씁니다. |

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {validateManifest, validateMethods, validateProxyResponse, validateRatingResult, validateResource, validateResult} from '../sdk/validate.mjs';
+import {validateCommentSummary, validateManifest, validateMethods, validateProxyResponse, validateRatingResult, validateResource, validateResult} from '../sdk/validate.mjs';
 import {kinds, loadFixture, query, ratingQuery, itemId, chapterId, secondChapterId, api, ratingApi, media, expiry, ebookRoutes, customProtocolStreamPlaintext} from './fixtures.mjs';
 
 test('novel read accepts EPUB/TXT resources only with declared origins and safe optional basenames', async () => {
@@ -1249,4 +1249,121 @@ test('v1.3.0 multi-sub-source declarations, loginUi scoping, item switching meta
       optionGroups: {alpha: '主分组', beta: '备用分组'},
     }],
   }, manifest);
+});
+
+test('v1.4.0 reader comments protocol validates paragraphComments, pageComments, commentSummary, read() inline metadata and scoped reviews', async () => {
+  const novel = await loadFixture('novel');
+  const manga = await loadFixture('manga');
+
+  // 1. Features & method requirements
+  const novelManifest = validateManifest({
+    ...novel.manifest,
+    features: ['reviews', 'chapterReviews', 'paragraphComments', 'reviewSort', 'spoiler', 'postReview', 'likeReview'],
+  });
+  const mangaManifest = validateManifest({
+    ...manga.manifest,
+    features: ['chapterReviews', 'pageComments'],
+  });
+  const novelPlugin = {...novel.plugin, reviews() {}, commentSummary() {}, postReview() {}, likeReview() {}};
+  validateMethods(novelPlugin, novelManifest);
+  // commentSummary is optional (inline read() counts alone are valid), while reviews is required
+  validateMethods({...novelPlugin, commentSummary: undefined}, novelManifest);
+  assert.throws(() => validateMethods({...novelPlugin, reviews: undefined}, {...novelManifest, features: ['paragraphComments']}), /Missing method: reviews/);
+  assert.throws(() => validateMethods({...manga.plugin, reviews: undefined}, mangaManifest), /Missing method: reviews/);
+  assert.throws(() => validateMethods({...novelPlugin, commentSummary: 'bad'}, novelManifest), /commentSummary must be function/);
+
+  // 2. commentSummary validation
+  validateCommentSummary({chapterCount: 128, paragraphs: {p_0: 14, '3': 6}, pages: {'0': 9, '4': 23}});
+  validateResult('commentSummary', {chapterCount: 0, paragraphs: {}}, novelManifest);
+  assert.throws(() => validateCommentSummary({chapterCount: -1}), /chapterCount/);
+  assert.throws(() => validateCommentSummary({paragraphs: {'bad\nid': 2}}), /paragraphs key/);
+  assert.throws(() => validateCommentSummary({paragraphs: {p0: -1}}), /paragraphs count/);
+  assert.throws(() => validateCommentSummary({paragraphs: {p0: 1.5}}), /paragraphs count/);
+  assert.throws(() => validateCommentSummary({pages: {['p'.repeat(129)]: 1}}), /pages key/);
+  assert.throws(() => validateCommentSummary({pages: {p0: '3'}}), /pages count/);
+
+  // 3. Novel read() optional chapterCommentCount, paraId & commentCount (image blocks remain plain)
+  validateResult('read', {
+    kind: 'novel',
+    chapterCommentCount: 25,
+    blocks: [
+      {type: 'paragraph', text: '第一段正文。', paraId: 'p_0', commentCount: 14},
+      {type: 'image', resource: {url: media + '/illustration.jpg'}},
+      {type: 'paragraph', text: '第二段正文。'},
+    ],
+  }, novelManifest);
+  assert.throws(() => validateResult('read', {
+    kind: 'novel', chapterCommentCount: -1, blocks: [{type: 'paragraph', text: '正文'}],
+  }, novelManifest), /chapterCommentCount/);
+  assert.throws(() => validateResult('read', {
+    kind: 'novel', blocks: [{type: 'paragraph', text: '正文', paraId: 'bad\x00id'}],
+  }, novelManifest), /paraId/);
+  assert.throws(() => validateResult('read', {
+    kind: 'novel', blocks: [{type: 'paragraph', text: '正文', paraId: 'x'.repeat(129)}],
+  }, novelManifest), /paraId/);
+  assert.throws(() => validateResult('read', {
+    kind: 'novel', blocks: [{type: 'paragraph', text: '正文', commentCount: -2}],
+  }, novelManifest), /commentCount/);
+
+  // 4. Manga read() optional chapterCommentCount, pageId & commentCount
+  validateResult('read', {
+    kind: 'manga',
+    chapterCommentCount: 19,
+    pages: [
+      {url: media + '/page-1.jpg', pageId: 'pg_0', commentCount: 9},
+      {url: media + '/page-2.jpg', commentCount: 0},
+    ],
+  }, mangaManifest);
+  assert.throws(() => validateResult('read', {
+    kind: 'manga', chapterCommentCount: -3, pages: [{url: media + '/page-1.jpg'}],
+  }, mangaManifest), /chapterCommentCount/);
+  assert.throws(() => validateResult('read', {
+    kind: 'manga', pages: [{url: media + '/page-1.jpg', pageId: 'bad\npage'}],
+  }, mangaManifest), /pageId/);
+  assert.throws(() => validateResult('read', {
+    kind: 'manga', pages: [{url: media + '/page-1.jpg', commentCount: 1.2}],
+  }, mangaManifest), /commentCount/);
+
+  // 5. Chapter commentCount & commentsWebUrl + scoped Review items
+  validateResult('chapters', {
+    items: [{id: chapterId, title: '第一章', commentCount: 42, commentsWebUrl: api + '/comments/1'}],
+    nextPage: null,
+  }, novelManifest, {page: 1});
+  assert.throws(() => validateResult('chapters', {
+    items: [{id: chapterId, title: '第一章', commentCount: -1}],
+    nextPage: null,
+  }, novelManifest, {page: 1}), /commentCount/);
+  assert.throws(() => validateResult('chapters', {
+    items: [{id: chapterId, title: '第一章', commentsWebUrl: 'https://outside.invalid/comments'}],
+    nextPage: null,
+  }, novelManifest, {page: 1}), /origin/);
+
+  validateResult('reviews', {
+    items: [{
+      id: 'c1',
+      author: '读者甲',
+      content: '这一段伏笔绝了',
+      chapterId,
+      paraId: 'p_0',
+      paraIndex: 0,
+      spoiler: true,
+      likeCount: 12,
+      replyCount: 1,
+      threadId: 't_1',
+      replies: [{id: 'c1-1', parentId: 'c1', author: '读者乙', replyToAuthor: '读者甲', content: '同感'}],
+    }],
+    nextPage: 2,
+  }, novelManifest, {page: 1});
+  validateResult('reviews', {
+    items: [{id: 'm1', author: '漫迷', content: '这一页分镜神了', chapterId, pageId: 'pg_0', pageIndex: 0}],
+    nextPage: null,
+  }, mangaManifest, {page: 1});
+  assert.throws(() => validateResult('reviews', {
+    items: [{id: 'c1', author: '读者', content: '坏段号', paraIndex: -1}],
+    nextPage: null,
+  }, novelManifest, {page: 1}), /paraIndex/);
+  assert.throws(() => validateResult('reviews', {
+    items: [{id: 'c1', author: '读者', content: '坏页号', pageId: 'bad\x07id'}],
+    nextPage: null,
+  }, mangaManifest, {page: 1}), /pageId/);
 });

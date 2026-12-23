@@ -1,6 +1,6 @@
 # Orbis 0.1 Plugin API Cheatsheet & Skeletons
 
-Compact reference for `orbis-plugin-dev` (SDK `v1.3.0` · aligned with **Orbis `v0.1.3+`**, 100% backward compatible with existing `0.1` plugins). All code uses placeholder `example.com` domains and synthetic data.
+Compact reference for `orbis-plugin-dev` (SDK `v1.4.0` · aligned with **Orbis `v0.1.4+`** and `v1.3.0` / `v0.1.3` account protocols, 100% backward compatible with existing `0.1` plugins). All code uses placeholder `example.com` domains and synthetic data.
 
 ---
 
@@ -33,7 +33,7 @@ Compact reference for `orbis-plugin-dev` (SDK `v1.3.0` · aligned with **Orbis `
 ```
 
 - `mediaType`: `'novel' | 'manga' | 'video' | 'audio'`
-- `features`: `'browse' | 'filters' | 'account' | 'accountProfile' | 'accountCollections' | 'accountSync' | 'accountSync:<scope>' | 'itemActions' | 'library' | 'bookshelf' | 'removeFromLibrary' | 'recommend' | 'tags' | 'authorSearch' | 'tagSearch' | 'related' | 'reviews' | 'chapterReviews' | 'reviewSort' | 'postReview' | 'spoiler' | 'likeReview' | 'checkIn' | 'lyrics' | 'comments' | 'danmaku' | 'sendDanmaku' | 'liveEmotes' | 'ratings'`
+- `features`: `'browse' | 'filters' | 'account' | 'accountProfile' | 'accountCollections' | 'accountSync' | 'accountSync:<scope>' | 'itemActions' | 'library' | 'bookshelf' | 'removeFromLibrary' | 'recommend' | 'tags' | 'authorSearch' | 'tagSearch' | 'related' | 'reviews' | 'chapterReviews' | 'paragraphComments' | 'pageComments' | 'reviewSort' | 'postReview' | 'spoiler' | 'likeReview' | 'checkIn' | 'lyrics' | 'comments' | 'danmaku' | 'sendDanmaku' | 'liveEmotes' | 'ratings'`
   - `accountSync:<scope>` regex: `/^accountSync:[a-z][a-zA-Z0-9_-]{0,27}$/` (e.g. `accountSync:favorite`, `accountSync:progress`, `accountSync:history`, `accountSync:bookshelf`, `accountSync:watchLater`).
 
 ---
@@ -585,6 +585,70 @@ export default function createPlugin(host) {
     },
     async runItemAction({ actionId, selectedOptionIds = [] }) {
       return { ok: true, active: true, message: `${actionId}:${selectedOptionIds.join(',')}` };
+    },
+  };
+}
+```
+
+### 4.9 In-Reader Paragraph, Chapter & Page Comments (`v1.4.0 / Orbis v0.1.4+`)
+
+```js
+// manifest.json: "features": ["chapterReviews", "paragraphComments", "reviewSort", "spoiler", "postReview", "likeReview"]
+export default function createPlugin(host) {
+  const origin = 'https://books.example.com';
+  return {
+    async search() { return { items: [{ id: 'b1', title: 'Harbor Notes', url: `${origin}/books/b1` }], nextPage: null }; },
+    async detail({ itemId }) { return { id: itemId, title: 'Harbor Notes', url: `${origin}/books/${itemId}`, description: 'Sample', authors: ['Author A'] }; },
+    async chapters() { return { items: [{ id: 'ch1', title: 'Chapter 1', commentCount: 18 }], nextPage: null }; },
+    async read({ itemId, chapterId }) {
+      return {
+        kind: 'novel',
+        chapterCommentCount: 18,
+        blocks: [
+          { type: 'paragraph', text: 'First paragraph.', paraId: 'p_0', commentCount: 5 },
+          { type: 'image', resource: { url: `${origin}/img/plate-1.jpg` } },
+          // Omitting paraId falls back deterministically to 0-based plain-text paragraph index "1" (skipping images)
+          { type: 'paragraph', text: 'Second paragraph.' },
+        ],
+      };
+    },
+    async commentSummary({ itemId, chapterId }) {
+      const res = await host.http.request({ url: `${origin}/api/books/${encodeURIComponent(itemId)}/chapters/${encodeURIComponent(chapterId)}/comment-summary` });
+      if (res.status === 429 || res.status === 401) return { chapterCount: 0, paragraphs: {} };
+      const data = JSON.parse(res.body);
+      return { chapterCount: data.total || 0, paragraphs: data.byParagraph || {} };
+    },
+    async reviews({ itemId, chapterId, paraId, paraIndex, threadId, sort, page = 1 }) {
+      const scope = paraId != null ? `&paraId=${encodeURIComponent(paraId)}` : (paraIndex != null ? `&paraIndex=${paraIndex}` : '');
+      const url = threadId
+        ? `${origin}/api/threads/${encodeURIComponent(threadId)}?page=${page}`
+        : `${origin}/api/books/${encodeURIComponent(itemId)}/chapters/${encodeURIComponent(chapterId || '')}/comments?page=${page}${scope}${sort ? '&sort=' + encodeURIComponent(sort) : ''}`;
+      const data = JSON.parse((await host.http.request({ url })).body);
+      return {
+        items: (data.items || []).map(c => ({
+          id: String(c.id), author: c.author || 'Reader', content: c.text,
+          date: c.date, likeCount: c.likes ?? 0, replyCount: c.replyTotal ?? 0,
+          spoiler: Boolean(c.spoiler), threadId: c.threadId, chapterId, paraId, paraIndex,
+        })),
+        nextPage: data.hasMore ? page + 1 : null,
+      };
+    },
+    async postReview({ itemId, chapterId, paraId, paraIndex, threadId, parentId, content, spoiler }) {
+      const res = await host.http.request({
+        url: `${origin}/api/comments`, method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ itemId, chapterId, paraId, paraIndex, threadId, parentId, content, spoiler }),
+      });
+      if (res.status === 401) throw host.error('AUTH_REQUIRED', 'Sign in to comment');
+      return { ok: res.status === 200 };
+    },
+    async likeReview({ itemId, reviewId, chapterId, paraId, liked }) {
+      const res = await host.http.request({
+        url: `${origin}/api/comments/${encodeURIComponent(reviewId)}/like`, method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ itemId, chapterId, paraId, liked }),
+      });
+      if (res.status === 401) throw host.error('AUTH_REQUIRED', 'Sign in to like');
+      return { ok: res.status === 200 };
     },
   };
 }

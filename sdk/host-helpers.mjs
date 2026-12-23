@@ -1,7 +1,7 @@
 import {createFixtureHtml} from './fixture-html.mjs';
 import {
   browserUrlMatches, isReservedAccountKey, originMatches,
-  unrestrictedUrlMatches, validateOpaqueAccountId, validateResult,
+  unrestrictedUrlMatches, validateCommentSummary, validateOpaqueAccountId, validateResult,
 } from './validate.mjs';
 import {createHash, createHmac, createCipheriv, createDecipheriv, randomBytes} from 'node:crypto';
 import {deflateSync, gunzipSync, gzipSync, inflateRawSync, inflateSync} from 'node:zlib';
@@ -1681,6 +1681,205 @@ export function createAccountTestHarness(plugin, manifest, {
         ...(cleanSub !== undefined ? {subSourceId: cleanSub} : {}),
       }, callSettings);
       return validateResult('runItemAction', await plugin.runItemAction(input), manifest, input, validateOpts);
+    },
+  };
+}
+
+/**
+ * Resolve deterministic paragraph IDs for a NovelContent block array matching Orbis's
+ * 0-based plain-text paragraph fallback (skipping image blocks):
+ * - Explicit `block.paraId` is preserved as-is when provided;
+ * - Otherwise falls back to `String(paraIndex)` ("0", "1", ...).
+ */
+export function resolveParagraphIds(blocks = []) {
+  if (!Array.isArray(blocks)) throw error('BAD_INPUT', 'blocks 必须是数组');
+  const entries = [];
+  const idByIndex = new Map();
+  const indexById = new Map();
+  const inlineCounts = {};
+  let paraIndex = 0;
+  for (let blockIndex = 0; blockIndex < blocks.length; blockIndex++) {
+    const block = blocks[blockIndex];
+    if (!block || block.type !== 'paragraph') continue;
+    const explicit = typeof block.paraId === 'string' && block.paraId.trim() ? block.paraId.trim() : null;
+    const paraId = explicit ?? String(paraIndex);
+    const hasCount = Number.isSafeInteger(block.commentCount) && block.commentCount >= 0;
+    entries.push({
+      blockIndex,
+      paraIndex,
+      paraId,
+      explicit: explicit !== null,
+      text: block.text,
+      ...(hasCount ? {commentCount: block.commentCount} : {}),
+    });
+    idByIndex.set(paraIndex, paraId);
+    if (!indexById.has(paraId)) indexById.set(paraId, paraIndex);
+    if (hasCount && block.commentCount > 0) inlineCounts[paraId] = block.commentCount;
+    paraIndex++;
+  }
+  return {entries, idByIndex, indexById, inlineCounts};
+}
+
+/**
+ * Offline test harness mirroring Orbis's reader-comments protocol (Way 1):
+ * - Enforces pure-local / online-comments visibility gates;
+ * - Merges optional inline counts from `read()` with `commentSummary()`;
+ * - Validates feature gates (`reviews`, `chapterReviews`, `paragraphComments`, `pageComments`,
+ *   `postReview`, `likeReview`, `spoiler`) and all Wire Schema responses.
+ */
+export function createReaderCommentsTestHarness(plugin, manifest, {
+  unrestricted = false,
+  showOnlineComments = true,
+  pureLocalMode = false,
+  settings = {},
+} = {}) {
+  let onlineEnabled = Boolean(showOnlineComments);
+  let pureLocal = Boolean(pureLocalMode);
+  const features = Array.isArray(manifest?.features) ? manifest.features : [];
+  const validateOpts = {unrestricted: Boolean(unrestricted)};
+  const effectiveEnabled = () => !pureLocal && onlineEnabled;
+
+  function baseInput(extra, callSettings) {
+    const merged = {...settings, ...(callSettings ?? {})};
+    return {
+      ...extra,
+      settings: merged,
+      ...(manifest?.baseUrl ? {baseUrl: manifest.baseUrl, activeOrigin: new URL(manifest.baseUrl).origin} : {}),
+    };
+  }
+
+  return {
+    setShowOnlineComments(next) { onlineEnabled = Boolean(next); },
+    setPureLocalMode(next) { pureLocal = Boolean(next); },
+    get effectiveShowOnlineComments() { return effectiveEnabled(); },
+
+    async commentSummary({itemId, chapterId, readResult, settings: callSettings} = {}) {
+      if (!effectiveEnabled()) return {chapterCount: 0, paragraphs: {}, pages: {}};
+      const paragraphs = {};
+      const pages = {};
+      let chapterCount;
+
+      if (readResult && typeof readResult === 'object') {
+        if (Number.isSafeInteger(readResult.chapterCommentCount) && readResult.chapterCommentCount >= 0) {
+          chapterCount = readResult.chapterCommentCount;
+        }
+        if (readResult.kind === 'novel' && Array.isArray(readResult.blocks)) {
+          Object.assign(paragraphs, resolveParagraphIds(readResult.blocks).inlineCounts);
+        } else if (readResult.kind === 'manga' && Array.isArray(readResult.pages)) {
+          readResult.pages.forEach((p, idx) => {
+            if (Number.isSafeInteger(p?.commentCount) && p.commentCount > 0) {
+              const key = typeof p.pageId === 'string' && p.pageId.trim() ? p.pageId.trim() : String(idx);
+              pages[key] = p.commentCount;
+            }
+          });
+        }
+      }
+
+      const supportsSummary = features.includes('chapterReviews') ||
+        features.includes('paragraphComments') ||
+        features.includes('pageComments');
+      if (supportsSummary && typeof plugin.commentSummary === 'function') {
+        const input = baseInput({itemId, chapterId}, callSettings);
+        const remote = validateCommentSummary(await plugin.commentSummary(input));
+        if (remote.chapterCount !== undefined) chapterCount = remote.chapterCount;
+        if (remote.paragraphs) Object.assign(paragraphs, remote.paragraphs);
+        if (remote.pages) Object.assign(pages, remote.pages);
+      }
+
+      return validateCommentSummary({
+        ...(chapterCount !== undefined ? {chapterCount} : {}),
+        ...(Object.keys(paragraphs).length ? {paragraphs} : {}),
+        ...(Object.keys(pages).length ? {pages} : {}),
+      });
+    },
+
+    async reviews({
+      itemId, chapterId, paraId, paraIndex, pageId, pageIndex, threadId, sort, page = 1, settings: callSettings,
+    } = {}) {
+      if (!effectiveEnabled()) return {items: [], nextPage: null};
+      const isPara = paraId !== undefined || paraIndex !== undefined;
+      const isPage = pageId !== undefined || pageIndex !== undefined;
+      const requiredFeature = isPara
+        ? 'paragraphComments'
+        : isPage
+          ? 'pageComments'
+          : chapterId !== undefined
+            ? 'chapterReviews'
+            : 'reviews';
+      if (!features.includes(requiredFeature) || typeof plugin.reviews !== 'function') {
+        throw error('UNSUPPORTED_METHOD', '扩展未声明或未导出 ' + requiredFeature);
+      }
+      if (paraIndex !== undefined && (!Number.isSafeInteger(paraIndex) || paraIndex < 0)) {
+        throw error('BAD_INPUT', 'paraIndex 必须为非负整数');
+      }
+      if (pageIndex !== undefined && (!Number.isSafeInteger(pageIndex) || pageIndex < 0)) {
+        throw error('BAD_INPUT', 'pageIndex 必须为非负整数');
+      }
+      const resolvedParaId = paraId !== undefined
+        ? paraId
+        : (paraIndex !== undefined ? String(paraIndex) : undefined);
+      const input = baseInput({
+        itemId,
+        page,
+        ...(chapterId !== undefined ? {chapterId} : {}),
+        ...(resolvedParaId !== undefined ? {paraId: resolvedParaId} : {}),
+        ...(paraIndex !== undefined ? {paraIndex} : {}),
+        ...(pageId !== undefined ? {pageId} : {}),
+        ...(pageIndex !== undefined ? {pageIndex} : {}),
+        ...(threadId !== undefined ? {threadId} : {}),
+        ...(sort !== undefined ? {sort} : {}),
+      }, callSettings);
+      return validateResult('reviews', await plugin.reviews(input), manifest, input, validateOpts);
+    },
+
+    async postReview({
+      itemId, chapterId, paraId, paraIndex, pageId, pageIndex, threadId,
+      parentId, replyToId, replyToAuthor, title, content, spoiler, settings: callSettings,
+    } = {}) {
+      if (!effectiveEnabled()) throw error('UNSUPPORTED_METHOD', '在线评论已关闭');
+      if (!features.includes('postReview') || typeof plugin.postReview !== 'function') {
+        throw error('UNSUPPORTED_METHOD', '扩展未声明或未导出 postReview');
+      }
+      if (spoiler !== undefined && !features.includes('spoiler')) {
+        throw error('UNSUPPORTED_METHOD', '扩展未声明 spoiler 能力');
+      }
+      const input = baseInput({
+        itemId,
+        content,
+        ...(chapterId !== undefined ? {chapterId} : {}),
+        ...(paraId !== undefined ? {paraId} : {}),
+        ...(paraIndex !== undefined ? {paraIndex} : {}),
+        ...(pageId !== undefined ? {pageId} : {}),
+        ...(pageIndex !== undefined ? {pageIndex} : {}),
+        ...(threadId !== undefined ? {threadId} : {}),
+        ...(parentId !== undefined ? {parentId} : {}),
+        ...(replyToId !== undefined ? {replyToId} : {}),
+        ...(replyToAuthor !== undefined ? {replyToAuthor} : {}),
+        ...(title !== undefined ? {title} : {}),
+        ...(spoiler !== undefined ? {spoiler} : {}),
+      }, callSettings);
+      return validateResult('postReview', await plugin.postReview(input), manifest, input, validateOpts);
+    },
+
+    async likeReview({
+      itemId, reviewId, chapterId, paraId, paraIndex, pageId, pageIndex, threadId, liked, settings: callSettings,
+    } = {}) {
+      if (!effectiveEnabled()) throw error('UNSUPPORTED_METHOD', '在线评论已关闭');
+      if (!features.includes('likeReview') || typeof plugin.likeReview !== 'function') {
+        throw error('UNSUPPORTED_METHOD', '扩展未声明或未导出 likeReview');
+      }
+      const input = baseInput({
+        itemId,
+        reviewId,
+        liked: Boolean(liked),
+        ...(chapterId !== undefined ? {chapterId} : {}),
+        ...(paraId !== undefined ? {paraId} : {}),
+        ...(paraIndex !== undefined ? {paraIndex} : {}),
+        ...(pageId !== undefined ? {pageId} : {}),
+        ...(pageIndex !== undefined ? {pageIndex} : {}),
+        ...(threadId !== undefined ? {threadId} : {}),
+      }, callSettings);
+      return validateResult('likeReview', await plugin.likeReview(input), manifest, input, validateOpts);
     },
   };
 }

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createCipheriv, createHash} from 'node:crypto';
 import {deflateSync, deflateRawSync} from 'node:zlib';
-import {createAccountTestHarness, createBridgeHost, createCacheStore, createSubSourceVault, createTestHost} from '../sdk/host-helpers.mjs';
+import {createAccountTestHarness, createBridgeHost, createCacheStore, createReaderCommentsTestHarness, createSubSourceVault, createTestHost, resolveParagraphIds} from '../sdk/host-helpers.mjs';
 import {api} from './fixtures.mjs';
 
 test('crypto matches standard hash, PKCE, HMAC, AES, and raw modular exponentiation vectors', async () => {
@@ -928,4 +928,94 @@ test('createAccountTestHarness mirrors Orbis v0.1.3 privacy guards, multi-sub-so
   assert.equal(calls.at(-1).input.authorId, 'auth-1');
   assert.deepEqual(calls.at(-1).input.filter, {genre: ['scifi']});
   await assert.rejects(harness.search({query: 'x', field: 'invalid'}), {code: 'BAD_INPUT'});
+});
+
+test('resolveParagraphIds and createReaderCommentsTestHarness enforce 0-based fallback, inline merge and pure-local gates', async () => {
+  const blocks = [
+    {type: 'paragraph', text: '第一段', paraId: 'p_intro', commentCount: 4},
+    {type: 'image', resource: {url: api + '/plate.jpg'}},
+    {type: 'paragraph', text: '第二段'},
+    {type: 'image', resource: {url: api + '/plate-2.jpg'}},
+    {type: 'paragraph', text: '第三段', commentCount: 7},
+  ];
+  const resolved = resolveParagraphIds(blocks);
+  // Image blocks are skipped when assigning 0-based plain-text paragraph indices
+  assert.deepEqual(resolved.entries.map(e => [e.blockIndex, e.paraIndex, e.paraId, e.explicit]), [
+    [0, 0, 'p_intro', true],
+    [2, 1, '1', false],
+    [4, 2, '2', false],
+  ]);
+  assert.deepEqual(resolved.inlineCounts, {p_intro: 4, '2': 7});
+  assert.equal(resolved.idByIndex.get(1), '1');
+  assert.equal(resolved.indexById.get('p_intro'), 0);
+
+  const manifest = {
+    id: 'org.example.readercomments',
+    name: '评论示例',
+    version: '1.0.0',
+    apiVersion: '0.1',
+    mediaType: 'novel',
+    entry: 'index.js',
+    languages: ['zh-CN'],
+    author: 'Example',
+    license: 'MIT',
+    features: ['reviews', 'chapterReviews', 'paragraphComments', 'postReview', 'likeReview', 'spoiler'],
+    permissions: {network: {origins: [api]}},
+  };
+  const calls = [];
+  const plugin = {
+    async commentSummary(input) {
+      calls.push({method: 'commentSummary', input});
+      return {chapterCount: 25, paragraphs: {'1': 9}};
+    },
+    async reviews(input) {
+      calls.push({method: 'reviews', input});
+      return {
+        items: [{
+          id: 'r-' + (input.paraId ?? 'chapter'),
+          author: '读者甲',
+          content: '测试评论',
+          chapterId: input.chapterId,
+          ...(input.paraId !== undefined ? {paraId: input.paraId} : {}),
+          ...(input.paraIndex !== undefined ? {paraIndex: input.paraIndex} : {}),
+        }],
+        nextPage: null,
+      };
+    },
+    async postReview(input) {
+      calls.push({method: 'postReview', input});
+      return {ok: true, message: '已发布'};
+    },
+    async likeReview(input) {
+      calls.push({method: 'likeReview', input});
+      return {ok: true};
+    },
+  };
+
+  const harness = createReaderCommentsTestHarness(plugin, manifest);
+  // Merges inline counts from read() with remote commentSummary()
+  const merged = await harness.commentSummary({
+    itemId: 'b1', chapterId: 'c1', readResult: {kind: 'novel', chapterCommentCount: 10, blocks},
+  });
+  assert.deepEqual(merged, {chapterCount: 25, paragraphs: {p_intro: 4, '1': 9, '2': 7}});
+
+  // Paragraph query with only paraIndex auto-fills deterministic 0-based paraId "1"
+  const paraRes = await harness.reviews({itemId: 'b1', chapterId: 'c1', paraIndex: 1, page: 1});
+  assert.equal(paraRes.items[0].paraId, '1');
+  assert.equal(calls.at(-1).input.paraId, '1');
+  assert.equal(calls.at(-1).input.paraIndex, 1);
+
+  // Scoped postReview & likeReview
+  const posted = await harness.postReview({itemId: 'b1', chapterId: 'c1', paraId: 'p_intro', paraIndex: 0, content: '好段', spoiler: true});
+  assert.equal(posted.ok, true);
+  assert.equal((await harness.likeReview({itemId: 'b1', reviewId: 'r-1', chapterId: 'c1', paraId: '1', liked: true})).ok, true);
+
+  // Pure-local mode suppresses all online comment calls with zero network requests
+  const before = calls.length;
+  harness.setPureLocalMode(true);
+  assert.equal(harness.effectiveShowOnlineComments, false);
+  assert.deepEqual(await harness.commentSummary({itemId: 'b1', chapterId: 'c1'}), {chapterCount: 0, paragraphs: {}, pages: {}});
+  assert.deepEqual(await harness.reviews({itemId: 'b1', chapterId: 'c1', paraIndex: 0}), {items: [], nextPage: null});
+  await assert.rejects(harness.postReview({itemId: 'b1', content: 'hi'}), {code: 'UNSUPPORTED_METHOD'});
+  assert.equal(calls.length, before);
 });

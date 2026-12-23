@@ -7,8 +7,8 @@ import {pathToFileURL} from 'node:url';
 import {parseArgs} from 'node:util';
 import vm from 'node:vm';
 import {validatePackageFiles} from '../market/package.mjs';
-import {createCacheStore, createCookieStore, createTestHost} from '../sdk/host-helpers.mjs';
-import {originMatches, unrestrictedUrlMatches, validateMethods, validateOpaqueAccountId, validateProxyResponse, validateRatingResult, validateResource, validateResult} from '../sdk/validate.mjs';
+import {createCacheStore, createCookieStore, createTestHost, resolveParagraphIds} from '../sdk/host-helpers.mjs';
+import {originMatches, unrestrictedUrlMatches, validateCommentSummary, validateMethods, validateOpaqueAccountId, validateProxyResponse, validateRatingResult, validateResource, validateResult} from '../sdk/validate.mjs';
 
 const USAGE = [
   '用法：',
@@ -41,6 +41,10 @@ const USAGE = [
   '  --action-placement <位置>     配合 --probe-item-actions 指定位置（contextMenu | detail | player，默认 detail）',
   '  --run-item-action <actionId>  探测 runItemAction() 执行指定条目动作',
   '  --action-options <id1,id2>    配合 --run-item-action 传入逗号分隔的 selectedOptionIds',
+  '  --probe-comments              探测阅读器评论协议（commentSummary 与章评/段评/页评 reviews）',
+  '  --para-id <ID>                配合 --probe-comments 指定段评 paraId（未指定时自动取汇总首段或 0）',
+  '  --para-index <序号>           配合 --probe-comments 指定 0-based 正文段号 paraIndex',
+  '  --page-index <序号>           配合 --probe-comments 指定 0-based 漫画页号 pageIndex',
   '  --timeout <毫秒>              单次网络请求超时时间（默认 15000）',
   '  --unrestricted                非沙箱宽松网络模式（允许 http://、本机/局域网、自定义方法/请求头、',
   '  --no-sandbox                  followRedirects:false、base64 载荷、cookieMode:"manual" 及完整响应头）',
@@ -658,6 +662,22 @@ export async function smokePlugin(pluginDir, options = {}) {
   const actionOptionIds = Array.isArray(options.actionOptions)
     ? options.actionOptions.map(v => validateOpaqueAccountId(String(v).trim(), '--action-options 含无效选项 ID', 128))
     : [];
+  const probeComments = Boolean(options.probeComments);
+  const paraId = typeof options.paraId === 'string' && options.paraId.trim()
+    ? validateOpaqueAccountId(options.paraId.trim(), '--para-id 必须为 1..128 个无控制字符', 128)
+    : undefined;
+  const paraIndex = options.paraIndex !== undefined && options.paraIndex !== null
+    ? options.paraIndex
+    : undefined;
+  if (paraIndex !== undefined && (!Number.isSafeInteger(paraIndex) || paraIndex < 0)) {
+    throw new Error('--para-index 必须为非负整数');
+  }
+  const pageIndex = options.pageIndex !== undefined && options.pageIndex !== null
+    ? options.pageIndex
+    : undefined;
+  if (pageIndex !== undefined && (!Number.isSafeInteger(pageIndex) || pageIndex < 0)) {
+    throw new Error('--page-index 必须为非负整数');
+  }
   if (ratingMedia && !VALID_RATING_MEDIA.has(ratingMedia)) {
     throw new Error('--rating-media 仅支持 video | novel | manga | audio');
   }
@@ -817,10 +837,12 @@ export async function smokePlugin(pluginDir, options = {}) {
     (syncEvent ? 1 : 0) +
     (probeItemActions ? 1 : 0) +
     (runItemActionId ? 1 : 0);
-  const expectedStages = (hasCatalog ? 4 : 1) + (hasRatings ? 1 : 0) + (hasExplicitProxy ? 1 : 0) + extraAccountStages;
+  const expectedStages = (hasCatalog ? 4 : 1) + (hasRatings ? 1 : 0) + (hasExplicitProxy ? 1 : 0) +
+    (probeComments ? 1 : 0) + extraAccountStages;
 
   let sampleItem = null;
   let detectedSubSourceId = subSourceId;
+  let lastReadContent = null;
 
   async function runRatingStage(stageId) {
     return runStage(stageId, 'lookupRating', async () => {
@@ -904,6 +926,87 @@ export async function smokePlugin(pluginDir, options = {}) {
         summary: `回环代理 ${result.path} · HEAD ${result.headStatus} / GET ${httpStatus} (${result.mode}, ${formatBytes(result.bytes)}${result.releaseAfterSend ? ', releaseAfterSend=ok' : ''})`,
         httpStatus,
         ...rest,
+      };
+    });
+  }
+
+  async function runCommentsProbeStage(stageId, {itemId: activeItemId, chapterId: activeChapterId}) {
+    return runStage(stageId, 'readerComments', async () => {
+      const features = manifest.features ?? [];
+      let summary = null;
+      if (typeof plugin.commentSummary === 'function') {
+        runtime.resetCounter();
+        const sumInput = methodInput({itemId: activeItemId, chapterId: activeChapterId});
+        summary = validateCommentSummary(await plugin.commentSummary(sumInput));
+      }
+
+      const inlineParaCounts = lastReadContent?.kind === 'novel'
+        ? resolveParagraphIds(lastReadContent.blocks).inlineCounts
+        : {};
+      const paraMap = {...inlineParaCounts, ...(summary?.paragraphs ?? {})};
+      const pageMap = {...(summary?.pages ?? {})};
+
+      let chapterReviewCount = null;
+      let scopedReviewCount = null;
+      let probedScope = null;
+
+      if (features.includes('chapterReviews') && typeof plugin.reviews === 'function') {
+        runtime.resetCounter();
+        const revInput = methodInput({itemId: activeItemId, chapterId: activeChapterId, page: 1});
+        const chapterPage = validateResult('reviews', await plugin.reviews(revInput), runtime.effectiveManifest, revInput, validateOpts);
+        chapterReviewCount = chapterPage.items.length;
+      }
+
+      if (features.includes('paragraphComments') && typeof plugin.reviews === 'function') {
+        const resolved = lastReadContent?.kind === 'novel' ? resolveParagraphIds(lastReadContent.blocks) : null;
+        const firstNonZeroKey = Object.entries(paraMap).find(([, c]) => c > 0)?.[0];
+        const targetParaId = paraId ?? (paraIndex !== undefined ? (resolved?.idByIndex.get(paraIndex) ?? String(paraIndex)) : (firstNonZeroKey ?? resolved?.idByIndex.get(0) ?? '0'));
+        const targetParaIndex = paraIndex ?? resolved?.indexById.get(targetParaId) ?? (/^\d+$/.test(targetParaId) ? Number(targetParaId) : 0);
+        runtime.resetCounter();
+        const pInput = methodInput({
+          itemId: activeItemId,
+          chapterId: activeChapterId,
+          paraId: targetParaId,
+          paraIndex: targetParaIndex,
+          page: 1,
+        });
+        const pPage = validateResult('reviews', await plugin.reviews(pInput), runtime.effectiveManifest, pInput, validateOpts);
+        scopedReviewCount = pPage.items.length;
+        probedScope = `paraId=${targetParaId}`;
+      } else if (features.includes('pageComments') && typeof plugin.reviews === 'function') {
+        const firstNonZeroKey = Object.entries(pageMap).find(([, c]) => c > 0)?.[0];
+        const targetPageIndex = pageIndex ?? (/^\d+$/.test(String(firstNonZeroKey ?? '')) ? Number(firstNonZeroKey) : 0);
+        const targetPageId = lastReadContent?.kind === 'manga'
+          ? lastReadContent.pages?.[targetPageIndex]?.pageId
+          : undefined;
+        runtime.resetCounter();
+        const pgInput = methodInput({
+          itemId: activeItemId,
+          chapterId: activeChapterId,
+          pageIndex: targetPageIndex,
+          ...(targetPageId ? {pageId: targetPageId} : {}),
+          page: 1,
+        });
+        const pgPage = validateResult('reviews', await plugin.reviews(pgInput), runtime.effectiveManifest, pgInput, validateOpts);
+        scopedReviewCount = pgPage.items.length;
+        probedScope = `pageIndex=${targetPageIndex}`;
+      }
+
+      const parts = [];
+      if (summary) {
+        parts.push(`summary(chapter=${summary.chapterCount ?? '-'}, paragraphs=${Object.keys(summary.paragraphs ?? {}).length}, pages=${Object.keys(summary.pages ?? {}).length})`);
+      }
+      if (chapterReviewCount !== null) parts.push(`chapterReviews=${chapterReviewCount}条`);
+      if (scopedReviewCount !== null && probedScope) parts.push(`${probedScope}→${scopedReviewCount}条`);
+      if (!parts.length) {
+        throw runtime.host.error('UNSUPPORTED_METHOD', '插件未导出 commentSummary 或 chapterReviews/paragraphComments/pageComments');
+      }
+      return {
+        summary: parts.join(' · '),
+        commentSummary: summary,
+        chapterReviewCount,
+        scopedReviewCount,
+        probedScope,
       };
     });
   }
@@ -1161,6 +1264,7 @@ export async function smokePlugin(pluginDir, options = {}) {
     if (isBook) {
       const readInput = methodInput({itemId: targetItemId, chapterId: targetChapterId});
       const content = validateResult('read', await plugin.read(readInput), runtime.effectiveManifest, readInput, validateOpts);
+      lastReadContent = content;
       if (content.kind === 'ebook') {
         runtime.resetCounter();
         const file = skipMedia ? null : await runtime.probeResource(content.resource, {mediaKind: content.format});
@@ -1268,6 +1372,11 @@ export async function smokePlugin(pluginDir, options = {}) {
     await runProxyStage(nextStageId++);
   }
 
+  // Optional reader-comments probe stage (commentSummary + chapter/paragraph/page reviews)
+  if (probeComments && stages.at(-1)?.status === 'passed') {
+    await runCommentsProbeStage(nextStageId++, {itemId: targetItemId, chapterId: targetChapterId});
+  }
+
   // Optional v0.1.3 account / itemAction stages when explicitly enabled
   if (extraAccountStages > 0 && stages.at(-1)?.status === 'passed') {
     nextStageId = await runAccountProbeStages(nextStageId, {itemId: targetItemId, chapterId: targetChapterId});
@@ -1338,6 +1447,10 @@ async function main(argv) {
       'action-placement': {type: 'string'},
       'run-item-action': {type: 'string'},
       'action-options': {type: 'string'},
+      'probe-comments': {type: 'boolean'},
+      'para-id': {type: 'string'},
+      'para-index': {type: 'string'},
+      'page-index': {type: 'string'},
       timeout: {type: 'string'},
       unrestricted: {type: 'boolean'},
       'no-sandbox': {type: 'boolean'},
@@ -1398,6 +1511,20 @@ async function main(argv) {
   const actionOptions = values['action-options'] !== undefined
     ? values['action-options'].split(',').map(s => s.trim()).filter(Boolean)
     : [];
+  let paraIndex;
+  if (values['para-index'] !== undefined) {
+    paraIndex = Number(values['para-index']);
+    if (!Number.isSafeInteger(paraIndex) || paraIndex < 0) {
+      throw new Error('--para-index 必须为非负整数');
+    }
+  }
+  let pageIndex;
+  if (values['page-index'] !== undefined) {
+    pageIndex = Number(values['page-index']);
+    if (!Number.isSafeInteger(pageIndex) || pageIndex < 0) {
+      throw new Error('--page-index 必须为非负整数');
+    }
+  }
   const timeoutMs = values.timeout !== undefined ? Number(values.timeout) : 15000;
   if (!Number.isFinite(timeoutMs) || timeoutMs < 1000) {
     throw new Error('--timeout 必须是 >= 1000 的毫秒数');
@@ -1446,6 +1573,10 @@ async function main(argv) {
     actionPlacement: values['action-placement'] ?? 'detail',
     runItemAction: values['run-item-action'] ?? '',
     actionOptions,
+    probeComments: Boolean(values['probe-comments']),
+    paraId: values['para-id'],
+    paraIndex,
+    pageIndex,
     settings,
     itemId: values.item,
     chapterId: values.chapter,

@@ -2,11 +2,11 @@
 
 利用許可のある作品を 1 つ選び、検索して詳細を開き、1 章読むか 1 曲再生してみましょう。ランキング、絞り込み、歌詞やログインの追加はその後です。
 
-> **最新アップデート（SDK v1.3.0 · Orbis `v0.1.3` 対応）**：既存の `0.1` プラグインと 100% 後方互換です。以下の v1.3.0 新機能を使うプラグインは **Orbis `v0.1.3+`**（`host.cache`/`sm3`/`proxy()` は `v0.1.2+`）対応を明記してください。詳細は [CHANGELOG.md](../CHANGELOG.md) を参照。
+> **最新アップデート（SDK v1.4.0 · Orbis `v0.1.4` 対応）**：既存の `0.1` プラグインと 100% 後方互換です。段落・ページコメント規約を使うプラグインは **Orbis `v0.1.4+`**（アカウント拡張は `v0.1.3+`、`host.cache`/`sm3`/`proxy()` は `v0.1.2+`）対応を明記してください。詳細は [CHANGELOG.md](../CHANGELOG.md) を参照。
 
-- **汎用アカウントコレクション・状態同期・項目アクション規約**：`accountCollections` / `mutateCollection`、`accountSync` / `accountSync:<scope>` + `syncAccountState`、`itemActions` / `runItemAction`（`confirmText`/`confirm`・15 種許可アイコン・最大 64 選択肢 `picker`・プライバシーモード自動遮断）を追加。
-- **マルチサブソース宣言・認証情報分離とソース切替メタデータ**：`manifest.json` / `loginUi()` で `subSources`（`scopeKey`/`origin`/サブソース別フィールド）を宣言して認証情報を分離。作品・章の `subSourceId` と `sourceName`/`subSource`/`siteName`/`latestChapter`/`chapterCount`/`isComplete` を標準化。
-- **「発見」の `role: 'line'` 経路連動と検索時多次元フィルター規約**：`settings()` の `role: 'line'` を「発見」ライン切替に直結し、`search()` の `filter`/`field`/`authorId`/`tagId` と `createSubSourceVault()`・`createAccountTestHarness()`・`smoke.mjs` 検証オプションを追加。
+- **リーダー内段落・章・漫画ページコメント統一規約（Way 1）**：`manifest.features` に `paragraphComments`・`pageComments` を追加。任意の `commentSummary({ itemId, chapterId })`（`{ chapterCount?, paragraphs?, pages? }`）、`read()` の `paraId`/`pageId`（128 文字以内、省略時は挿絵を除いた 0 始まり本文段落番号 `"0"`,`"1"`,… へフォールバック）・`commentCount`・`chapterCommentCount`、および `reviews`/`postReview`/`likeReview` の `paraId`/`paraIndex`/`pageId`/`pageIndex` スコープと `resolveParagraphIds()`・`createReaderCommentsTestHarness()`・`smoke.mjs --probe-comments` を追加。
+- **汎用アカウントコレクション・状態同期・項目アクション規約（v1.3.0）**：`accountCollections` / `mutateCollection`、`accountSync` / `accountSync:<scope>` + `syncAccountState`、`itemActions` / `runItemAction`（`confirmText`/`confirm`・15 種許可アイコン・最大 64 選択肢 `picker`・プライバシーモード自動遮断）に対応。
+- **マルチサブソース分離と「発見」経路連動（v1.3.0）**：`subSources`（`scopeKey`/`origin`）で認証を分離し、`subSourceId`・切替メタデータ、`settings()` の `role: 'line'`、`search()` の `filter`/`field`/`authorId`/`tagId` を提供。
 
 1. [8 種類のテンプレートと 10 分で始める手順](#start)
 2. [選択できる機能：manifest.features](#features)
@@ -119,7 +119,9 @@ Orbis は iOS（JavaScriptCore）と Android（QuickJS）で共通の隔離モ�
 | `related` | `related({itemId,relation,page})` は関連作品をページ単位で取得し、書き込みません。 |
 | `recommend` | `recommend({itemId})` は推薦を 1 件送ります。関連作品の取得には使いません。 |
 | `reviews` | `reviews({itemId,page})` で書評を読みます。返信は `threadId` を返し、同じメソッドに渡します。 |
-| `chapterReviews` | `reviews` に `chapterId` を渡して章のレビューを読みます。 |
+| `chapterReviews` | `reviews` に `chapterId` を渡して章のレビューを読み、必要に応じて `commentSummary({itemId,chapterId})` で総件数を返します。 |
+| `paragraphComments` | 小説の段落コメント：`read()` の段落ブロックに任意の `paraId`（省略時は挿絵を除いた 0 始まり段落番号 `"0"`,`"1"`,… にフォールバック）と `commentCount` を付与でき、任意の `commentSummary({itemId,chapterId})` と `reviews`/`postReview`/`likeReview` の `paraId`/`paraIndex` に対応します。 |
+| `pageComments` | 漫画のページコメント：`read()` のページに任意の `pageId`・`commentCount` を付与でき、任意の `commentSummary({itemId,chapterId})` と `reviews`/`postReview`/`likeReview` の `pageId`/`pageIndex` に対応します。 |
 | `reviewSort` | `reviews` の `sort` は省略時が標準、`newest` が新着順、`popular` が人気順です。 |
 | `postReview` | `postReview({itemId,content,title,chapterId,threadId,spoiler})` で投稿や返信を行い、不要な任意項目は省きます。 |
 | `spoiler` | 真偽値 `spoiler` でネタバレの有無を読み書きします。 |

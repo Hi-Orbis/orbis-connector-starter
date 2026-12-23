@@ -1105,3 +1105,72 @@ test('smoke exercises v1.3.0 accountCollections, mutateCollection, syncAccountSt
   assert.equal(jsonOut.stages[8].active, true);
   assert.equal(jsonOut.stages[8].message, 'shelf-move:g1,g2');
 });
+
+test('smoke --probe-comments exercises commentSummary, 0-based paraId fallback, chapterReviews and paragraphComments in VM', async t => {
+  const cwd = await temp(t);
+  const dir = join(cwd, 'comments-novel');
+  run('create', cwd, ...args('novel', 'org.example.commentsnovel', 'https://books.example.com'), '--out', 'comments-novel');
+
+  const manifest = JSON.parse(await readFile(join(dir, 'manifest.json'), 'utf8'));
+  manifest.features = ['reviews', 'chapterReviews', 'paragraphComments', 'reviewSort', 'spoiler'];
+  await writeFile(join(dir, 'manifest.json'), JSON.stringify(manifest, null, 2));
+  await writeFile(join(dir, 'index.js'), `
+    export default function createPlugin() {
+      const origin = 'https://books.example.com';
+      return {
+        async search() { return {items: [{id: 'b1', title: '海岛手记', url: origin + '/b/1'}], nextPage: null}; },
+        async detail({itemId}) { return {id: itemId, title: '海岛手记', url: origin + '/b/1', description: '段评示例', authors: ['林舟']}; },
+        async chapters() { return {items: [{id: 'ch1', title: '第一章', commentCount: 12}], nextPage: null}; },
+        async read() {
+          return {
+            kind: 'novel',
+            chapterCommentCount: 12,
+            blocks: [
+              {type: 'paragraph', text: '第一段正文', paraId: 'p_0', commentCount: 3},
+              {type: 'image', resource: {url: origin + '/img/1.jpg'}},
+              {type: 'paragraph', text: '第二段正文'},
+            ],
+          };
+        },
+        async commentSummary({itemId, chapterId}) {
+          if (itemId !== 'b1' || chapterId !== 'ch1') throw new Error('unexpected summary ids');
+          return {chapterCount: 12, paragraphs: {p_0: 3, '1': 5}};
+        },
+        async reviews({chapterId, paraId, paraIndex}) {
+          if (paraId !== undefined) {
+            return {
+              items: [{id: 'pc-' + paraId, author: '读者甲', content: '段评内容', chapterId, paraId, paraIndex, spoiler: false}],
+              nextPage: null,
+            };
+          }
+          return {
+            items: [{id: 'cc-1', author: '读者乙', content: '章评内容', chapterId}],
+            nextPage: null,
+          };
+        },
+      };
+    }
+  `);
+
+  const jsonOut = JSON.parse(await runAsync(
+    'smoke', cwd, dir,
+    '--query', '海岛',
+    '--probe-comments',
+    '--para-index', '1',
+    '--skip-media',
+    '--json'
+  ));
+  assert.equal(jsonOut.passed, true, JSON.stringify(jsonOut.stages));
+  assert.equal(jsonOut.expectedStages, 5);
+  assert.equal(jsonOut.stages[4].title, 'readerComments');
+  assert.equal(jsonOut.stages[4].commentSummary.chapterCount, 12);
+  assert.equal(jsonOut.stages[4].chapterReviewCount, 1);
+  assert.equal(jsonOut.stages[4].scopedReviewCount, 1);
+  assert.equal(jsonOut.stages[4].probedScope, 'paraId=1');
+
+  const helpText = run('smoke', cwd, '--help');
+  assert.match(helpText, /--probe-comments/);
+  assert.match(helpText, /--para-id/);
+  assert.match(helpText, /--para-index/);
+  assert.match(helpText, /--page-index/);
+});

@@ -6,7 +6,8 @@ export type Feature = 'browse' | 'filters' | 'account' | 'library' | 'bookshelf'
   | 'accountSync:favorite' | 'accountSync:progress' | 'accountSync:history'
   | `accountSync:${string}` | 'itemActions'
   | 'removeFromLibrary' | 'likeReview' | 'spoiler' | 'reviewSort'
-  | 'reviews' | 'chapterReviews' | 'postReview' | 'checkIn' | 'lyrics' | 'comments' | 'danmaku'
+  | 'reviews' | 'chapterReviews' | 'paragraphComments' | 'pageComments'
+  | 'postReview' | 'checkIn' | 'lyrics' | 'comments' | 'danmaku'
   | 'sendDanmaku' | 'liveEmotes' | 'ratings';
 export type Charset = 'utf-8' | 'gbk' | 'gb18030' | 'latin1';
 /** Declared upstream sub-source inside an aggregate (multi-source) plugin. */
@@ -610,6 +611,10 @@ export interface Chapter extends CatalogFields {
   isrc?: string;
   durationMs?: number; cover?: Resource; playable?: boolean; trial?: boolean;
   vip?: boolean; quality?: string;
+  /** Optional total chapter/episode comment count. */
+  commentCount?: number;
+  /** Optional declared-origin HTTPS URL for external chapter comments fallback. */
+  commentsWebUrl?: string;
 }
 export type ImageTransformType = 'horizontalReverse' | 'verticalReverse' | 'grid' | 'slices';
 export type ImageTransformRemainder = 'even' | 'last' | 'first';
@@ -640,11 +645,26 @@ export interface Resource {
   imageTransform?: ImageTransform;
 }
 export type PluginResource = Resource;
-export type NovelBlock = {type: 'paragraph'; text: string} | {type: 'image'; resource: Resource};
+export type NovelBlock =
+  | {
+      type: 'paragraph';
+      text: string;
+      /**
+       * Optional stable opaque upstream paragraph ID (1–128 chars, no ASCII control chars).
+       * When omitted, the host falls back to the deterministic 0-based plain-text paragraph index
+       * ("0", "1", ...), skipping image blocks.
+       */
+      paraId?: string;
+      /** Optional inline comment count for this paragraph to warm-fill badges without a separate commentSummary() call. */
+      commentCount?: number;
+    }
+  | {type: 'image'; resource: Resource};
 export interface NovelContent {
   kind: 'novel';
   /** Non-empty, in reading order. A pure illustration chapter needs no dummy paragraph. */
   blocks: NovelBlock[];
+  /** Optional total chapter comment count to warm-fill the chapter comment entry. */
+  chapterCommentCount?: number;
 }
 export interface EbookContent {
   kind: 'ebook';
@@ -654,7 +674,21 @@ export interface EbookContent {
   /** Optional suggested file basename (e.g. 'pg1342.epub'). */
   filename?: string;
 }
-export interface MangaContent { kind: 'manga'; pages: Resource[] }
+export interface MangaPageResource extends Resource {
+  /**
+   * Optional stable opaque upstream page ID (1–128 chars, no ASCII control chars).
+   * When omitted, the host falls back to the 0-based page index ("0", "1", ...).
+   */
+  pageId?: string;
+  /** Optional inline comment count for this manga page. */
+  commentCount?: number;
+}
+export interface MangaContent {
+  kind: 'manga';
+  pages: MangaPageResource[];
+  /** Optional total chapter/episode comment count. */
+  chapterCommentCount?: number;
+}
 export interface PluginLiveEmote {
   /** Stable emote ID or shortcode (e.g. '[wave]' or 'emote_01'). */
   id: string;
@@ -821,9 +855,31 @@ export interface Lyrics {
   /** Untimed fallback when text has no valid synchronized lines. */
   plainText?: string;
 }
-export interface DiscussionFields {
+/** Optional paragraph/page scope passed to reviews(), postReview(), likeReview() and carried on Review/Comment items. */
+export interface ReaderCommentScope {
+  /** Opaque upstream paragraph ID (1–128 chars, no ASCII control chars); falls back to 0-based text paragraph index string. */
+  paraId?: string;
+  /** Deterministic 0-based plain-text paragraph index (skipping image blocks). */
+  paraIndex?: number;
+  /** Opaque upstream manga page ID (1–128 chars, no ASCII control chars). */
+  pageId?: string;
+  /** 0-based manga page index. */
+  pageIndex?: number;
+}
+export interface DiscussionFields extends ReaderCommentScope {
   spoiler?: boolean; liked?: boolean; likeCount?: number; sort?: string; createdAt?: string; chapterId?: string;
 }
+export interface CommentSummaryInput extends ChapterInput {}
+/** Lightweight per-chapter / per-paragraph / per-page comment counts returned by commentSummary(). */
+export interface CommentSummary {
+  /** Optional total comment count for the chapter/episode. */
+  chapterCount?: number;
+  /** Optional map from paraId (or 0-based text paragraph index string "0", "1", ...) to comment count; omit zero-count keys. */
+  paragraphs?: Record<string, number>;
+  /** Optional map from pageId (or 0-based page index string "0", "1", ...) to comment count; omit zero-count keys. */
+  pages?: Record<string, number>;
+}
+export type PluginCommentSummary = CommentSummary;
 export interface Comment extends DiscussionFields {
   id?: string; author?: string; content: string; likedCount?: number; timeLabel?: string;
   replyAuthor?: string; replyContent?: string;
@@ -931,14 +987,22 @@ export interface Plugin {
   removeFromLibrary?(input: PluginInput & {itemId: string}): Promise<ActionResult>;
   recommend?(input: PluginInput & {itemId: string}): Promise<ActionResult>;
   related?(input: PluginInput & {itemId: string; relation?: string; page: number}): Promise<Page<Item>>;
-  /** reviews and chapterReviews share a reader; pass threadId to load replies. */
-  reviews?(input: PluginInput & {itemId: string; chapterId?: string; threadId?: string; sort?: string; page: number}): Promise<Page<Review>>;
-  postReview?(input: PluginInput & {
+  /**
+   * Optional lightweight comment count summary for a chapter (chapter total + non-zero paragraph/page counts).
+   * Used with features: ['chapterReviews' | 'paragraphComments' | 'pageComments'].
+   */
+  commentSummary?(input: CommentSummaryInput): Promise<CommentSummary>;
+  /**
+   * Book reviews, chapter comments, paragraph comments (paraId/paraIndex), manga page comments (pageId/pageIndex),
+   * and nested reply threads (threadId) share one unified reader.
+   */
+  reviews?(input: PluginInput & ReaderCommentScope & {itemId: string; chapterId?: string; threadId?: string; sort?: string; page: number}): Promise<Page<Review>>;
+  postReview?(input: PluginInput & ReaderCommentScope & {
     itemId: string; chapterId?: string; threadId?: string;
     parentId?: string; replyToId?: string; replyToAuthor?: string;
     title?: string; content: string; spoiler?: boolean;
   }): Promise<ActionResult>;
-  likeReview?(input: PluginInput & {itemId: string; reviewId: string; chapterId?: string; threadId?: string; liked: boolean}): Promise<ActionResult>;
+  likeReview?(input: PluginInput & ReaderCommentScope & {itemId: string; reviewId: string; chapterId?: string; threadId?: string; liked: boolean}): Promise<ActionResult>;
   checkIn?(input?: PluginInput): Promise<ActionResult>;
   filters?(input: PluginInput & {filter?: FilterValues}): Promise<{items: Record<string, FilterGroup>}>;
   settings?(input?: PluginInput): Promise<{items: Setting[]}>;

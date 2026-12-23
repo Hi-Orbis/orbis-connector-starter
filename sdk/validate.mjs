@@ -12,7 +12,9 @@ export const FEATURE_METHODS = {
   'accountSync:history': ['syncAccountState'],
   itemActions: ['itemActions', 'runItemAction'],
   likeReview: ['likeReview'], spoiler: [], reviewSort: ['reviews'],
-  reviews: ['reviews'], chapterReviews: ['reviews'], postReview: ['postReview'],
+  reviews: ['reviews'], chapterReviews: ['reviews'],
+  paragraphComments: ['reviews'], pageComments: ['reviews'],
+  postReview: ['postReview'],
   checkIn: ['checkIn'], lyrics: ['lyrics'], comments: ['comments'],
   danmaku: ['searchDanmaku', 'getDanmaku'],
   sendDanmaku: ['sendDanmaku'], liveEmotes: ['liveEmotes'],
@@ -233,7 +235,7 @@ export function validateMethods(plugin, manifest) {
     'search', 'detail', 'chapters', 'read', 'resolve', 'settings', 'lookupRating', 'proxy',
     'removeFromLibrary', 'qrLoginStart', 'qrLoginPoll', 'resolveShareUrl',
     'pollLiveDanmaku', 'parseLiveDanmaku', 'sendDanmaku', 'liveEmotes',
-    'imageTransform', 'decodeImage', 'checkUpdate', 'logout',
+    'imageTransform', 'decodeImage', 'checkUpdate', 'logout', 'commentSummary',
     'syncAccountState', 'accountCollections', 'mutateCollection', 'itemActions', 'runItemAction',
   ]) {
     optionalType(plugin, name, 'function');
@@ -393,6 +395,12 @@ function chapter(value, manifest, opts = {}) {
     text(value.group, 'chapter group must be text');
     requireValue(value.group.length <= 1024, 'chapter group too long');
   }
+  if (value.commentCount !== undefined) {
+    requireValue(Number.isSafeInteger(value.commentCount) && value.commentCount >= 0, 'invalid chapter commentCount');
+  }
+  if (value.commentsWebUrl !== undefined) {
+    validateResource({url: value.commentsWebUrl}, manifest, opts);
+  }
 }
 function uniqueIds(items) {
   requireValue(new Set(items.map((entry) => entry.id)).size === items.length, 'duplicate id');
@@ -403,6 +411,29 @@ function discussion(value) {
     if (value[key] !== undefined) text(value[key], 'invalid ' + key, key === 'chapterId' ? 2048 : 1024);
   }
   if (value.likeCount !== undefined) requireValue(Number.isSafeInteger(value.likeCount) && value.likeCount >= 0, 'invalid likeCount');
+  if (value.paraId !== undefined) validateOpaqueAccountId(value.paraId, 'invalid paraId (1..128 chars, no control chars)', 128);
+  if (value.pageId !== undefined) validateOpaqueAccountId(value.pageId, 'invalid pageId (1..128 chars, no control chars)', 128);
+  for (const key of ['paraIndex', 'pageIndex']) {
+    if (value[key] !== undefined) requireValue(Number.isSafeInteger(value[key]) && value[key] >= 0, 'invalid ' + key);
+  }
+}
+function validateCommentCountMap(raw, label, maxEntries) {
+  object(raw, label + ' must be an object');
+  const entries = Object.entries(raw);
+  requireValue(entries.length <= maxEntries, label + ' exceeds ' + maxEntries + ' entries');
+  for (const [key, count] of entries) {
+    validateOpaqueAccountId(key, 'invalid ' + label + ' key (1..128 chars, no control chars)', 128);
+    requireValue(Number.isSafeInteger(count) && count >= 0, 'invalid ' + label + ' count for ' + key);
+  }
+}
+export function validateCommentSummary(value) {
+  object(value, 'commentSummary result must be an object');
+  if (value.chapterCount !== undefined) {
+    requireValue(Number.isSafeInteger(value.chapterCount) && value.chapterCount >= 0, 'invalid commentSummary chapterCount');
+  }
+  if (value.paragraphs !== undefined) validateCommentCountMap(value.paragraphs, 'commentSummary paragraphs', 10000);
+  if (value.pages !== undefined) validateCommentCountMap(value.pages, 'commentSummary pages', 2048);
+  return value;
 }
 function review(value, _manifest, _opts, depth = 0) {
   object(value, 'review required');
@@ -825,6 +856,7 @@ export function validateResult(method, value, manifest, input = {}, options = {}
   const opts = {unrestricted: Boolean(options?.unrestricted ?? input?.unrestricted)};
   if (method === 'lookupRating') return validateRatingResult(value, manifest, opts);
   if (method === 'proxy') return validateProxyResponse(value, manifest, opts);
+  if (method === 'commentSummary') return validateCommentSummary(value);
   if (value === null && (method === 'imageTransform' || method === 'decodeImage')) return null;
   object(value, 'result must be an object');
   if (['search', 'latest', 'library', 'related', 'chapters', 'reviews'].includes(method)) {
@@ -1109,16 +1141,33 @@ export function validateResult(method, value, manifest, input = {}, options = {}
       }
     } else {
       requireValue(value.kind === 'novel' && Array.isArray(value.blocks) && value.blocks.length > 0, 'novel blocks required');
+      if (value.chapterCommentCount !== undefined) {
+        requireValue(Number.isSafeInteger(value.chapterCommentCount) && value.chapterCommentCount >= 0, 'invalid chapterCommentCount');
+      }
       for (const block of value.blocks) {
         object(block, 'block required');
-        if (block.type === 'paragraph') text(block.text, 'paragraph text required');
-        else if (block.type === 'image') validateResource(block.resource, manifest, opts);
+        if (block.type === 'paragraph') {
+          text(block.text, 'paragraph text required');
+          if (block.paraId !== undefined) validateOpaqueAccountId(block.paraId, 'invalid paragraph paraId (1..128 chars, no control chars)', 128);
+          if (block.commentCount !== undefined) {
+            requireValue(Number.isSafeInteger(block.commentCount) && block.commentCount >= 0, 'invalid paragraph commentCount');
+          }
+        } else if (block.type === 'image') validateResource(block.resource, manifest, opts);
         else throw new Error('unsupported novel block');
       }
     }
   } else if (method === 'read' && manifest.mediaType === 'manga') {
     requireValue(value.kind === 'manga' && Array.isArray(value.pages) && value.pages.length > 0, 'manga pages required');
-    value.pages.forEach((page) => validateResource(page, manifest, opts));
+    if (value.chapterCommentCount !== undefined) {
+      requireValue(Number.isSafeInteger(value.chapterCommentCount) && value.chapterCommentCount >= 0, 'invalid chapterCommentCount');
+    }
+    for (const page of value.pages) {
+      validateResource(page, manifest, opts);
+      if (page.pageId !== undefined) validateOpaqueAccountId(page.pageId, 'invalid manga pageId (1..128 chars, no control chars)', 128);
+      if (page.commentCount !== undefined) {
+        requireValue(Number.isSafeInteger(page.commentCount) && page.commentCount >= 0, 'invalid manga page commentCount');
+      }
+    }
   } else if (method === 'resolve' && ['video', 'audio'].includes(manifest.mediaType) ||
       method === 'resolveShareUrl' && manifest.mediaType === 'video') {
     const audio = manifest.mediaType === 'audio';

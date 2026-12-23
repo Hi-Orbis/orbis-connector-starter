@@ -12,18 +12,18 @@
 </p>
 <!-- /github-only -->
 
-[Developer Notebook](https://hi-orbis.github.io/orbis-connector-starter/?lang=en) · [Changelog v1.3.0](../CHANGELOG.md) · [Agent Skill](https://hi-orbis.github.io/orbis-connector-starter/?lang=en#skill) · [Orbis](https://orbis.4-ox.com/?lang=en) · [AI context](https://hi-orbis.github.io/orbis-connector-starter/llms-full-en.txt) · [Public domain examples](https://hi-orbis.github.io/orbis-connector-starter/index.json) · [Security](../SECURITY.md)
+[Developer Notebook](https://hi-orbis.github.io/orbis-connector-starter/?lang=en) · [Changelog v1.4.0](../CHANGELOG.md) · [Agent Skill](https://hi-orbis.github.io/orbis-connector-starter/?lang=en#skill) · [Orbis](https://orbis.4-ox.com/?lang=en) · [AI context](https://hi-orbis.github.io/orbis-connector-starter/llms-full-en.txt) · [Public domain examples](https://hi-orbis.github.io/orbis-connector-starter/index.json) · [Security](../SECURITY.md)
 
 Connect Orbis to a library, media catalog, ratings service or self-hosted service you have permission to use. This standalone SDK includes eight templates (including `custom-protocol` with loopback stream proxy and `rating-provider`), an offline test host covering all seven `host.*` capability groups (including 16 MiB volatile `host.cache`, `sm3`, batch unaligned AES-CTR, `proxy()`, plus account sync & multi-sub-source test harnesses), and tools for publishing your own subscription catalog. Connectors supply data. Orbis handles reading, playback and progress.
 
 <a id="whats-new"></a>
 
-## What’s New (v1.3.0 · Orbis v0.1.3)
+## What’s New (v1.4.0 · Orbis v0.1.4)
 
-- **Universal account collections, scoped state sync & contextual item actions**: Adds `accountCollections` / `mutateCollection` (up to 128 collections, root `canCreate`, and `add`/`remove`/`create` mutations), `accountSync` / `accountSync:<scope>` + `syncAccountState` (`favorite`/`progress`/`history`/`bookshelf`/`watchLater`, automatically suppressed in private mode), and `itemActions` / `runItemAction` (`contextMenu`/`detail`/`player`, 15 allowlisted icons, `confirmText`/`confirm` prompts, and up to 64-option `picker` dialogs).
-- **Multi-sub-source declarations, credential isolation & source-switching metadata**: Declare `subSources` (`scopeKey`, `origin`, per-sub-source fields) in `manifest.json` or `loginUi()` for strict per-sub-source vault isolation; return `subSourceId` and source-switching metadata (`sourceName`, `subSource`, `siteName`, `latestChapter`, `chapterCount`, `isComplete`) on items and chapters.
-- **Discover `role: 'line'` route linkage & multi-dimensional `search()` filtering**: `settings()` items with `role: 'line'` and optional `optionGroups` bind directly to Discover's route switcher; formalizes `search()` `filter` / `field` / `authorId` / `tagId` contracts, adds `createSubSourceVault()` and `createAccountTestHarness()` in `sdk/host-helpers.mjs`, and adds matching probe flags to `scripts/smoke.mjs`.
-- **Backward compatibility & full notes**: 100% backward compatible with existing `0.1` plugins; connectors using these v1.3.0 APIs should note **Orbis `v0.1.3+`** (`host.cache` / `sm3` / `proxy()` require `v0.1.2+`). See [CHANGELOG.md](../CHANGELOG.md).
+- **Unified in-reader paragraph, chapter & manga page comments protocol (Way 1)**: Adds `"paragraphComments"` and `"pageComments"` to `manifest.features`, optional `commentSummary({ itemId, chapterId })` returning `{ chapterCount?, paragraphs?, pages? }`, optional `paraId` / `pageId` (≤ 128 chars, deterministic 0-based text-paragraph fallback `"0"`, `"1"`, … skipping image blocks), inline `commentCount`, and top-level `chapterCommentCount` on `read()`, plus `paraId` / `paraIndex` / `pageId` / `pageIndex` scope fields on `reviews`, `postReview`, and `likeReview` with `resolveParagraphIds()`, `createReaderCommentsTestHarness()`, and `smoke.mjs --probe-comments`.
+- **Universal account collections, scoped state sync & contextual item actions (v1.3.0)**: Supports `accountCollections` / `mutateCollection`, `accountSync` / `accountSync:<scope>` + `syncAccountState` (automatically suppressed in private mode), and `itemActions` / `runItemAction` (15 allowlisted icons, `confirmText`/`confirm`, and up to 64-option `picker` dialogs).
+- **Multi-sub-source isolation, source-switching metadata & Discover `role: 'line'` (v1.3.0)**: Declare `subSources` (`scopeKey`, `origin`) for strict per-sub-source vault isolation, emit `subSourceId` and source-switching metadata, bind `settings()` `role: 'line'` to Discover, and handle multi-dimensional `search()` `filter` / `field` / `authorId` / `tagId`.
+- **Backward compatibility & full notes**: 100% backward compatible with existing `0.1` plugins; connectors using v1.4.0 reader-comments APIs should note **Orbis `v0.1.4+`** (v1.3.0 account APIs require `v0.1.3+`, `host.cache` / `sm3` / `proxy()` require `v0.1.2+`). See [CHANGELOG.md](../CHANGELOG.md).
 
 ## Subscribe and install in Orbis
 

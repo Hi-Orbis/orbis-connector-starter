@@ -27,7 +27,7 @@ const skillZip = zipStore([
 ]);
 
 const host = `${types.match(/export type Charset = (.*);/)[0].slice(7)}
-type NovelBlock = {type:'paragraph'; text:string} | {type:'image'; resource:{url:string}};
+type NovelBlock = {type:'paragraph'; text:string; paraId?:string; commentCount?:number} | {type:'image'; resource:{url:string}};
 ${types.slice(types.indexOf('export interface Request'), types.indexOf('export type MetadataScalar'))
   .replace(/\/\*\*.*?\*\/\s*/gs, '').replaceAll('export ', '')
   .replace(/interface (?!Host\b|HostCache\b|HostCrypto\b|HostHtml\b|HostStorage\b|HostCookies\b|HostRuntime\b)[^{]+\{[^{}]+\}/g, s => s.replace(/\s+/g,' ')).trim()}`;
@@ -164,7 +164,7 @@ async function render(lang) {
     `<div class="resources">${resources.split(' · ').map(inline).join('')}</div>` +
     markdown(intro.join('\n\n'),'overview') + markdown(tutorial,'tutorial') +
     buildSkillSection() +
-    heading(2,ui.changelog + ' (v1.3.0)','changelog') + markdown(changelogBody,'changelog') +
+    heading(2,ui.changelog + ' (v1.4.0)','changelog') + markdown(changelogBody,'changelog') +
     heading(2,ui.ai + ' (llms.txt)','ai') +
     `<p>${ui.instructions} <a href="./${indexFile}">${ui.index}</a> · <a href="./${fullFile}">${ui.full}</a></p>` +
     block(prompt,ui.prompt,'prompt') + heading(2,ui.types + ' (0.1 d.ts)','types') + block(types,'TypeScript');
@@ -195,7 +195,7 @@ ${alternatives('llms')}
 
 ## ${ui.links}
 - [${ui.brand}](${guide})${cn ? ' · [Orbis](./)' : ''}
-- [${ui.changelog} (v1.3.0)](./CHANGELOG.md)
+- [${ui.changelog} (v1.4.0)](./CHANGELOG.md)
 - [${ui.skill}](./skills/orbis-plugin-dev/SKILL.md) · [orbis-plugin-dev-skill.zip](./orbis-plugin-dev-skill.zip) · [api-cheatsheet.md](./skills/orbis-plugin-dev/references/api-cheatsheet.md)
 - [${ui.full}](./${fullFile})
 - [${ui.ebook} · novel-ebook · read → kind: 'ebook'](./templates-novel-ebook-index.js.txt)

@@ -2,11 +2,11 @@
 
 先选一条你有权接入的内容，把「搜到 → 打开详情 → 打开一章或一曲」走通。等这条路径成立，再加榜单、筛选、歌词或登录。
 
-> **最新更新（SDK v1.3.0 · 对应 Orbis `v0.1.3`）**：100% 向后兼容既有 `0.1` 插件；使用下列新能力的插件建议标注要求 **Orbis `v0.1.3+`**（`host.cache`/`sm3`/`proxy()` 要求 `v0.1.2+`），完整记录见 [CHANGELOG.md](../CHANGELOG.md)。
+> **最新更新（SDK v1.4.0 · 对应 Orbis `v0.1.4`）**：100% 向后兼容既有 `0.1` 插件；使用段评/页评协议的插件建议标注要求 **Orbis `v0.1.4+`**（账号扩展要求 `v0.1.3+`，`host.cache`/`sm3`/`proxy()` 要求 `v0.1.2+`），完整记录见 [CHANGELOG.md](../CHANGELOG.md)。
 
-- **通用账号收藏夹、状态同步与条目动作协议**：新增 `accountCollections` / `mutateCollection`、`accountSync` / `accountSync:<scope>` + `syncAccountState` 与 `itemActions` / `runItemAction`（支持 `confirmText`/`confirm`、15 个白名单图标、最多 64 项 `picker` 与隐私模式静默拦截）。
-- **多子源声明、凭据隔离与换源元数据约定**：`manifest.json` / `loginUi()` 支持 `subSources`（`scopeKey`/`origin`/子源字段）严格隔离凭据；作品与章节支持 `subSourceId` 及 `sourceName`/`subSource`/`siteName`/`latestChapter`/`chapterCount`/`isComplete` 换源元数据。
-- **发现页 `role: 'line'` 线路联动与搜索期多维筛选规范**：`settings()` `role: 'line'` 直接联动发现页线路切换，明确 `search()` 的 `filter`/`field`/`authorId`/`tagId` 参数契约，并新增 `createSubSourceVault()`、`createAccountTestHarness()` 与 `smoke.mjs` 对应探测选项。
+- **阅读器段评 / 章评 / 漫画页评统一协议（Way 1）**：`manifest.features` 新增 `paragraphComments` 与 `pageComments`；新增可选 `commentSummary({ itemId, chapterId })` 返回 `{ chapterCount?, paragraphs?, pages? }`；`read()` 段落块支持可选 `paraId`（≤ 128 字符，省略时按跳过插图块的 0-based 正文段号 `"0"`、`"1"`、… 兜底）与 `commentCount`，漫画页支持 `pageId`/`commentCount`，顶层支持 `chapterCommentCount`；既有 `reviews`/`postReview`/`likeReview` 复用同一协议并增加可选 `paraId`/`paraIndex`/`pageId`/`pageIndex`，配套 `resolveParagraphIds()`、`createReaderCommentsTestHarness()` 与 `smoke.mjs --probe-comments`。
+- **通用账号收藏夹、状态同步与条目动作协议（v1.3.0）**：新增 `accountCollections` / `mutateCollection`、`accountSync` / `accountSync:<scope>` + `syncAccountState` 与 `itemActions` / `runItemAction`（支持 `confirmText`/`confirm`、15 个白名单图标、最多 64 项 `picker` 与隐私模式静默拦截）。
+- **多子源隔离与发现页线路联动（v1.3.0）**：`manifest.json` / `loginUi()` 支持 `subSources`（`scopeKey`/`origin`）严格隔离凭据，作品支持 `subSourceId` 及换源元数据，`settings()` `role: 'line'` 联动发现页线路切换，`search()` 支持 `filter`/`field`/`authorId`/`tagId`。
 
 1. [八种模板与 10 分钟快速上手](#start)
 2. [按需能力矩阵](#features)
@@ -119,7 +119,9 @@ Orbis 在 iOS（JavaScriptCore）与 Android（QuickJS）上运行同一套默�
 | `related` | `related({itemId,relation,page})` 分页列出关联作品，无写入 |
 | `recommend` | `recommend({itemId})` 提交一次推荐，不用于读取关联作品 |
 | `reviews` | `reviews({itemId,page})` 读取书评；有回复时提供 `threadId`，再传回同一方法 |
-| `chapterReviews` | 同一 `reviews` 方法加 `chapterId` 读取章评 |
+| `chapterReviews` | 同一 `reviews` 方法加 `chapterId` 读取章评，可配可选 `commentSummary({itemId,chapterId})` 返回章评总数 |
+| `paragraphComments` | 小说段落级段评：`read()` 段落块可附可选 `paraId`（省略时按跳过插图块的 0-based 正文段号 `"0"`,`"1"`,… 兜底）与 `commentCount`，可选导出 `commentSummary({itemId,chapterId})` 返回 `{chapterCount?,paragraphs?}`，并由同一 `reviews` / `postReview` / `likeReview` 接收 `paraId`/`paraIndex` |
+| `pageComments` | 漫画单页级页评：`read()` 漫画页可附可选 `pageId` 与 `commentCount`，可选导出 `commentSummary({itemId,chapterId})` 返回 `{chapterCount?,pages?}`，并由同一 `reviews` / `postReview` / `likeReview` 接收 `pageId`/`pageIndex` |
 | `reviewSort` | `reviews` 接受 `sort`：默认省略、最新 `newest`、热门 `popular` |
 | `postReview` | `postReview({itemId,content,title,chapterId,threadId,spoiler})` 发帖或回复，按场景省略可选字段 |
 | `spoiler` | 读写评论的布尔值 `spoiler`，用于标注剧透 |
