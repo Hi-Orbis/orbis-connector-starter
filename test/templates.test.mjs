@@ -1273,7 +1273,12 @@ test('v1.4.0 reader comments protocol validates paragraphComments, pageComments,
   assert.throws(() => validateMethods({...novelPlugin, commentSummary: 'bad'}, novelManifest), /commentSummary must be function/);
 
   // 2. commentSummary validation
-  validateCommentSummary({chapterCount: 128, paragraphs: {p_0: 14, '3': 6}, pages: {'0': 9, '4': 23}});
+  validateCommentSummary({
+    chapterCount: 128,
+    paragraphs: {p_0: 14, '3': 6},
+    pages: {'0': 9, '4': 23},
+    hotTeaser: {author: '热评读者', content: '这段反转绝了', likeCount: 88},
+  });
   validateResult('commentSummary', {chapterCount: 0, paragraphs: {}}, novelManifest);
   assert.throws(() => validateCommentSummary({chapterCount: -1}), /chapterCount/);
   assert.throws(() => validateCommentSummary({paragraphs: {'bad\nid': 2}}), /paragraphs key/);
@@ -1281,6 +1286,8 @@ test('v1.4.0 reader comments protocol validates paragraphComments, pageComments,
   assert.throws(() => validateCommentSummary({paragraphs: {p0: 1.5}}), /paragraphs count/);
   assert.throws(() => validateCommentSummary({pages: {['p'.repeat(129)]: 1}}), /pages key/);
   assert.throws(() => validateCommentSummary({pages: {p0: '3'}}), /pages count/);
+  assert.throws(() => validateCommentSummary({hotTeaser: {content: ''}}), /hotTeaser content/);
+  assert.throws(() => validateCommentSummary({hotTeaser: {content: '好', likeCount: -1}}), /hotTeaser likeCount/);
 
   // 3. Novel read() optional chapterCommentCount, paraId & commentCount (image blocks remain plain)
   validateResult('read', {
@@ -1342,7 +1349,10 @@ test('v1.4.0 reader comments protocol validates paragraphComments, pageComments,
     items: [{
       id: 'c1',
       author: '读者甲',
+      avatar: media + '/avatar.jpg',
       content: '这一段伏笔绝了',
+      quote: '第一段正文。',
+      timeLabel: '2 小时前',
       chapterId,
       paraId: 'p_0',
       paraIndex: 0,
@@ -1352,12 +1362,18 @@ test('v1.4.0 reader comments protocol validates paragraphComments, pageComments,
       threadId: 't_1',
       replies: [{id: 'c1-1', parentId: 'c1', author: '读者乙', replyToAuthor: '读者甲', content: '同感'}],
     }],
+    totalCount: 14,
     nextPage: 2,
   }, novelManifest, {page: 1});
   validateResult('reviews', {
     items: [{id: 'm1', author: '漫迷', content: '这一页分镜神了', chapterId, pageId: 'pg_0', pageIndex: 0}],
     nextPage: null,
   }, mangaManifest, {page: 1});
+  assert.throws(() => validateResult('reviews', {
+    items: [{id: 'c1', author: '读者', content: '坏总数'}],
+    totalCount: -1,
+    nextPage: null,
+  }, novelManifest, {page: 1}), /totalCount/);
   assert.throws(() => validateResult('reviews', {
     items: [{id: 'c1', author: '读者', content: '坏段号', paraIndex: -1}],
     nextPage: null,

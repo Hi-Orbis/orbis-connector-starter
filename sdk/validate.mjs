@@ -431,8 +431,16 @@ export function validateCommentSummary(value) {
   if (value.chapterCount !== undefined) {
     requireValue(Number.isSafeInteger(value.chapterCount) && value.chapterCount >= 0, 'invalid commentSummary chapterCount');
   }
-  if (value.paragraphs !== undefined) validateCommentCountMap(value.paragraphs, 'commentSummary paragraphs', 10000);
+  if (value.paragraphs !== undefined) validateCommentCountMap(value.paragraphs, 'commentSummary paragraphs', 5000);
   if (value.pages !== undefined) validateCommentCountMap(value.pages, 'commentSummary pages', 2048);
+  if (value.hotTeaser !== undefined && value.hotTeaser !== null) {
+    object(value.hotTeaser, 'commentSummary hotTeaser must be an object');
+    text(value.hotTeaser.content, 'commentSummary hotTeaser content required (max 2048)', 2048);
+    if (value.hotTeaser.author !== undefined) text(value.hotTeaser.author, 'commentSummary hotTeaser author must be text (max 200)', 200);
+    if (value.hotTeaser.likeCount !== undefined) {
+      requireValue(Number.isSafeInteger(value.hotTeaser.likeCount) && value.hotTeaser.likeCount >= 0, 'invalid commentSummary hotTeaser likeCount');
+    }
+  }
   return value;
 }
 function review(value, _manifest, _opts, depth = 0) {
@@ -442,9 +450,10 @@ function review(value, _manifest, _opts, depth = 0) {
   if (value.threadId !== undefined) text(value.threadId, 'review threadId must be non-empty text (max 2048)', 2048);
   if (value.parentId !== undefined) text(value.parentId, 'review parentId must be non-empty text (max 2048)', 2048);
   if (value.replyToAuthor !== undefined) text(value.replyToAuthor, 'review replyToAuthor must be text (max 512)', 512);
+  if (value.avatar !== undefined) requireValue(typeof value.avatar === 'string' && value.avatar.length <= 2048, 'avatar must be text up to 2048 chars');
   text(value.author, 'review author required (max 512)', 512);
   text(value.content, 'review content required (max 65536)', 65536);
-  for (const key of ['title', 'date']) {
+  for (const key of ['title', 'date', 'timeLabel', 'quote']) {
     if (value[key] !== undefined) requireValue(typeof value[key] === 'string' && value[key].length <= 1024, key + ' must be text up to 1024 chars');
   }
   for (const key of ['replyCount', 'likeCount']) {
@@ -864,6 +873,9 @@ export function validateResult(method, value, manifest, input = {}, options = {}
     const row = method === 'reviews' ? review : method === 'chapters' ? chapter : item;
     value.items.forEach(entry => row(entry, manifest, opts));
     uniqueIds(value.items);
+    if (method === 'reviews' && value.totalCount !== undefined) {
+      requireValue(Number.isSafeInteger(value.totalCount) && value.totalCount >= 0, 'invalid reviews totalCount');
+    }
     requireValue(value.nextPage === null || (Number.isSafeInteger(value.nextPage) && value.nextPage > (input.page ?? 1) && value.nextPage <= 1000000), 'nextPage must advance or be null');
   } else if (['postReview', 'likeReview', 'addToLibrary', 'removeFromLibrary', 'recommend', 'checkIn', 'logout', 'sendDanmaku'].includes(method)) {
     optionalType(value, 'ok', 'boolean');

@@ -2,7 +2,7 @@
 
 先選一部你有權存取的作品，試著搜尋、查看詳細資料，再開啟一章或播放一首歌。確認流程可用後，再加入排行榜、篩選、歌詞或登入功能。
 
-> **最新更新（SDK v1.4.0 · 對應 Orbis `v0.1.4`）**：100% 向後相容既有 `0.1` 外掛；使用段評/頁評協定的外掛建議標註最低需求 **Orbis `v0.1.4+`**（帳號擴充需 `v0.1.3+`，`host.cache`/`sm3`/`proxy()` 需 `v0.1.2+`），完整紀錄見 [CHANGELOG.md](../CHANGELOG.md)。
+> **最新更新（SDK v1.4.0 · 對應 Orbis `v1.0.0`）**：100% 向後相容既有 `0.1` 外掛；使用段評/頁評協定的外掛建議標註最低需求 **Orbis `v1.0.0+`**（帳號擴充需 `v0.1.3+`，`host.cache`/`sm3`/`proxy()` 需 `v0.1.2+`），完整紀錄見 [CHANGELOG.md](../CHANGELOG.md)。
 
 - **閱讀器段評 / 章評 / 漫畫頁評統一協定（Way 1）**：`manifest.features` 新增 `paragraphComments` 與 `pageComments`；新增可選 `commentSummary({ itemId, chapterId })` 回傳 `{ chapterCount?, paragraphs?, pages? }`；`read()` 段落塊支援可選 `paraId`（≤ 128 字元，省略時按跳過插圖塊的 0-based 正文段號 `"0"`、`"1"`、… 兜底）與 `commentCount`，漫畫頁支援 `pageId`/`commentCount`，頂層支援 `chapterCommentCount`；既有 `reviews`/`postReview`/`likeReview` 複用同一協定並增加可選 `paraId`/`paraIndex`/`pageId`/`pageIndex`，配套 `resolveParagraphIds()`、`createReaderCommentsTestHarness()` 與 `smoke.mjs --probe-comments`。
 - **通用帳號收藏夾、狀態同步與條目動作協定（v1.3.0）**：新增 `accountCollections` / `mutateCollection`、`accountSync` / `accountSync:<scope>` + `syncAccountState` 與 `itemActions` / `runItemAction`（支援 `confirmText`/`confirm`、15 個白名單圖示、最多 64 項 `picker` 與隱私模式靜默攔截）。
@@ -122,7 +122,7 @@ Orbis 在 iOS（JavaScriptCore）與 Android（QuickJS）上執行同一套預�
 | `chapterReviews` | 同一 `reviews` 方法加 `chapterId` 讀取章評，可配可選 `commentSummary({itemId,chapterId})` 回傳章評總數 |
 | `paragraphComments` | 小說段落級段評：`read()` 段落塊可附可選 `paraId`（省略時按跳過插圖塊的 0-based 正文段號 `"0"`,`"1"`,… 兜底）與 `commentCount`，可選匯出 `commentSummary({itemId,chapterId})` 回傳 `{chapterCount?,paragraphs?}`，並由同一 `reviews` / `postReview` / `likeReview` 接收 `paraId`/`paraIndex` |
 | `pageComments` | 漫畫單頁級頁評：`read()` 漫畫頁可附可選 `pageId` 與 `commentCount`，可選匯出 `commentSummary({itemId,chapterId})` 回傳 `{chapterCount?,pages?}`，並由同一 `reviews` / `postReview` / `likeReview` 接收 `pageId`/`pageIndex` |
-| `reviewSort` | `reviews` 接受 `sort`：預設省略、最新 `newest`、熱門 `popular` |
+| `reviewSort` | `reviews` 接受 `sort`：預設省略；書評頁傳 `newest`/`popular`，閱讀器評論抽屜傳 `hot`/`latest`（建議同時相容歸一化） |
 | `postReview` | `postReview({itemId,content,title,chapterId,threadId,spoiler})` 發文或回復，按場景省略可選欄位 |
 | `spoiler` | 讀寫評論的布爾值 `spoiler`，用於標注劇透 |
 | `likeReview` | `likeReview({itemId,reviewId,liked})` 設定目標狀態；章評或回復可帶 `chapterId`、`threadId` |

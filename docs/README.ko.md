@@ -18,12 +18,12 @@
 
 <a id="whats-new"></a>
 
-## 최신 업데이트 (v1.4.0 · Orbis v0.1.4 대응)
+## 최신 업데이트 (v1.4.0 · Orbis v1.0.0 대응)
 
 - **리더 문단·장·만화 페이지 댓글 통합 프로토콜 (Way 1)**: `manifest.features`에 `"paragraphComments"`, `"pageComments"`를 추가하고, 경량 요약 메서드 `commentSummary({ itemId, chapterId })`(`{ chapterCount?, paragraphs?, pages? }`), `read()` 블록/페이지의 선택 `paraId`/`pageId`(128자 이하, 생략 시 삽화 블록을 제외한 0-based 본문 문단 번호 `"0"`,`"1"`,…로 자동 폴백)·`commentCount`·`chapterCommentCount`, 그리고 `reviews`/`postReview`/`likeReview`의 `paraId`/`paraIndex`/`pageId`/`pageIndex` 범위와 `resolveParagraphIds()`, `createReaderCommentsTestHarness()`, `smoke.mjs --probe-comments`를 추가했습니다.
 - **범용 확장 계정 컬렉션·상태 동기화·항목 액션 프로토콜 (v1.3.0)**: `accountCollections` / `mutateCollection`, `accountSync` / `accountSync:<scope>` + `syncAccountState`(프라이빗 모드 자동 차단), `itemActions` / `runItemAction`(허용 아이콘 15종·`confirmText`/`confirm`·최대 64개 옵션 `picker`)을 지원합니다.
 - **다중 서브소스 격리·전환 메타데이터 및 탐색 경로 연동 (v1.3.0)**: `subSources`(`scopeKey`/`origin`) 자격 증명 분리, `subSourceId` 및 소스 전환 메타데이터, `settings()`의 `role: 'line'`과 `search()`의 `filter`/`field`/`authorId`/`tagId` 계약을 제공합니다.
-- **하위 호환성 및 전체 기록**: 기존 `0.1` 플러그인과 100% 하위 호환됩니다. v1.4.0 리더 댓글 API를 사용하는 플러그인은 **Orbis `v0.1.4+`**(계정 확장은 `v0.1.3+`, `host.cache`/`sm3`/`proxy()`는 `v0.1.2+`) 요구 사항 표기를 권장합니다. 자세한 내용은 [CHANGELOG.md](../CHANGELOG.md)을 참고하세요.
+- **하위 호환성 및 전체 기록**: 기존 `0.1` 플러그인과 100% 하위 호환됩니다. v1.4.0 리더 댓글 API를 사용하는 플러그인은 **Orbis `v1.0.0+`**(계정 확장은 `v0.1.3+`, `host.cache`/`sm3`/`proxy()`는 `v0.1.2+`) 요구 사항 표기를 권장합니다. 자세한 내용은 [CHANGELOG.md](../CHANGELOG.md)을 참고하세요.
 
 ## Orbis에서 목록 구독 및 설치하기
 

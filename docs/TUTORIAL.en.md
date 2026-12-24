@@ -2,7 +2,7 @@
 
 Pick one item you have permission to use. Find it, open its details, then read a chapter or play a track. Add rankings, filters, lyrics and sign-in once that path works.
 
-> **What’s New (SDK v1.4.0 · Orbis `v0.1.4`)**: 100% backward compatible with existing `0.1` plugins. Connectors using the v1.4.0 reader-comments protocol should note **Orbis `v0.1.4+`** (v1.3.0 account APIs require `v0.1.3+`; `host.cache`/`sm3`/`proxy()` require `v0.1.2+`); see [CHANGELOG.md](../CHANGELOG.md).
+> **What’s New (SDK v1.4.0 · Orbis `v1.0.0`)**: 100% backward compatible with existing `0.1` plugins. Connectors using the v1.4.0 reader-comments protocol should note **Orbis `v1.0.0+`** (v1.3.0 account APIs require `v0.1.3+`; `host.cache`/`sm3`/`proxy()` require `v0.1.2+`); see [CHANGELOG.md](../CHANGELOG.md).
 
 - **Unified in-reader paragraph, chapter & manga page comments (Way 1)**: Adds `paragraphComments` and `pageComments` to `manifest.features`, optional `commentSummary({ itemId, chapterId })` returning `{ chapterCount?, paragraphs?, pages? }`, optional `paraId` / `pageId` (≤ 128 chars; deterministic 0-based plain-text paragraph fallback `"0"`, `"1"`, … skipping image blocks), inline `commentCount`, and `chapterCommentCount` on `read()`, plus `paraId`/`paraIndex`/`pageId`/`pageIndex` on `reviews`/`postReview`/`likeReview`, `resolveParagraphIds()`, `createReaderCommentsTestHarness()`, and `smoke.mjs --probe-comments`.
 - **Universal account collections, scoped state sync & contextual item actions (v1.3.0)**: Adds `accountCollections` / `mutateCollection`, `accountSync` / `accountSync:<scope>` + `syncAccountState`, and `itemActions` / `runItemAction` (`confirmText`/`confirm`, 15 allowlisted icons, up to 64-option `picker`, and automatic privacy-mode suppression).
@@ -122,7 +122,7 @@ Orbis exposes controls only for features you declare and implement. For example,
 | `chapterReviews` | Pass `chapterId` to `reviews` for chapter reviews, optionally paired with `commentSummary({itemId,chapterId})`. |
 | `paragraphComments` | Novel paragraph comments: optionally attach `paraId` (falls back deterministically to 0-based text paragraph index `"0"`,`"1"`,… skipping image blocks) and `commentCount` on `read()` paragraph blocks, export optional `commentSummary({itemId,chapterId})` returning `{chapterCount?,paragraphs?}`, and handle `paraId`/`paraIndex` in `reviews` / `postReview` / `likeReview`. |
 | `pageComments` | Manga page comments: optionally attach `pageId` and `commentCount` on `read()` manga pages, export optional `commentSummary({itemId,chapterId})` returning `{chapterCount?,pages?}`, and handle `pageId`/`pageIndex` in `reviews` / `postReview` / `likeReview`. |
-| `reviewSort` | `reviews` accepts `sort`: omit for default, or use `newest` or `popular`. |
+| `reviewSort` | `reviews` accepts `sort`: omit for default; book reviews pass `newest`/`popular`, while the in-reader comments drawer passes `hot`/`latest` (normalize both). |
 | `postReview` | `postReview({itemId,content,title,chapterId,threadId,spoiler})` posts or replies. Omit unused optional fields. |
 | `spoiler` | Read and write the `spoiler` boolean to flag spoilers. |
 | `likeReview` | `likeReview({itemId,reviewId,liked})` sets the intended state. Include `chapterId` or `threadId` when relevant. |

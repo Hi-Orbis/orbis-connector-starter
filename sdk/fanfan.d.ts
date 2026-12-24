@@ -870,14 +870,22 @@ export interface DiscussionFields extends ReaderCommentScope {
   spoiler?: boolean; liked?: boolean; likeCount?: number; sort?: string; createdAt?: string; chapterId?: string;
 }
 export interface CommentSummaryInput extends ChapterInput {}
+/** Optional hot-comment preview returned alongside a chapter comment summary. */
+export interface CommentTeaser {
+  author?: string;
+  content: string;
+  likeCount?: number;
+}
 /** Lightweight per-chapter / per-paragraph / per-page comment counts returned by commentSummary(). */
 export interface CommentSummary {
   /** Optional total comment count for the chapter/episode. */
   chapterCount?: number;
-  /** Optional map from paraId (or 0-based text paragraph index string "0", "1", ...) to comment count; omit zero-count keys. */
+  /** Optional map from paraId (or 0-based text paragraph index string "0", "1", ...) to comment count (up to 5,000 entries); omit zero-count keys. */
   paragraphs?: Record<string, number>;
-  /** Optional map from pageId (or 0-based page index string "0", "1", ...) to comment count; omit zero-count keys. */
+  /** Optional map from pageId (or 0-based page index string "0", "1", ...) to comment count (up to 2,048 entries); omit zero-count keys. */
   pages?: Record<string, number>;
+  /** Optional hot-comment teaser preview for the chapter. */
+  hotTeaser?: CommentTeaser;
 }
 export type PluginCommentSummary = CommentSummary;
 export interface Comment extends DiscussionFields {
@@ -895,10 +903,20 @@ export interface Review extends DiscussionFields {
   replyToAuthor?: string;
   /** Optional inline nested replies. */
   replies?: Review[];
+  /** Optional author avatar URL. */
+  avatar?: string;
+  /** Optional quoted excerpt or original paragraph text. */
+  quote?: string;
+  /** Optional human-readable relative time label. */
+  timeLabel?: string;
   title?: string; author: string; content: string; date?: string;
   replyCount?: number; rating?: number;
 }
 export type PluginReview = Review;
+export interface ReviewPage extends Page<Review> {
+  /** Optional total comment count for the active scope/thread. */
+  totalCount?: number;
+}
 export interface ActionResult { ok?: boolean; message?: string }
 export interface DanmakuAnime {
   animeId: string; animeTitle: string; season?: string;
@@ -995,8 +1013,9 @@ export interface Plugin {
   /**
    * Book reviews, chapter comments, paragraph comments (paraId/paraIndex), manga page comments (pageId/pageIndex),
    * and nested reply threads (threadId) share one unified reader.
+   * When reviewSort is declared, book reviews pass `'newest' | 'popular'` while the in-reader comment drawer passes `'hot' | 'latest'`.
    */
-  reviews?(input: PluginInput & ReaderCommentScope & {itemId: string; chapterId?: string; threadId?: string; sort?: string; page: number}): Promise<Page<Review>>;
+  reviews?(input: PluginInput & ReaderCommentScope & {itemId: string; chapterId?: string; threadId?: string; sort?: string; page: number}): Promise<ReviewPage>;
   postReview?(input: PluginInput & ReaderCommentScope & {
     itemId: string; chapterId?: string; threadId?: string;
     parentId?: string; replyToId?: string; replyToAuthor?: string;

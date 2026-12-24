@@ -91,7 +91,7 @@ test('orbis-plugin-dev Agent Skill files and frontmatter are valid and neutral',
   ]) {
     assert.ok(skillMd.includes(token), `SKILL.md missing ${token}`);
   }
-  for (const token of ['example.com', 'ratings.example.com', 'api.example.com', 'accountCollections', 'syncAccountState', 'runItemAction', 'subSourceId', 'v1.3.0', 'v0.1.3', 'v1.4.0', 'v0.1.4', 'paragraphComments', 'pageComments', 'commentSummary', 'paraId']) {
+  for (const token of ['example.com', 'ratings.example.com', 'api.example.com', 'accountCollections', 'syncAccountState', 'runItemAction', 'subSourceId', 'v1.3.0', 'v0.1.3', 'v1.4.0', 'v1.0.0', 'paragraphComments', 'pageComments', 'commentSummary', 'paraId']) {
     assert.ok(cheatsheet.includes(token), `api-cheatsheet.md missing ${token}`);
   }
 });

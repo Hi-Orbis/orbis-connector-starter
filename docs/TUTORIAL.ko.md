@@ -2,7 +2,7 @@
 
 이용 권한이 있는 작품 하나를 고릅니다. 검색하고 상세 정보를 연 다음 한 장을 읽거나 한 곡을 재생해 보세요. 순위, 필터, 가사, 로그인은 이 과정이 제대로 작동한 뒤에 추가합니다.
 
-> **최신 업데이트 (SDK v1.4.0 · Orbis `v0.1.4` 대응)**: 기존 `0.1` 플러그인과 100% 하위 호환됩니다. v1.4.0 리더 댓글 프로토콜을 사용하는 플러그인은 **Orbis `v0.1.4+`**(계정 확장은 `v0.1.3+`, `host.cache`/`sm3`/`proxy()`는 `v0.1.2+`) 요구 사항 표기를 권장합니다. 전체 내용은 [CHANGELOG.md](../CHANGELOG.md)을 참고하세요.
+> **최신 업데이트 (SDK v1.4.0 · Orbis `v1.0.0` 대응)**: 기존 `0.1` 플러그인과 100% 하위 호환됩니다. v1.4.0 리더 댓글 프로토콜을 사용하는 플러그인은 **Orbis `v1.0.0+`**(계정 확장은 `v0.1.3+`, `host.cache`/`sm3`/`proxy()`는 `v0.1.2+`) 요구 사항 표기를 권장합니다. 전체 내용은 [CHANGELOG.md](../CHANGELOG.md)을 참고하세요.
 
 - **리더 문단·장·만화 페이지 댓글 통합 프로토콜 (Way 1)**: `manifest.features`에 `paragraphComments`, `pageComments`를 추가하고, 선택적 `commentSummary({ itemId, chapterId })`(`{ chapterCount?, paragraphs?, pages? }`), `read()` 블록/페이지의 `paraId`/`pageId`(128자 이하, 생략 시 삽화 블록 제외 0-based 문단 번호 `"0"`,`"1"`,…로 폴백)·`commentCount`·`chapterCommentCount`, `reviews`/`postReview`/`likeReview`의 `paraId`/`paraIndex`/`pageId`/`pageIndex` 범위와 `resolveParagraphIds()`, `createReaderCommentsTestHarness()`, `smoke.mjs --probe-comments`를 추가했습니다.
 - **범용 계정 컬렉션·상태 동기화·항목 액션 프로토콜 (v1.3.0)**: `accountCollections` / `mutateCollection`, `accountSync` / `accountSync:<scope>` + `syncAccountState`, `itemActions` / `runItemAction`(`confirmText`/`confirm`·허용 아이콘 15종·최대 64개 옵션 `picker`·프라이빗 모드 자동 차단)을 지원합니다.
@@ -122,7 +122,7 @@ Orbis는 선언하고 구현한 기능만 표시합니다. 예를 들어 `"featu
 | `chapterReviews` | `reviews`에 `chapterId`를 추가해 장별 리뷰를 읽으며, 선택적 `commentSummary({itemId,chapterId})`로 총 댓글 수를 반환할 수 있습니다. |
 | `paragraphComments` | 소설 문단 댓글: `read()` 문단 블록에 선택적 `paraId`(생략 시 삽화 제외 0-based 문단 번호 `"0"`,`"1"`,… 폴백)와 `commentCount`를 넣고, 선택적 `commentSummary({itemId,chapterId})` 및 `reviews`/`postReview`/`likeReview`의 `paraId`/`paraIndex`를 지원합니다. |
 | `pageComments` | 만화 페이지 댓글: `read()` 페이지에 선택적 `pageId`·`commentCount`를 넣고, 선택적 `commentSummary({itemId,chapterId})` 및 `reviews`/`postReview`/`likeReview`의 `pageId`/`pageIndex`를 지원합니다. |
-| `reviewSort` | `reviews`의 `sort`는 기본순이면 생략하고 최신순은 `newest`, 인기순은 `popular`를 사용합니다. |
+| `reviewSort` | `reviews`의 `sort`는 기본순이면 생략합니다. 서평은 `newest`/`popular`, 리더 댓글 서랍은 `hot`/`latest`를 전달하므로 두 표기를 함께 정규화하는 것을 권장합니다. |
 | `postReview` | `postReview({itemId,content,title,chapterId,threadId,spoiler})`로 글이나 답글을 작성합니다. 필요 없는 선택 필드는 생략합니다. |
 | `spoiler` | 불리언 `spoiler`로 스포일러 여부를 읽고 씁니다. |
 | `likeReview` | `likeReview({itemId,reviewId,liked})`로 원하는 상태를 지정합니다. 필요한 경우 `chapterId`, `threadId`를 포함합니다. |

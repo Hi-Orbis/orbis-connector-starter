@@ -2,17 +2,17 @@
 
 本文件记录 **Orbis Open Connector SDK（`orbis-connector-starter`）** 各版本的新增能力、宿主行为对齐与兼容性说明。所有更新均保持 `apiVersion: "0.1"` 向后兼容。
 
-## [1.4.0] - 2026-12-23
+## [1.4.0] - 2026-12-24
 
-> **对应宿主 / Target Host**：**Orbis App `v0.1.4+`**（`v0.1.3` 宿主可忽略未识别的新增可选字段与能力标签）。**兼容性说明 / Compatibility**：100% 向后兼容既有 `0.1` 插件，无需修改已有连接器。若插件声明 `paragraphComments` / `pageComments` 或导出 `commentSummary()`，建议在插件文档中标注最低宿主版本要求 **Orbis `v0.1.4+`**。
+> **对应宿主 / Target Host**：**Orbis App `v1.0.0+`**（`v0.1.3` 及更早宿主可忽略未识别的新增可选字段与能力标签）。**兼容性说明 / Compatibility**：100% 向后兼容既有 `0.1` 插件，无需修改已有连接器。若插件声明 `paragraphComments` / `pageComments` 或导出 `commentSummary()`，建议在插件文档中标注最低宿主版本要求 **Orbis `v1.0.0+`**。
 
 - **阅读器内嵌段评 / 章评 / 漫画页评统一协议（Way 1 高兼容扩展）**：
   - **清单能力标签**：`manifest.features` 新增可选 `"paragraphComments"`（小说段落级评论汇总与段评列表）与 `"pageComments"`（漫画单页级评论汇总与页评列表），与既有 `"chapterReviews"`、`"reviews"`、`"postReview"`、`"likeReview"`、`"spoiler"`、`"reviewSort"` 统一协同；无需另造第二套评论协议。
   - **正文块与漫画页可选内联元数据（零破坏）**：
     - `NovelContent` 新增可选顶层 `chapterCommentCount`；`NovelBlock` 段落块新增可选 `paraId`（不透明字符串，1–128 字符，无 ASCII 控制字符）与内联 `commentCount`。省略 `paraId` 时，宿主自动按**确定性 0-based 纯文本段落序号**（`"0"`、`"1"`、…，自动跳过插图块）兜底，站点特有编号映射完全留在外部连接器内。
     - `MangaContent` 新增可选顶层 `chapterCommentCount`；`MangaPageResource` 新增可选 `pageId`（1–128 字符，省略时按 0-based 页码 `"0"`、`"1"`、… 兜底）与内联 `commentCount`；`Chapter` 新增可选 `commentCount` 与 `commentsWebUrl`。
-  - **轻量汇总方法 `commentSummary({ itemId, chapterId })`**：返回 `{ chapterCount?, paragraphs?: Record<string, number>, pages?: Record<string, number> }`，一次轻量请求即可拿到本章总数与全部有评论段落/页码的计数（无评论键可省略）；若正文已下发内联计数也可省略此方法。
-  - **统一复用 `reviews` / `postReview` / `likeReview`**：新增可选作用域字段 `ReaderCommentScope`（`paraId?`、`paraIndex?`、`pageId?`、`pageIndex?`），天然复用楼中楼嵌套 `replies` / `threadId`、点赞、防剧透 `spoiler`、排序 `sort` 与登录/验证恢复机制；`DiscussionFields` / `Review` 同步支持可选作用域标注。
+  - **轻量汇总方法 `commentSummary({ itemId, chapterId })`**：返回 `{ chapterCount?, paragraphs?: Record<string, number>, pages?: Record<string, number>, hotTeaser?: { author?, content, likeCount? } }`，一次轻量请求即可拿到本章总数、热评预览与全部有评论段落/页码的计数（无评论键可省略，单章最多 5,000 条段落键）；若正文已下发内联计数也可省略此方法。
+  - **统一复用 `reviews` / `postReview` / `likeReview`**：新增可选作用域字段 `ReaderCommentScope`（`paraId?`、`paraIndex?`、`pageId?`、`pageIndex?`），天然复用楼中楼嵌套 `replies` / `threadId`、点赞、防剧透 `spoiler`、排序 `sort`（书评页传 `newest`/`popular`，阅读器评论抽屉传 `hot`/`latest`，建议同时兼容归一化）与登录/验证恢复机制；`Review` 同步支持可选作用域标注及 `avatar` / `quote` / `timeLabel`，分页结果支持可选 `totalCount`。
 - **类型、校验器、离线测试工具与冒烟 CLI 同步升级**：[`sdk/fanfan.d.ts`](sdk/fanfan.d.ts) 与 `sdk/validate.mjs` 新增 `validateCommentSummary()` 及块级/页级边界校验；[`sdk/host-helpers.mjs`](sdk/host-helpers.mjs) 新增 `resolveParagraphIds()`（1:1 复现跳过插图块的 0-based 段落索引兜底）与 `createReaderCommentsTestHarness()`（模拟纯本地/关闭在线评论门控、内联与远端汇总合并及能力校验）；`scripts/smoke.mjs` 新增 `--probe-comments`、`--para-id`、`--para-index`、`--page-index`；Agent Skill（[`skills/orbis-plugin-dev/SKILL.md`](skills/orbis-plugin-dev/SKILL.md)）与 5 语开发手册同步升级。
 
 ## [1.3.0] - 2026-12-22

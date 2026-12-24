@@ -18,12 +18,12 @@
 
 <a id="whats-new"></a>
 
-## 最新アップデート（v1.4.0 · Orbis v0.1.4 対応）
+## 最新アップデート（v1.4.0 · Orbis v1.0.0 対応）
 
 - **リーダー内段落・章・漫画ページコメント統一規約（Way 1）**：`manifest.features` に `"paragraphComments"`・`"pageComments"` を追加。軽量集計メソッド `commentSummary({ itemId, chapterId })`（`{ chapterCount?, paragraphs?, pages? }`）、`read()` の任意 `paraId`/`pageId`（128 文字以内、省略時は挿絵ブロックを除いた 0 始まり本文段落番号 `"0"`,`"1"`,… へフォールバック）・`commentCount`・`chapterCommentCount`、および `reviews`/`postReview`/`likeReview` の `paraId`/`paraIndex`/`pageId`/`pageIndex` スコープを追加し、`resolveParagraphIds()`・`createReaderCommentsTestHarness()`・`smoke.mjs --probe-comments` を整備。
 - **汎用アカウントコレクション・状態同期・項目アクション規約（v1.3.0）**：`accountCollections` / `mutateCollection`、`accountSync` / `accountSync:<scope>` + `syncAccountState`（プライバシーモード時は自動遮断）、`itemActions` / `runItemAction`（15 種アイコン・`confirmText`/`confirm`・最大 64 選択肢 `picker`）に対応。
 - **マルチサブソース分離・切替メタデータと「発見」経路連動（v1.3.0）**：`subSources`（`scopeKey`/`origin`）による認証分離と `subSourceId`/切替メタデータ、`settings()` の `role: 'line'`、`search()` の `filter`/`field`/`authorId`/`tagId` 契約を提供。
-- **後方互換性と詳細**：既存の `0.1` プラグインと 100% 後方互換です。段落・ページコメント規約を使うプラグインは **Orbis `v0.1.4+`**（アカウント拡張は `v0.1.3+`、`host.cache`/`sm3`/`proxy()` は `v0.1.2+`）を明記してください。詳細は [CHANGELOG.md](../CHANGELOG.md) を参照。
+- **後方互換性と詳細**：既存の `0.1` プラグインと 100% 後方互換です。段落・ページコメント規約を使うプラグインは **Orbis `v1.0.0+`**（アカウント拡張は `v0.1.3+`、`host.cache`/`sm3`/`proxy()` は `v0.1.2+`）を明記してください。詳細は [CHANGELOG.md](../CHANGELOG.md) を参照。
 
 ## Orbis でカタログを購読し、インストールする
 

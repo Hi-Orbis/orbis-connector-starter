@@ -18,12 +18,12 @@ Connect Orbis to a library, media catalog, ratings service or self-hosted servic
 
 <a id="whats-new"></a>
 
-## What’s New (v1.4.0 · Orbis v0.1.4)
+## What’s New (v1.4.0 · Orbis v1.0.0)
 
 - **Unified in-reader paragraph, chapter & manga page comments protocol (Way 1)**: Adds `"paragraphComments"` and `"pageComments"` to `manifest.features`, optional `commentSummary({ itemId, chapterId })` returning `{ chapterCount?, paragraphs?, pages? }`, optional `paraId` / `pageId` (≤ 128 chars, deterministic 0-based text-paragraph fallback `"0"`, `"1"`, … skipping image blocks), inline `commentCount`, and top-level `chapterCommentCount` on `read()`, plus `paraId` / `paraIndex` / `pageId` / `pageIndex` scope fields on `reviews`, `postReview`, and `likeReview` with `resolveParagraphIds()`, `createReaderCommentsTestHarness()`, and `smoke.mjs --probe-comments`.
 - **Universal account collections, scoped state sync & contextual item actions (v1.3.0)**: Supports `accountCollections` / `mutateCollection`, `accountSync` / `accountSync:<scope>` + `syncAccountState` (automatically suppressed in private mode), and `itemActions` / `runItemAction` (15 allowlisted icons, `confirmText`/`confirm`, and up to 64-option `picker` dialogs).
 - **Multi-sub-source isolation, source-switching metadata & Discover `role: 'line'` (v1.3.0)**: Declare `subSources` (`scopeKey`, `origin`) for strict per-sub-source vault isolation, emit `subSourceId` and source-switching metadata, bind `settings()` `role: 'line'` to Discover, and handle multi-dimensional `search()` `filter` / `field` / `authorId` / `tagId`.
-- **Backward compatibility & full notes**: 100% backward compatible with existing `0.1` plugins; connectors using v1.4.0 reader-comments APIs should note **Orbis `v0.1.4+`** (v1.3.0 account APIs require `v0.1.3+`, `host.cache` / `sm3` / `proxy()` require `v0.1.2+`). See [CHANGELOG.md](../CHANGELOG.md).
+- **Backward compatibility & full notes**: 100% backward compatible with existing `0.1` plugins; connectors using v1.4.0 reader-comments APIs should note **Orbis `v1.0.0+`** (v1.3.0 account APIs require `v0.1.3+`, `host.cache` / `sm3` / `proxy()` require `v0.1.2+`). See [CHANGELOG.md](../CHANGELOG.md).
 
 ## Subscribe and install in Orbis
 

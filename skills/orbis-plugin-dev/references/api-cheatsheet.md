@@ -1,6 +1,6 @@
 # Orbis 0.1 Plugin API Cheatsheet & Skeletons
 
-Compact reference for `orbis-plugin-dev` (SDK `v1.4.0` · aligned with **Orbis `v0.1.4+`** and `v1.3.0` / `v0.1.3` account protocols, 100% backward compatible with existing `0.1` plugins). All code uses placeholder `example.com` domains and synthetic data.
+Compact reference for `orbis-plugin-dev` (SDK `v1.4.0` · aligned with **Orbis `v1.0.0+`** and `v1.3.0` / `v0.1.3` account protocols, 100% backward compatible with existing `0.1` plugins). All code uses placeholder `example.com` domains and synthetic data.
 
 ---
 
@@ -590,7 +590,7 @@ export default function createPlugin(host) {
 }
 ```
 
-### 4.9 In-Reader Paragraph, Chapter & Page Comments (`v1.4.0 / Orbis v0.1.4+`)
+### 4.9 In-Reader Paragraph, Chapter & Page Comments (`v1.4.0 / Orbis v1.0.0+`)
 
 ```js
 // manifest.json: "features": ["chapterReviews", "paragraphComments", "reviewSort", "spoiler", "postReview", "likeReview"]
@@ -616,20 +616,27 @@ export default function createPlugin(host) {
       const res = await host.http.request({ url: `${origin}/api/books/${encodeURIComponent(itemId)}/chapters/${encodeURIComponent(chapterId)}/comment-summary` });
       if (res.status === 429 || res.status === 401) return { chapterCount: 0, paragraphs: {} };
       const data = JSON.parse(res.body);
-      return { chapterCount: data.total || 0, paragraphs: data.byParagraph || {} };
+      return {
+        chapterCount: data.total || 0,
+        paragraphs: data.byParagraph || {},
+        ...(data.topComment ? { hotTeaser: { author: data.topComment.author, content: data.topComment.text, likeCount: data.topComment.likes ?? 0 } } : {}),
+      };
     },
     async reviews({ itemId, chapterId, paraId, paraIndex, threadId, sort, page = 1 }) {
+      // Book reviews pass 'newest' | 'popular'; the in-reader comments drawer passes 'latest' | 'hot'.
+      const normSort = sort === 'hot' || sort === 'popular' ? 'hot' : (sort === 'latest' || sort === 'newest' ? 'latest' : '');
       const scope = paraId != null ? `&paraId=${encodeURIComponent(paraId)}` : (paraIndex != null ? `&paraIndex=${paraIndex}` : '');
       const url = threadId
         ? `${origin}/api/threads/${encodeURIComponent(threadId)}?page=${page}`
-        : `${origin}/api/books/${encodeURIComponent(itemId)}/chapters/${encodeURIComponent(chapterId || '')}/comments?page=${page}${scope}${sort ? '&sort=' + encodeURIComponent(sort) : ''}`;
+        : `${origin}/api/books/${encodeURIComponent(itemId)}/chapters/${encodeURIComponent(chapterId || '')}/comments?page=${page}${scope}${normSort ? '&sort=' + normSort : ''}`;
       const data = JSON.parse((await host.http.request({ url })).body);
       return {
         items: (data.items || []).map(c => ({
-          id: String(c.id), author: c.author || 'Reader', content: c.text,
-          date: c.date, likeCount: c.likes ?? 0, replyCount: c.replyTotal ?? 0,
+          id: String(c.id), author: c.author || 'Reader', avatar: c.avatar, content: c.text,
+          quote: c.quote, date: c.date, likeCount: c.likes ?? 0, replyCount: c.replyTotal ?? 0,
           spoiler: Boolean(c.spoiler), threadId: c.threadId, chapterId, paraId, paraIndex,
         })),
+        ...(typeof data.total === 'number' ? { totalCount: data.total } : {}),
         nextPage: data.hasMore ? page + 1 : null,
       };
     },
