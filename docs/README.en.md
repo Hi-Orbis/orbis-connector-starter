@@ -14,6 +14,12 @@
 
 [Developer Notebook](https://hi-orbis.github.io/orbis-connector-starter/?lang=en) · [Changelog v1.4.0](../CHANGELOG.md) · [Agent Skill](https://hi-orbis.github.io/orbis-connector-starter/?lang=en#skill) · [Orbis](https://orbis.4-ox.com/?lang=en) · [AI context](https://hi-orbis.github.io/orbis-connector-starter/llms-full-en.txt) · [Public domain examples](https://hi-orbis.github.io/orbis-connector-starter/index.json) · [Security](../SECURITY.md)
 
+<!-- github-only -->
+
+> **1-Sentence AI Quickstart**: No need to read the docs first—just send `https://github.com/Hi-Orbis/orbis-connector-starter` to **Claude Code, Codex, Cursor, Antigravity, or any AI coding agent** and describe the site or feature you want; it will generate, test, and package an Orbis-ready plugin for you.
+
+<!-- /github-only -->
+
 Connect Orbis to a library, media catalog, ratings service or self-hosted service you have permission to use. This standalone SDK includes eight templates (including `custom-protocol` with loopback stream proxy and `rating-provider`), an offline test host covering all seven `host.*` capability groups (including 16 MiB volatile `host.cache`, `sm3`, batch unaligned AES-CTR, `proxy()`, plus account sync & multi-sub-source test harnesses), and tools for publishing your own subscription catalog. Connectors supply data. Orbis handles reading, playback and progress.
 
 <a id="whats-new"></a>

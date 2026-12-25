@@ -14,6 +14,12 @@
 
 [개발자 노트](https://hi-orbis.github.io/orbis-connector-starter/?lang=ko) · [변경 이력 v1.4.0](../CHANGELOG.md) · [Agent Skill](https://hi-orbis.github.io/orbis-connector-starter/?lang=ko#skill) · [Orbis 공식 사이트](https://orbis.4-ox.com/?lang=ko) · [AI 참고 자료](https://hi-orbis.github.io/orbis-connector-starter/llms-full-ko.txt) · [퍼블릭 도메인 예제](https://hi-orbis.github.io/orbis-connector-starter/index.json) · [보안](../SECURITY.md)
 
+<!-- github-only -->
+
+> **AI 한 문장 빠른 시작**: 문서를 처음부터 다 읽지 않아도 괜찮습니다. `https://github.com/Hi-Orbis/orbis-connector-starter` 링크를 **Claude Code, Codex, Cursor, Antigravity 같은 AI Agent**에 보내고 연결하고 싶은 사이트나 기능만 말하면, Orbis에 바로 가져올 수 있는 플러그인을 자동으로 생성·테스트·패키징해 줍니다.
+
+<!-- /github-only -->
+
 이용 권한이 있는 전자 도서관, 미디어 카탈로그, 평점 플랫폼 또는 직접 운영하는 서버를 Orbis에 연결하세요. 이 독립형 SDK에는 템플릿 8종(루프백 스트림 프록시 지원 `custom-protocol` 및 `rating-provider` 포함), 7개 `host.*` 기본 API 그룹(16 MiB 휘발성 메모리 캐시 `host.cache`, `sm3`, 배치 비정렬 AES-CTR, `proxy()` 및 계정 동기화·다중 서브소스 격리 테스트 하네스 포함)을 갖춘 오프라인 테스트 호스트, 구독 목록 배포 도구가 들어 있습니다. 커넥터는 데이터를 제공하고 Orbis는 읽기, 재생, 진행 상황을 관리합니다.
 
 <a id="whats-new"></a>

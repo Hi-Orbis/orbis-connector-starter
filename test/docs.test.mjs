@@ -164,6 +164,16 @@ test('handbook, Agent Skill bundle and AI context coexist with a published subsc
       assert.equal(new Set(ids).size,ids.length);
       assert.deepEqual(toc(page),canonical);
       assert.match(page,/<h1 id="overview">/);
+      assert.ok(page.includes('class="quickstart-card"'));
+      assert.ok(page.includes('<code id="quickstart-url">https://github.com/Hi-Orbis/orbis-connector-starter</code>'));
+      assert.ok(page.includes('id="quickstart-wish"'));
+      assert.ok(page.includes('data-copy-id="quickstart-url"'));
+      assert.ok(page.includes('data-copy-id="quickstart-wish"'));
+      const overviewIdx = page.indexOf('<h1 id="overview">');
+      const quickstartIdx = page.indexOf('class="quickstart-card"');
+      const resourcesIdx = page.indexOf('<div class="resources">');
+      assert.ok(overviewIdx >= 0 && quickstartIdx > overviewIdx && quickstartIdx < resourcesIdx, 'quickstart-card should appear right below h1#overview and before resources');
+      assert.ok(!page.slice(overviewIdx, resourcesIdx).includes('<blockquote>'), 'GitHub-only quickstart callout must not duplicate into rendered handbook');
       assert.match(page,/class="brand"[^>]*><img src=".\/icon-192.png"/);
       assert.match(page,/<pre><code>&lt;script id=&quot;book-state&quot;[^<]+&lt;\/script&gt;<\/code>/);
       assert.ok(!page.includes('<script id="book-state"'));

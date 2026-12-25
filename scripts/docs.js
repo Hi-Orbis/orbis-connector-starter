@@ -59,21 +59,38 @@ function search() {
 
 async function copy(node) {
   const toast = $('[role=status]');
+  const copiedMessage = () => node.id === 'prompt'
+    ? toast.dataset.ready
+    : node.id === 'skill-md'
+      ? (toast.dataset.skillCopied || toast.dataset.copied)
+      : node.id === 'quickstart-url'
+        ? (toast.dataset.quickstartUrlCopied || toast.dataset.copied)
+        : node.id === 'quickstart-wish'
+          ? (toast.dataset.quickstartWishCopied || toast.dataset.copied)
+          : toast.dataset.copied;
   try {
     await navigator.clipboard.writeText(node.textContent);
-    toast.textContent = node.id === 'prompt'
-      ? toast.dataset.ready
-      : node.id === 'skill-md'
-        ? (toast.dataset.skillCopied || toast.dataset.copied)
-        : toast.dataset.copied;
+    toast.textContent = copiedMessage();
   } catch {
     if (!node.isConnected) return;
-    node.closest('.snippet').scrollIntoView();
-    const range = document.createRange();
-    range.selectNodeContents(node);
-    getSelection().removeAllRanges();
-    getSelection().addRange(range);
-    toast.textContent = toast.dataset.manual;
+    if (node.hidden) {
+      const area = document.createElement('textarea');
+      area.value = node.textContent;
+      area.style.cssText = 'position:fixed;opacity:0';
+      document.body.append(area);
+      area.select();
+      let ok = false;
+      try { ok = document.execCommand('copy'); } catch {}
+      area.remove();
+      toast.textContent = ok ? copiedMessage() : toast.dataset.manual;
+    } else {
+      node.closest('.snippet,.quickstart-card')?.scrollIntoView();
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      getSelection().removeAllRanges();
+      getSelection().addRange(range);
+      toast.textContent = toast.dataset.manual;
+    }
   }
   if (!toast.isConnected) return;
   toast.hidden = false;

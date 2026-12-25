@@ -14,6 +14,12 @@
 
 [在线开发手册](https://hi-orbis.github.io/orbis-connector-starter/?lang=zh-CN) · [更新日志 v1.4.0](CHANGELOG.md) · [Agent Skill](https://hi-orbis.github.io/orbis-connector-starter/?lang=zh-CN#skill) · [Orbis 应用官网](https://orbis.4-ox.com/?lang=zh-CN) · [AI 上下文](https://hi-orbis.github.io/orbis-connector-starter/llms-full.txt) · [公版示范源](https://hi-orbis.github.io/orbis-connector-starter/index.json) · [安全说明](SECURITY.md)
 
+<!-- github-only -->
+
+> **一句话极简上手（交给 AI 许愿）**：看不懂文档也没关系——只需复制 `https://github.com/Hi-Orbis/orbis-connector-starter` 发给 **Claude Code、Codex、Cursor、Antigravity 等 AI Agent**，说出你想接入的网站或功能（“许愿”）即可自动生成、测试并打包可导入 Orbis 的插件。
+
+<!-- /github-only -->
+
 把你有权访问的书库、音视频目录、评分平台或自建服务接入 Orbis。这个独立工具包包含 8 种连接器模板（含 `custom-protocol` 自定义协议与回环流代理模板及 `rating-provider` 通用多平台评分模板）、完整 7 组 `host.*` 离线测试宿主（含 16 MiB 易失内存缓存 `host.cache`、`sm3`、批量非对齐 AES-CTR、回环代理 `proxy()` 及账号同步/多子源隔离测试夹具）和可自托管的订阅构建工具。连接器只提供数据；阅读、播放和进度由 Orbis 管理。
 
 <a id="whats-new"></a>

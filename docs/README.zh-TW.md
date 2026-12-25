@@ -14,6 +14,12 @@
 
 [線上開發手冊](https://hi-orbis.github.io/orbis-connector-starter/?lang=zh-TW) · [更新日誌 v1.4.0](../CHANGELOG.md) · [Agent Skill](https://hi-orbis.github.io/orbis-connector-starter/?lang=zh-TW#skill) · [Orbis 應用官網](https://orbis.4-ox.com/?lang=zh-TW) · [AI 參考資料](https://hi-orbis.github.io/orbis-connector-starter/llms-full-zh-TW.txt) · [公版示範來源](https://hi-orbis.github.io/orbis-connector-starter/index.json) · [安全說明](../SECURITY.md)
 
+<!-- github-only -->
+
+> **一句話極簡上手（交給 AI 許願）**：看不懂文件也沒關係——只需複製 `https://github.com/Hi-Orbis/orbis-connector-starter` 傳給 **Claude Code、Codex、Cursor、Antigravity 等 AI Agent**，說出你想串接的網站或功能（「許願」）即可自動產生、測試並打包可匯入 Orbis 的外掛。
+
+<!-- /github-only -->
+
 將你有權存取的書庫、影音目錄、評分平台或自架服務連上 Orbis。這套獨立的 SDK 提供 8 種連接器範本（含 `custom-protocol` 自訂協定與回環串流代理範本及 `rating-provider` 通用多平台評分範本）、完整 7 組 `host.*` 離線測試環境（含 16 MiB 易失記憶體快取 `host.cache`、`sm3`、批次非對齊 AES-CTR、回環代理 `proxy()` 及帳號同步/多子源隔離測試工具），以及自行建置和發布訂閱目錄的工具。連接器只提供資料；閱讀、播放和進度由 Orbis 管理。
 
 <a id="whats-new"></a>

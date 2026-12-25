@@ -14,6 +14,12 @@
 
 [開発者ノート](https://hi-orbis.github.io/orbis-connector-starter/?lang=ja) · [変更履歴 v1.4.0](../CHANGELOG.md) · [Agent Skill](https://hi-orbis.github.io/orbis-connector-starter/?lang=ja#skill) · [Orbis 公式サイト](https://orbis.4-ox.com/?lang=ja) · [AI 用資料](https://hi-orbis.github.io/orbis-connector-starter/llms-full-ja.txt) · [パブリックドメインのサンプル](https://hi-orbis.github.io/orbis-connector-starter/index.json) · [セキュリティ](../SECURITY.md)
 
+<!-- github-only -->
+
+> **AI かんたん入門（ひとことで依頼）**：ドキュメントを全部読まなくても大丈夫です。`https://github.com/Hi-Orbis/orbis-connector-starter` を **Claude Code、Codex、Cursor、Antigravity などの AI Agent** に渡し、接続したいサイトや機能を伝えるだけで、Orbis にそのまま取り込めるプラグインの生成・テスト・パッケージ化まで自動で行えます。
+
+<!-- /github-only -->
+
 利用許可のある電子図書館、映像・音楽カタログ、評価プラットフォーム、自前のサーバーを Orbis に接続できます。この SDK には 8 種類のテンプレート（ループバック配信プロキシ対応 `custom-protocol` と `rating-provider` を含む）、7 グループの `host.*` 基盤 API（16 MiB 揮発メモリキャッシュ `host.cache`・`sm3`・非整列一括 AES-CTR・`proxy()`・アカウント同期/マルチサブソース分離ハーネスを含む）を備えたオフラインテスト用ホスト、配信用カタログのビルドツールが含まれます。コネクターはデータを提供し、閲覧・再生や進捗の管理は Orbis が担います。
 
 <a id="whats-new"></a>

@@ -42,6 +42,7 @@ const examples = await Promise.all(['novel-html','novel-ebook','novel','manga','
 const esc = s => s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const sources = new Set();
 const site = 'https://hi-orbis.github.io/orbis-connector-starter/';
+const repoUrl = 'https://github.com/Hi-Orbis/orbis-connector-starter';
 const skillInstallCmd = `curl -fsSL ${site}orbis-plugin-dev-skill.zip -o orbis-plugin-dev-skill.zip && unzip -o orbis-plugin-dev-skill.zip -d ~/.claude/skills/`;
 
 function href(path) {
@@ -146,7 +147,28 @@ async function render(lang) {
     .replace('{{manifest}}', JSON.stringify(manifest,null,2)).replace('{{host}}', () => host);
   const indexFile = 'llms' + suffix(lang) + '.txt', fullFile = 'llms-full' + suffix(lang) + '.txt';
   const {toc, markdown, heading, block} = renderer(ui);
-  const [resources, summary, ...intro] = overview.split('<!-- /github-only -->')[1].trim().split(/\r?\n\r?\n/);
+  const [resources, summary, ...intro] = overview
+    .replace(/<!-- github-only -->[\s\S]*?<!-- \/github-only -->\s*/g, '')
+    .trim()
+    .split(/\r?\n\r?\n/);
+  const buildQuickstartCard = () => {
+    const bodyHtml = esc(ui.quickstartBody).replace(
+      '{repo}',
+      `<code id="quickstart-url">${esc(repoUrl)}</code>`,
+    );
+    return `<section class="quickstart-card" aria-label="${esc(ui.quickstartTitle)}">` +
+      `<div class="quickstart-head">` +
+        `<span class="quickstart-badge">${esc(ui.quickstartBadge)}</span>` +
+        `<p class="quickstart-title">${esc(ui.quickstartTitle)}</p>` +
+      `</div>` +
+      `<p class="quickstart-body">${bodyHtml}</p>` +
+      `<div class="quickstart-actions">` +
+        `<button type="button" class="quickstart-btn primary" data-copy-id="quickstart-url">${esc(ui.quickstartCopyUrl)}</button>` +
+        `<button type="button" class="quickstart-btn" data-copy-id="quickstart-wish" title="${esc(ui.quickstartWishText)}">${esc(ui.quickstartCopyWish)}</button>` +
+      `</div>` +
+      `<code id="quickstart-wish" hidden>${esc(ui.quickstartWishText)}</code>` +
+    `</section>`;
+  };
   const buildSkillSection = () => heading(2, ui.skill, 'skill') +
     `<div class="skill-card">` +
       `<p>${esc(ui.skillIntro)}</p>` +
@@ -160,7 +182,7 @@ async function render(lang) {
       block(skillInstallCmd, 'sh') +
     `</div>` +
     block(skillMd.trimEnd(), 'SKILL.md', 'skill-md');
-  const body = heading(1,'Orbis Open Connector SDK','overview') + `<p>${inline(summary)}</p>` +
+  const body = heading(1,'Orbis Open Connector SDK','overview') + buildQuickstartCard() + `<p>${inline(summary)}</p>` +
     `<div class="resources">${resources.split(' · ').map(inline).join('')}</div>` +
     markdown(intro.join('\n\n'),'overview') + markdown(tutorial,'tutorial') +
     buildSkillSection() +
@@ -184,7 +206,7 @@ async function render(lang) {
   <button id="copy">${ui.action}</button>
 </header>
 <div class="layout"><nav id="toc" aria-label="${ui.menu}">${links}</nav><main>${body}</main></div>
-<div role="status" data-ready="${ui.ready}" data-copied="${ui.copied}" data-skill-copied="${ui.skillCopied}" data-manual="${ui.manual}" hidden></div>`;
+<div role="status" data-ready="${esc(ui.ready)}" data-copied="${esc(ui.copied)}" data-skill-copied="${esc(ui.skillCopied)}" data-quickstart-url-copied="${esc(ui.quickstartUrlCopied)}" data-quickstart-wish-copied="${esc(ui.quickstartWishCopied)}" data-manual="${esc(ui.manual)}" hidden></div>`;
 
   const guide = './?lang=' + lang;
   const index = `# Orbis Open Connector Starter
