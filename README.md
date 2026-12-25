@@ -24,7 +24,7 @@
 
 <a id="whats-new"></a>
 
-## 最新更新（v1.4.0 · 对应 Orbis v1.0.0）
+## 最新更新（v1.4.0 · 对应 Orbis v1.0.0 及以上版本）
 
 - **阅读器段评 / 章评 / 漫画页评统一协议（Way 1）**：`manifest.features` 新增 `"paragraphComments"` 与 `"pageComments"`；新增可选轻量汇总方法 `commentSummary({ itemId, chapterId })` 返回 `{ chapterCount?, paragraphs?, pages? }`；`read()` 段落块与漫画页支持可选 `paraId` / `pageId`（≤ 128 字符，省略时按跳过插图块的 0-based 序号 `"0"`、`"1"`、… 兜底）、内联 `commentCount` 及顶层 `chapterCommentCount`；既有 `reviews` / `postReview` / `likeReview` 统一支持 `paraId` / `paraIndex` / `pageId` / `pageIndex`，新增 `resolveParagraphIds()`、`createReaderCommentsTestHarness()` 与 `smoke.mjs --probe-comments`。
 - **通用账号收藏夹、状态同步与条目动作协议（v1.3.0）**：支持 `accountCollections` / `mutateCollection`、`accountSync` / `accountSync:<scope>` + `syncAccountState` 与 `itemActions` / `runItemAction`（15 个白名单图标、`confirmText`/`confirm`、最多 64 项 `picker` 与隐私模式静默拦截）。

@@ -2,7 +2,7 @@
 
 이용 권한이 있는 작품 하나를 고릅니다. 검색하고 상세 정보를 연 다음 한 장을 읽거나 한 곡을 재생해 보세요. 순위, 필터, 가사, 로그인은 이 과정이 제대로 작동한 뒤에 추가합니다.
 
-> **최신 업데이트 (SDK v1.4.0 · Orbis `v1.0.0` 대응)**: 기존 `0.1` 플러그인과 100% 하위 호환됩니다. v1.4.0 리더 댓글 프로토콜을 사용하는 플러그인은 **Orbis `v1.0.0+`**(계정 확장은 `v0.1.3+`, `host.cache`/`sm3`/`proxy()`는 `v0.1.2+`) 요구 사항 표기를 권장합니다. 전체 내용은 [CHANGELOG.md](../CHANGELOG.md)을 참고하세요.
+> **최신 업데이트 (SDK v1.4.0 · Orbis `v1.0.0` 이상 호환)**: 기존 `0.1` 플러그인과 100% 하위 호환됩니다. v1.4.0 리더 댓글 프로토콜을 사용하는 플러그인은 **Orbis `v1.0.0+`**(계정 확장은 `v0.1.3+`, `host.cache`/`sm3`/`proxy()`는 `v0.1.2+`) 요구 사항 표기를 권장합니다. 전체 내용은 [CHANGELOG.md](../CHANGELOG.md)을 참고하세요.
 
 - **리더 문단·장·만화 페이지 댓글 통합 프로토콜 (Way 1)**: `manifest.features`에 `paragraphComments`, `pageComments`를 추가하고, 선택적 `commentSummary({ itemId, chapterId })`(`{ chapterCount?, paragraphs?, pages? }`), `read()` 블록/페이지의 `paraId`/`pageId`(128자 이하, 생략 시 삽화 블록 제외 0-based 문단 번호 `"0"`,`"1"`,…로 폴백)·`commentCount`·`chapterCommentCount`, `reviews`/`postReview`/`likeReview`의 `paraId`/`paraIndex`/`pageId`/`pageIndex` 범위와 `resolveParagraphIds()`, `createReaderCommentsTestHarness()`, `smoke.mjs --probe-comments`를 추가했습니다.
 - **범용 계정 컬렉션·상태 동기화·항목 액션 프로토콜 (v1.3.0)**: `accountCollections` / `mutateCollection`, `accountSync` / `accountSync:<scope>` + `syncAccountState`, `itemActions` / `runItemAction`(`confirmText`/`confirm`·허용 아이콘 15종·최대 64개 옵션 `picker`·프라이빗 모드 자동 차단)을 지원합니다.

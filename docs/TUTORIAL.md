@@ -2,7 +2,7 @@
 
 先选一条你有权接入的内容，把「搜到 → 打开详情 → 打开一章或一曲」走通。等这条路径成立，再加榜单、筛选、歌词或登录。
 
-> **最新更新（SDK v1.4.0 · 对应 Orbis `v1.0.0`）**：100% 向后兼容既有 `0.1` 插件；使用段评/页评协议的插件建议标注要求 **Orbis `v1.0.0+`**（账号扩展要求 `v0.1.3+`，`host.cache`/`sm3`/`proxy()` 要求 `v0.1.2+`），完整记录见 [CHANGELOG.md](../CHANGELOG.md)。
+> **最新更新（SDK v1.4.0 · 对应 Orbis `v1.0.0` 及以上版本）**：100% 向后兼容既有 `0.1` 插件；使用段评/页评协议的插件建议标注要求 **Orbis `v1.0.0+`**（账号扩展要求 `v0.1.3+`，`host.cache`/`sm3`/`proxy()` 要求 `v0.1.2+`），完整记录见 [CHANGELOG.md](../CHANGELOG.md)。
 
 - **阅读器段评 / 章评 / 漫画页评统一协议（Way 1）**：`manifest.features` 新增 `paragraphComments` 与 `pageComments`；新增可选 `commentSummary({ itemId, chapterId })` 返回 `{ chapterCount?, paragraphs?, pages? }`；`read()` 段落块支持可选 `paraId`（≤ 128 字符，省略时按跳过插图块的 0-based 正文段号 `"0"`、`"1"`、… 兜底）与 `commentCount`，漫画页支持 `pageId`/`commentCount`，顶层支持 `chapterCommentCount`；既有 `reviews`/`postReview`/`likeReview` 复用同一协议并增加可选 `paraId`/`paraIndex`/`pageId`/`pageIndex`，配套 `resolveParagraphIds()`、`createReaderCommentsTestHarness()` 与 `smoke.mjs --probe-comments`。
 - **通用账号收藏夹、状态同步与条目动作协议（v1.3.0）**：新增 `accountCollections` / `mutateCollection`、`accountSync` / `accountSync:<scope>` + `syncAccountState` 与 `itemActions` / `runItemAction`（支持 `confirmText`/`confirm`、15 个白名单图标、最多 64 项 `picker` 与隐私模式静默拦截）。

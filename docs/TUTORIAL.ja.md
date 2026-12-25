@@ -2,7 +2,7 @@
 
 利用許可のある作品を 1 つ選び、検索して詳細を開き、1 章読むか 1 曲再生してみましょう。ランキング、絞り込み、歌詞やログインの追加はその後です。
 
-> **最新アップデート（SDK v1.4.0 · Orbis `v1.0.0` 対応）**：既存の `0.1` プラグインと 100% 後方互換です。段落・ページコメント規約を使うプラグインは **Orbis `v1.0.0+`**（アカウント拡張は `v0.1.3+`、`host.cache`/`sm3`/`proxy()` は `v0.1.2+`）対応を明記してください。詳細は [CHANGELOG.md](../CHANGELOG.md) を参照。
+> **最新アップデート（SDK v1.4.0 · Orbis `v1.0.0` 以降対応）**：既存の `0.1` プラグインと 100% 後方互換です。段落・ページコメント規約を使うプラグインは **Orbis `v1.0.0+`**（アカウント拡張は `v0.1.3+`、`host.cache`/`sm3`/`proxy()` は `v0.1.2+`）対応を明記してください。詳細は [CHANGELOG.md](../CHANGELOG.md) を参照。
 
 - **リーダー内段落・章・漫画ページコメント統一規約（Way 1）**：`manifest.features` に `paragraphComments`・`pageComments` を追加。任意の `commentSummary({ itemId, chapterId })`（`{ chapterCount?, paragraphs?, pages? }`）、`read()` の `paraId`/`pageId`（128 文字以内、省略時は挿絵を除いた 0 始まり本文段落番号 `"0"`,`"1"`,… へフォールバック）・`commentCount`・`chapterCommentCount`、および `reviews`/`postReview`/`likeReview` の `paraId`/`paraIndex`/`pageId`/`pageIndex` スコープと `resolveParagraphIds()`・`createReaderCommentsTestHarness()`・`smoke.mjs --probe-comments` を追加。
 - **汎用アカウントコレクション・状態同期・項目アクション規約（v1.3.0）**：`accountCollections` / `mutateCollection`、`accountSync` / `accountSync:<scope>` + `syncAccountState`、`itemActions` / `runItemAction`（`confirmText`/`confirm`・15 種許可アイコン・最大 64 選択肢 `picker`・プライバシーモード自動遮断）に対応。

@@ -24,7 +24,7 @@ Connect Orbis to a library, media catalog, ratings service or self-hosted servic
 
 <a id="whats-new"></a>
 
-## What’s New (v1.4.0 · Orbis v1.0.0)
+## What’s New (v1.4.0 · Orbis v1.0.0 and later)
 
 - **Unified in-reader paragraph, chapter & manga page comments protocol (Way 1)**: Adds `"paragraphComments"` and `"pageComments"` to `manifest.features`, optional `commentSummary({ itemId, chapterId })` returning `{ chapterCount?, paragraphs?, pages? }`, optional `paraId` / `pageId` (≤ 128 chars, deterministic 0-based text-paragraph fallback `"0"`, `"1"`, … skipping image blocks), inline `commentCount`, and top-level `chapterCommentCount` on `read()`, plus `paraId` / `paraIndex` / `pageId` / `pageIndex` scope fields on `reviews`, `postReview`, and `likeReview` with `resolveParagraphIds()`, `createReaderCommentsTestHarness()`, and `smoke.mjs --probe-comments`.
 - **Universal account collections, scoped state sync & contextual item actions (v1.3.0)**: Supports `accountCollections` / `mutateCollection`, `accountSync` / `accountSync:<scope>` + `syncAccountState` (automatically suppressed in private mode), and `itemActions` / `runItemAction` (15 allowlisted icons, `confirmText`/`confirm`, and up to 64-option `picker` dialogs).
