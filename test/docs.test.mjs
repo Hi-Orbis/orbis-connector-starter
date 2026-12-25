@@ -88,10 +88,12 @@ test('orbis-plugin-dev Agent Skill files and frontmatter are valid and neutral',
     'paragraphComments', 'pageComments', 'commentSummary', 'paraId',
     'resolveParagraphIds', 'createReaderCommentsTestHarness', '--probe-comments',
     'createTestHost', '--unrestricted', '--rating-title', 'npm run pack',
+    'Adapting Existing Scripts & Streaming Protocols',
+    'Working Context: Local Connectors vs. Starter Repo Contributions',
   ]) {
     assert.ok(skillMd.includes(token), `SKILL.md missing ${token}`);
   }
-  for (const token of ['example.com', 'ratings.example.com', 'api.example.com', 'accountCollections', 'syncAccountState', 'runItemAction', 'subSourceId', 'v1.3.0', 'v0.1.3', 'v1.4.0', 'v1.0.0', 'paragraphComments', 'pageComments', 'commentSummary', 'paraId']) {
+  for (const token of ['example.com', 'ratings.example.com', 'api.example.com', 'accountCollections', 'syncAccountState', 'runItemAction', 'subSourceId', 'v1.3.0', 'v0.1.3', 'v1.4.0', 'v1.0.0', 'paragraphComments', 'pageComments', 'commentSummary', 'paraId', 'Adapting Existing Scripts & Streaming Protocols']) {
     assert.ok(cheatsheet.includes(token), `api-cheatsheet.md missing ${token}`);
   }
 });
@@ -169,6 +171,9 @@ test('handbook, Agent Skill bundle and AI context coexist with a published subsc
       assert.ok(page.includes('id="quickstart-wish"'));
       assert.ok(page.includes('data-copy-id="quickstart-url"'));
       assert.ok(page.includes('data-copy-id="quickstart-wish"'));
+      const wishText = decode(page.match(/<code id="quickstart-wish" hidden>([^<]+)<\/code>/)[1]);
+      assert.ok(wishText.includes('skills/orbis-plugin-dev/SKILL.md'), 'quickstart-wish should point agents to SKILL.md');
+      assert.ok(wishText.includes('templates/custom-protocol/'), 'quickstart-wish should point agents to templates/custom-protocol/');
       const overviewIdx = page.indexOf('<h1 id="overview">');
       const quickstartIdx = page.indexOf('class="quickstart-card"');
       const resourcesIdx = page.indexOf('<div class="resources">');

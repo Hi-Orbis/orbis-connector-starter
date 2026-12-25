@@ -1054,6 +1054,19 @@ export const accountAndSubSourceExample = {
 };
 ```
 
+### 現有腳本與自訂串流協定 → Orbis `host.*` 速查對照
+
+將現有 Python/JS 目錄腳本、自訂 HTTP 用戶端或本機串流媒體適配器移植為 Android/iOS 通用 Orbis 0.1 外掛時，直接將各模組對應至下方原生能力即可（無須引入 Node／瀏覽器全域 API 或外部第三方依賴）：
+
+| 原有腳本／協定模式 | Orbis 0.1 原生能力對應 | 遷移要點與約束 |
+| --- | --- | --- |
+| HTTP 用戶端（`requests` / `fetch` / `axios`） | `host.http.request(...)` | 二進位 `Range` 媒體串流可直寫 `responseCacheKey`；若需自訂 HTTP 方法／協定標頭、`followRedirects: false`、`cookieMode: 'manual'` 或區域網路／明文 HTTP，請在 `manifest.description` 提醒使用者於 Orbis 擴充詳情開啟 **單外掛信任 / 寬鬆網路模式**（Orbis `v0.1.2+`） |
+| 本機 HTTP 串流代理 / `Range` 改寫器 / 位元組偏移串流適配器 | `VideoSource.proxy: { path, params }` + 匯出 `async proxy(input, host)` | **切勿**在 JS 中嘗試開啟本機 TCP 監聽或自啟 HTTP 服務；改用 `host.cache.{readSlice,writeSlice,copySlice,compose}`（16 MiB 純記憶體易失 LRU 快取）回傳零拷貝 `bodyCacheKey` + `releaseAfterSend: true` |
+| 密碼學 / 壓縮 / 分段串流變換 | `host.crypto.*`（`md5`、`sha1`、`sha256`、`sha512`、`sm3`、`hmac*`、`aesEncrypt`/`aesDecrypt` 可選 `padding: 'none'`、`aesGcm*`、`aesCtr*`、`aesCtrDecryptBatch`、`gzip*`、`zlib*`） | `aesCtrDecryptBatch` 支援 8/16 位元組 IV 與任意非 16 位元組對齊 `skipBytes` 直接面向 `host.cache` 零拷貝轉換；僅對宿主未內建的原語（如橢圓曲線 / P-256）採用純 JS 實作 |
+| 持久狀態與工作階段 | `host.storage.{get,set,remove}` 與 `host.cookies.{get,set,clear}` | `host.storage` 支援按 `ttlMs` 過期（128 鍵 / 256 KiB）；`host.cookies` 按網域同步讀寫外掛工作階段 Cookie |
+| HTML / XPath / 傳統字元集 | `host.html.{select,first,xpath,blocks}` 與 `host.charset.{encodeComponent,encodeForm}` | 靜態節點快照（透過 `node.attrs.*` 取屬性）與 UTF-8 / GBK / GB18030 / Latin-1 編解碼 |
+| 行動端並行與速率控制 | `host.sleep(ms)` + 有界 `Promise.all` | 保持行動端友善的小並行度（如 4–6 路在途請求），避免照搬桌面端高並行執行緒池 |
+
 <a id="ratings"></a>
 
 ## 12. 通用多平台評分與口碑外掛（`features: ["ratings"]`）

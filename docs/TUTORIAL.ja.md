@@ -1054,6 +1054,19 @@ export const accountAndSubSourceExample = {
 };
 ```
 
+### 既存スクリプト・独自ストリーム規約 → Orbis `host.*` 対応早見表
+
+既存の Python/JS カタログスクリプト、独自 HTTP クライアント、ローカル配信アダプターを Android/iOS 共通の Orbis 0.1 プラグインへ移植する際は、Node やブラウザーのグローバル API を使わず、以下のネイティブ機能へ直接置き換えます：
+
+| 既存スクリプト／プロトコルの構成 | Orbis 0.1 ネイティブ対応先 | 移植時のポイントと制約 |
+| --- | --- | --- |
+| HTTP クライアント（`requests` / `fetch` / `axios`） | `host.http.request(...)` | バイナリ `Range` 配信は `responseCacheKey` を利用。独自メソッド／ヘッダー、`followRedirects: false`、`cookieMode: 'manual'`、LAN／平文 HTTP が必要な場合は、`manifest.description` に拡張詳細で **単一プラグイン信頼 / 緩和ネットワークモード** を有効にするよう記載（Orbis `v0.1.2+`） |
+| ローカル HTTP ストリームプロキシ / `Range` 書き換え / バイトオフセット変換 | `VideoSource.proxy: { path, params }` + `async proxy(input, host)` の公開 | JS 内でローカル TCP ソケットやサーバーを起動**しない**こと。`host.cache.{readSlice,writeSlice,copySlice,compose}`（16 MiB 揮発 RAM LRU キャッシュ）を用いてゼロコピー `bodyCacheKey` + `releaseAfterSend: true` を返却 |
+| 暗号・圧縮・分割ストリーム変換 | `host.crypto.*`（`md5`、`sha1`、`sha256`、`sha512`、`sm3`、`hmac*`、`padding: 'none'` 対応 `aesEncrypt`/`aesDecrypt`、`aesGcm*`、`aesCtr*`、`aesCtrDecryptBatch`、`gzip*`、`zlib*`） | `aesCtrDecryptBatch` は 8/16 バイト IV と非 16 バイト整列の任意 `skipBytes` を `host.cache` 上で直接処理可能。ネイティブ未提供のプリミティブ（楕円曲線 / P-256 等）のみ純 JS で実装 |
+| 永続状態とセッション | `host.storage.{get,set,remove}` と `host.cookies.{get,set,clear}` | `host.storage` は `ttlMs` 期限付き（128 キー / 256 KiB）、`host.cookies` はドメイン単位でプラグインセッション Cookie を管理 |
+| HTML / XPath / 従来文字コード | `host.html.{select,first,xpath,blocks}` と `host.charset.{encodeComponent,encodeForm}` | 静的ノードスナップショット（`node.attrs.*` で属性取得）および UTF-8 / GBK / GB18030 / Latin-1 変換 |
+| モバイルでの並列度とレート制御 | `host.sleep(ms)` + 上限付き `Promise.all` | デスクトップ向けスレッドプールをそのまま移植せず、モバイル向けの軽量な並列度（4–6 程度）を維持 |
+
 <a id="ratings"></a>
 
 ## 12. 汎用マルチプラットフォーム評価・レビュープラグイン（`features: ["ratings"]`）

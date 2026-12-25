@@ -1054,6 +1054,19 @@ export const accountAndSubSourceExample = {
 };
 ```
 
+### 기존 스크립트 및 커스텀 스트림 프로토콜 → Orbis `host.*` 빠른 매핑표
+
+기존 Python/JS 카탈로그 스크립트, 커스텀 HTTP 클라이언트 또는 로컬 스트림 어댑터를 Android/iOS 공용 Orbis 0.1 플러그인으로 이식할 때는 Node/브라우저 전역 API 대신 아래 네이티브 런타임 기능에 직접 대응시키세요:
+
+| 기존 스크립트 / 프로토콜 패턴 | Orbis 0.1 네이티브 대응 기능 | 이식 시 유의사항 및 제약 |
+| --- | --- | --- |
+| HTTP 클라이언트(`requests` / `fetch` / `axios`) | `host.http.request(...)` | 바이너리 `Range` 스트림은 `responseCacheKey`로 직기록. 커스텀 메서드/헤더, `followRedirects: false`, `cookieMode: 'manual'`, LAN/평문 HTTP가 필요하면 `manifest.description`에 확장 상세에서 **단일 플러그인 신뢰 / 완화 네트워크 모드**를 켜도록 안내(Orbis `v0.1.2+`) |
+| 로컬 HTTP 스트림 프록시 / `Range` 재작성기 / 바이트 오프셋 어댑터 | `VideoSource.proxy: { path, params }` + `async proxy(input, host)` 내보내기 | JS에서 로컬 TCP 소켓이나 HTTP 서버를 열려고 하지 마세요. `host.cache.{readSlice,writeSlice,copySlice,compose}`(16 MiB 휘발성 RAM LRU 캐시)를 활용해 제로카피 `bodyCacheKey` + `releaseAfterSend: true` 반환 |
+| 암호화 / 압축 / 분할 스트림 변환 | `host.crypto.*`(`md5`, `sha1`, `sha256`, `sha512`, `sm3`, `hmac*`, `padding: 'none'` 지원 `aesEncrypt`/`aesDecrypt`, `aesGcm*`, `aesCtr*`, `aesCtrDecryptBatch`, `gzip*`, `zlib*`) | `aesCtrDecryptBatch`는 8/16바이트 IV와 임의의 비16바이트 정렬 `skipBytes`를 `host.cache` 위에서 직접 처리. 네이티브 미지원 프리미티브(타원 곡선 / P-256 등)만 순수 JS로 구현 |
+| 영속 상태 및 세션 | `host.storage.{get,set,remove}` 및 `host.cookies.{get,set,clear}` | `host.storage`는 `ttlMs` 만료 지원(128키 / 256 KiB), `host.cookies`는 도메인 범위 세션 쿠키 동기화 |
+| HTML / XPath / 레거시 문자셋 | `host.html.{select,first,xpath,blocks}` 및 `host.charset.{encodeComponent,encodeForm}` | 정적 스냅샷(`node.attrs.*`) 및 UTF-8 / GBK / GB18030 / Latin-1 인코딩 |
+| 모바일 동시성 및 속도 제어 | `host.sleep(ms)` + 상한 있는 `Promise.all` | 데스크톱 스레드 풀 대신 모바일 친화적인 소규모 동시성(예: 4–6개) 유지 |
+
 <a id="ratings"></a>
 
 ## 12. 범용 멀티 플랫폼 평점·리뷰 플러그인(`features: ["ratings"]`)

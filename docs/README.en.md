@@ -16,7 +16,7 @@
 
 <!-- github-only -->
 
-> **1-Sentence AI Quickstart**: No need to read the docs first—just send `https://github.com/Hi-Orbis/orbis-connector-starter` to **Claude Code, Codex, Cursor, Antigravity, or any AI coding agent** and describe the site or feature you want; it will generate, test, and package an Orbis-ready plugin for you.
+> **1-Sentence AI Quickstart (Build or Port with AI)**: No need to read the docs first—send `https://github.com/Hi-Orbis/orbis-connector-starter` to **Claude Code, Codex, Cursor, Antigravity, or any AI coding agent**, describe the website, self-hosted API, or media catalog you want to connect, or hand it an existing Python/JS script or custom stream protocol to adapt; it will follow `skills/orbis-plugin-dev/SKILL.md` and the templates (including `templates/custom-protocol/` for custom headers, caching, crypto, or loopback `proxy()`) using your actual target source/script directly to build, test, and package a cross-platform Android/iOS Orbis 0.1 `.zip` plugin.
 
 <!-- /github-only -->
 
@@ -76,7 +76,7 @@ SDK code, templates and the developer handbook are open-sourced under the [MIT L
 | Custom protocol / signed encrypted API & loopback stream proxy | [custom-protocol](../templates/custom-protocol/index.js) | Demonstrates all 7 `host.*` groups (`host.cache` 16 MiB zero-copy byte handles, `responseCacheKey`, `sm3`, batch unaligned AES-CTR) and the universal loopback `proxy()` hook |
 | Third-party ratings & reviews platform | [rating-provider](../templates/rating-provider/index.js) | Declares `features: ["ratings"]` and `lookupRating` for 5/10/100 scales, star distributions, nested reviews and concurrent multi-provider aggregation |
 
-Run from the repository root with Node.js 20 or later. No npm dependencies are needed. Replace the example domain with an authorized HTTPS origin; the example has no live service.
+Run from the repository root with Node.js 20 or later. No npm dependencies are needed. Replace the example domain with your actual target origin when creating a local plugin; the example has no live service.
 
 ```sh
 npm run create -- --template novel-html --id org.example.books \
@@ -135,7 +135,6 @@ unzip -o orbis-plugin-dev-skill.zip -d ~/.claude/skills/   # also works for ~/.c
 
 ## Notice & Disclaimer
 
-- This repository provides only the general client extension interface specification, developer tooling, neutral templates and technical documentation. It does not provide, host or bundle copyrighted third-party content or commercial site connectors.
-- All URLs and payloads in the documentation, templates and offline tests are `example.com` placeholders or synthetic fixture data.
-- Developers and users should connect only to lawful public, public-domain or authorized data sources, comply with applicable laws and target service terms, and respect intellectual property rights and access restrictions.
-- Extensions and subscription catalogs authored, installed or distributed by third parties are the sole responsibility of their respective authors and users, with no affiliation with or endorsement by this open-source project. For security or rights notices, see [SECURITY.md](../SECURITY.md).
+- This repository provides a neutral, cross-platform client extension specification, developer tooling, and starter templates (similar to a general RSS / OPDS / OpenSubsonic client SDK). It does not host or bundle third-party site content or commercial site connectors.
+- Public documentation, built-in templates, and repository-level tests in this starter repo use `example.com` placeholders and synthetic fixture data. When building or adapting your own local connector, self-hosted service, or existing script, substitute your actual target origins and protocol logic directly.
+- Connectors run locally on the user's device; extensions and subscription catalogs authored, installed, or distributed by developers or third parties remain the responsibility of their respective authors and users under applicable terms and access permissions, with no affiliation with or endorsement by this open-source project. For security or rights notices, see [SECURITY.md](../SECURITY.md).

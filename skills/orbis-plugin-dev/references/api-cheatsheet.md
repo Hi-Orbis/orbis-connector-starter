@@ -1,6 +1,6 @@
 # Orbis 0.1 Plugin API Cheatsheet & Skeletons
 
-Compact reference for `orbis-plugin-dev` (SDK `v1.4.0` · aligned with **Orbis `v1.0.0+`** and `v1.3.0` / `v0.1.3` account protocols, 100% backward compatible with existing `0.1` plugins). All code uses placeholder `example.com` domains and synthetic data.
+Compact reference for `orbis-plugin-dev` (SDK `v1.4.0` · aligned with **Orbis `v1.0.0+`** and `v1.3.0` / `v0.1.3` account protocols, 100% backward compatible with existing `0.1` plugins). Reference snippets below use placeholder `example.com` domains; substitute the actual target origins, endpoints, and protocol logic when building or adapting your own local connector.
 
 ---
 
@@ -143,6 +143,17 @@ throw host.error('ACCESS_DENIED', 'Verify required', { verifyUrl: 'https://api.e
 | Paid / member-only item | `PAYMENT_REQUIRED` / `VIP_REQUIRED` | — |
 | Unsupported stream format | `UNSUPPORTED_MEDIA` | — |
 | Upstream service error | `SOURCE_ERROR` | — |
+
+### Adapting Existing Scripts & Streaming Protocols -> Orbis `host.*`
+
+| Existing Script / Protocol Pattern | Orbis 0.1 Equivalent | Practical Notes |
+| --- | --- | --- |
+| HTTP client (`requests` / `fetch` / `axios`) | `host.http.request(...)` | Use `responseCacheKey` for binary `Range` streams; if custom methods/headers, `followRedirects: false`, `cookieMode: 'manual'`, or LAN/HTTP are needed, note **Per-Plugin Trust / Relaxed Network Mode (`单插件信任 / 宽松网络模式`)** in `manifest.description` (Orbis `v0.1.2+`). |
+| Local HTTP stream proxy / `Range` rewriter / byte-offset stream adapter | `VideoSource.proxy: { path, params }` + exported `async proxy(input, host)` | Do **not** open local TCP sockets or spawn servers in JS; return zero-copy `bodyCacheKey` + `releaseAfterSend: true` backed by `host.cache.{readSlice,writeSlice,copySlice,compose}` (16 MiB volatile RAM LRU cache). |
+| Crypto / compression / segmented stream transforms | `host.crypto.*` (`md5`, `sha1`, `sha256`, `sha512`, `sm3`, `hmac*`, `aesEncrypt`/`aesDecrypt` with `padding: 'none'`, `aesGcm*`, `aesCtr*`, `aesCtrDecryptBatch`, `gzip*`, `zlib*`) | `aesCtrDecryptBatch` supports 8/16-byte IVs + arbitrary non-16-byte-aligned `skipBytes` directly over `host.cache`; write pure JS only for primitives not exposed natively (e.g., elliptic-curve / P-256). |
+| Persistent state & sessions | `host.storage.{get,set,remove}` & `host.cookies.{get,set,clear}` | `host.storage` supports TTL (128 keys / 256 KiB); `host.cookies` syncs with the domain-scoped plugin jar. |
+| HTML / XPath / legacy charsets | `host.html.{select,first,xpath,blocks}` & `host.charset.{encodeComponent,encodeForm}` | Static HTML snapshots (`node.attrs.*`) and UTF-8 / GBK / GB18030 / Latin-1 encoding. |
+| Concurrency & rate control on mobile | `host.sleep(ms)` + bounded `Promise.all` | Keep mobile-friendly concurrency (e.g. 4–6) instead of desktop thread pools. |
 
 ---
 

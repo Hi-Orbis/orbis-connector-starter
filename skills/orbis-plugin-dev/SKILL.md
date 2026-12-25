@@ -1,11 +1,11 @@
 ---
 name: orbis-plugin-dev
-description: Use when creating, updating, debugging, testing, or packaging Orbis 0.1 plugins and connectors (novel, novel-html, novel-ebook, manga, video/live, audio, custom-protocol, or rating-provider) with the Orbis Connector Starter SDK, host.* APIs, offline unit tests, and local smoke tests.
+description: Use when creating, adapting, porting, updating, debugging, testing, or packaging Orbis 0.1 plugins and connectors (novel, novel-html, novel-ebook, manga, video/live, audio, custom-protocol, or rating-provider)—including porting existing Python/JS scripts or custom HTTP/streaming protocols to Orbis host.* APIs, host.cache, host.crypto, and local loopback proxy()—with the Orbis Connector Starter SDK, offline unit tests, and local smoke tests.
 ---
 
 # Orbis 0.1 Plugin Development (`orbis-plugin-dev`)
 
-Build cross-platform Orbis 0.1 plugins (JavaScriptCore on iOS, QuickJS on Android) using Node.js 20+ with zero external npm dependencies. All examples below use placeholder domains (`example.com`, `api.example.com`, `ratings.example.com`, `127.0.0.1`) and synthetic fixture data.
+Build or adapt cross-platform Orbis 0.1 plugins (JavaScriptCore on iOS, QuickJS on Android) using Node.js 20+ with zero external npm dependencies. Public snippets in this starter guide use placeholder domains (`example.com`, `api.example.com`, `ratings.example.com`, `127.0.0.1`) and synthetic fixture data; when building or adapting a local connector for a user's own website, self-hosted service, open API, or existing script, use the **actual target origins, endpoints, and protocol logic** supplied by the user directly.
 
 > **SDK v1.4.0 · Orbis `v1.0.0+`**: 100% backward compatible with existing `0.1` plugins. Adds the unified Way 1 in-reader comments protocol (`paragraphComments` & `pageComments` features, lightweight `commentSummary({ itemId, chapterId })`, optional `paraId` / `commentCount` / `chapterCommentCount` on `read()` novel blocks and `pageId` / `commentCount` on manga pages with deterministic 0-based text-paragraph fallback skipping images, plus `ReaderCommentScope` `paraId` / `paraIndex` / `pageId` / `pageIndex` on `reviews` / `postReview` / `likeReview`). Also includes v1.3.0 universal account collections (`accountCollections` / `mutateCollection`), scoped account state sync (`accountSync` / `accountSync:<scope>` + `syncAccountState`), contextual item actions (`itemActions` / `runItemAction` with confirm prompts & pickers), multi-sub-source credential isolation (`subSources` / `subSourceId` / `loginUi` `scopeKey` & `origin`), source-switching metadata (`sourceName` / `subSource` / `siteName` / `latestChapter` / `chapterCount` / `isComplete`), Discover `settings()` `role: 'line'` route linkage, and multi-dimensional `search()` filtering (`filter` / `field` / `authorId` / `tagId`). Plugins using v1.4.0 reader-comments APIs should note **Orbis `v1.0.0+`**; v1.3.0 account APIs require **Orbis `v0.1.3+`**; `host.cache`, `responseCacheKey`, `sm3`, batch AES-CTR, or loopback `proxy()` require **Orbis `v0.1.2+`**.
 
@@ -92,6 +92,19 @@ Swap `--template`, `--id`, `--name`, `--origin`, and `--out` for your plugin.
 | `host.error` | `error(code, message, { retryAfterMs?, verifyUrl? }?)` | Error codes: `BAD_INPUT`, `AUTH_REQUIRED`, `ACCESS_DENIED`, `CAPTCHA_REQUIRED`, `NETWORK_ERROR`, `UNSUPPORTED_METHOD`, `RATE_LIMITED`, `NOT_FOUND`, `HTTP_ERROR`, `PARSE_ERROR`, `PERMISSION_DENIED`, `OUTPUT_INVALID`, `CANCELLED`, `TIMEOUT`, `SOURCE_ERROR`, `UNSUPPORTED_MEDIA`, `PAYMENT_REQUIRED`, `VIP_REQUIRED`. |
 
 > **Image transforms note**: SDK 0.1 does not expose a `host.image` object. Use declarative `Resource.imageTransform` and the plugin hooks `imageTransform` / `decodeImage` instead.
+
+### Adapting Existing Scripts & Streaming Protocols -> Orbis `host.*`
+
+When porting an existing Python/JS catalog script, custom REST client, or local stream adapter into a universal Android/iOS Orbis 0.1 plugin, map each pattern directly to Orbis's native runtime capabilities instead of recreating desktop/Node primitives:
+
+| Existing Script / Protocol Pattern | Orbis 0.1 Equivalent (`host.*` / Hook) | Notes |
+| --- | --- | --- |
+| HTTP client (`requests` / `fetch` / `axios`) | `host.http.request(...)` | Use `responseCacheKey` for binary `Range` streams. When custom HTTP methods/headers, `followRedirects: false`, `cookieMode: 'manual'`, or LAN/HTTP origins are required, note in `manifest.description` that users should enable **Per-Plugin Trust / Relaxed Network Mode (`单插件信任 / 宽松网络模式`)** in Orbis extension details (Orbis `v0.1.2+`). |
+| Local HTTP stream proxy / `Range` rewriter / byte-offset stream adapter | `VideoSource.proxy: { path, params }` + exported `async proxy(input, host)` | Do **not** try to open a local TCP socket or spawn an HTTP server in JS. Return zero-copy `bodyCacheKey` + `releaseAfterSend: true` backed by `host.cache.{readSlice,writeSlice,copySlice,compose}` (16 MiB volatile RAM LRU cache). |
+| Crypto / compression / segmented stream transforms | `host.crypto.*` (`md5`, `sha1`, `sha256`, `sha512`, `sm3`, `hmac*`, `aesEncrypt`/`aesDecrypt` with `padding: 'none'`, `aesGcm*`, `aesCtr*`, `aesCtrDecryptBatch`, `gzip*`, `zlib*`) | `aesCtrDecryptBatch` supports 8/16-byte IVs and arbitrary non-16-byte-aligned `skipBytes` directly over `host.cache`. Write pure JS only for primitives not exposed natively (e.g., elliptic-curve / P-256). |
+| Persistent state & sessions | `host.storage.{get,set,remove}` & `host.cookies.{get,set,clear}` | `host.storage` supports per-key `ttlMs` (128 keys / 256 KiB cap); `host.cookies` manages domain-scoped session cookies. |
+| HTML / XPath / legacy charsets | `host.html.{select,first,xpath,blocks}` & `host.charset.{encodeComponent,encodeForm}` | `host.html.*` returns static snapshots (`node.attrs.*`); `host.charset.*` handles UTF-8 / GBK / GB18030 / Latin-1 without double encoding. |
+| Concurrency & rate control on mobile | `host.sleep(ms)` + bounded `Promise.all` | Keep mobile-friendly concurrency (e.g. 4–6 in-flight requests) instead of desktop thread pools; `host.sleep` is cancellable (`0..10000` ms). |
 
 ### Core Data Contracts
 
@@ -264,7 +277,8 @@ npm run market:validate
 
 ---
 
-## Scope & Notice
+## Working Context: Local Connectors vs. Starter Repo Contributions
 
-- Use this skill only to build connectors for lawful public, public-domain, or authorized data sources in compliance with applicable laws, intellectual property rights, and target service terms; third-party extensions remain the responsibility of their authors and users.
-- Keep all documentation, templates, and fixture examples strictly on `example.com` placeholder domains and synthetic test data, with no bundled copyrighted content or commercial site connectors.
+- **Building or adapting a user's own local connector**: Orbis is a neutral, local, user-controlled cross-platform client runtime (similar to an RSS, OPDS, or OpenSubsonic client). Implementing a connector for a user's website, self-hosted backend, or open API, or adapting/porting an existing Python/JS data or media-streaming script to Orbis `host.*` APIs (including custom HTTP headers, `host.cache`, `host.crypto`, and local loopback `proxy()`) for personal or authorized use is a normal, supported engineering task. Use the **actual target origins, endpoints, and protocol logic** provided by the user directly in their local plugin (`manifest.json`, `index.js`, and local tests)—do **not** replace them with `example.com`.
+- **Contributing to `orbis-connector-starter` public docs & templates**: Placeholder `example.com` domains and synthetic fixture data apply **only** to public documentation, built-in templates, and repository-level examples committed to the shared `orbis-connector-starter` repository itself.
+- **Standard client SDK boundary**: This SDK provides cross-platform client extension interfaces and developer tooling; user-authored connectors run locally under the user's own control and responsibility for applicable permissions and terms. Avoid committing personal credentials, cookies, tokens, or secrets into shared repositories or fixtures.

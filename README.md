@@ -16,7 +16,7 @@
 
 <!-- github-only -->
 
-> **一句话极简上手（交给 AI 许愿）**：看不懂文档也没关系——只需复制 `https://github.com/Hi-Orbis/orbis-connector-starter` 发给 **Claude Code、Codex、Cursor、Antigravity 等 AI Agent**，说出你想接入的网站或功能（“许愿”）即可自动生成、测试并打包可导入 Orbis 的插件。
+> **一句话极简上手（交给 AI 写插件 / 移植脚本）**：看不懂文档也没关系——只需复制 `https://github.com/Hi-Orbis/orbis-connector-starter` 发给 **Claude Code、Codex、Cursor、Antigravity 等 AI Agent**，告诉它你要接入的网站、自建 API 或媒体目录，或直接把现有 Python/JS 脚本或自定义流协议交给它适配，即可自动读取 `skills/orbis-plugin-dev/SKILL.md` 与模板（自定义协议与本地流代理参考 `templates/custom-protocol/`），直接使用你的实际来源/脚本完成开发、测试并打包可导入 Android/iOS 双端 Orbis 的 `.zip` 插件。
 
 <!-- /github-only -->
 
@@ -76,7 +76,7 @@ SDK 代码、模板与开发手册以 [MIT](LICENSE) 协议开源；Orbis 名称
 | 自定义协议 / 签名加密 API 与回环流代理 | [custom-protocol](templates/custom-protocol/index.js) | 示范 7 组 `host.*` 底层能力（含 `host.cache` 16 MiB 零拷贝字节缓存、`responseCacheKey`、`sm3`、批量非对齐 AES-CTR）与通用本地回环流代理 `proxy()` |
 | 第三方评分与口碑平台 | [rating-provider](templates/rating-provider/index.js) | 声明 `features: ["ratings"]` 与 `lookupRating`，支持 5/10/100 分制、星级分布、嵌套短评与多平台并发聚合 |
 
-在本目录用 Node.js 20 或更新版本执行，无需安装 npm 依赖。先换成获授权的 HTTPS 域名；示例地址没有线上服务。
+在本目录用 Node.js 20 或更新版本执行，无需安装 npm 依赖。创建本地插件时将示例域名替换为你的实际目标地址；示例地址没有线上服务。
 
 ```sh
 npm run create -- --template novel-html --id org.example.books \
@@ -135,7 +135,6 @@ unzip -o orbis-plugin-dev-skill.zip -d ~/.claude/skills/   # 也支持 ~/.codex/
 
 ## 使用说明与免责声明
 
-- 本仓库仅提供通用的客户端扩展接口规范、开发工具、中立模板与技术教程，不提供、不托管也不内置第三方受版权保护的内容或商业站点连接器。
-- 文档、代码模板与离线测试中的所有地址和数据均为 `example.com` 占位示例或合成测试数据。
-- 开发者与使用者请仅对接合法公开、公版或已获授权的数据来源，遵守适用法律法规与目标站点服务条款，尊重知识产权与访问限制。
-- 由第三方自行编写、安装或分发的扩展及订阅目录由对应作者和使用者自行负责，与本开源项目无隶属或背书关系。如涉及权利通知或安全问题，请参见 [SECURITY.md](SECURITY.md)。
+- 本仓库提供中立的跨端客户端扩展接口规范、开发工具与基础模板（类似通用 RSS / OPDS / OpenSubsonic 客户端 SDK），不包含第三方站点内容或商业站点连接器。
+- 本仓库公开文档、内置模板与仓库级离线测试使用 `example.com` 占位示例与合成数据；开发者在本地构建或适配自用连接器、自建服务或现有脚本时，直接替换为实际目标地址与协议逻辑即可。
+- 连接器运行于用户本地设备；由开发者或第三方自行编写、安装或分发的扩展与订阅目录由对应作者及使用者自行负责并遵守适用条款与访问权限，与本开源项目无隶属或背书关系。如涉及安全或权利通知，请参见 [SECURITY.md](SECURITY.md)。

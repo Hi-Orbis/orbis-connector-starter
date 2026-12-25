@@ -1054,6 +1054,19 @@ export const accountAndSubSourceExample = {
 };
 ```
 
+### Adapting existing scripts and streaming protocols → Orbis `host.*`
+
+When porting an existing Python/JS catalog script, custom HTTP client, or local stream adapter into a cross-platform Android/iOS Orbis 0.1 plugin, map each piece directly onto Orbis's native host capabilities instead of relying on Node/browser globals or external packages:
+
+| Existing script / protocol pattern | Orbis 0.1 native equivalent | Porting notes & bounds |
+| --- | --- | --- |
+| HTTP client (`requests` / `fetch` / `axios`) | `host.http.request(...)` | Use `responseCacheKey` for binary `Range` streams; when custom methods/headers, `followRedirects: false`, `cookieMode: 'manual'`, or LAN/HTTP origins are required, note in `manifest.description` that users should enable **Per-Plugin Trust / Relaxed Network Mode** in Orbis extension details (Orbis `v0.1.2+`) |
+| Local HTTP stream proxy / `Range` rewriter / byte-offset stream adapter | `VideoSource.proxy: { path, params }` + exported `async proxy(input, host)` | Do **not** try to open a local TCP socket or spawn an HTTP server in JS; return zero-copy `bodyCacheKey` + `releaseAfterSend: true` backed by `host.cache.{readSlice,writeSlice,copySlice,compose}` (16 MiB volatile RAM LRU cache) |
+| Crypto / compression / segmented stream transforms | `host.crypto.*` (`md5`, `sha1`, `sha256`, `sha512`, `sm3`, `hmac*`, `aesEncrypt`/`aesDecrypt` with `padding: 'none'`, `aesGcm*`, `aesCtr*`, `aesCtrDecryptBatch`, `gzip*`, `zlib*`) | `aesCtrDecryptBatch` supports 8/16-byte IVs and arbitrary non-16-byte-aligned `skipBytes` directly over `host.cache`; write pure JS only for primitives not exposed natively (e.g., elliptic-curve / P-256) |
+| Persistent state & sessions | `host.storage.{get,set,remove}` & `host.cookies.{get,set,clear}` | `host.storage` supports `ttlMs` expiration (128 keys / 256 KiB); `host.cookies` manages domain-scoped session cookies |
+| HTML / XPath / legacy charsets | `host.html.{select,first,xpath,blocks}` & `host.charset.{encodeComponent,encodeForm}` | Static snapshots (`node.attrs.*`) and UTF-8 / GBK / GB18030 / Latin-1 encoding |
+| Concurrency & rate control on mobile | `host.sleep(ms)` + bounded `Promise.all` | Keep mobile-friendly concurrency (e.g. 4–6 in-flight requests) instead of desktop thread pools |
+
 <a id="ratings"></a>
 
 ## 12. Universal multi-platform ratings and reviews plugins (`features: ["ratings"]`)

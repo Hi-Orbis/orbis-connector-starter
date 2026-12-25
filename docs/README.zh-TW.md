@@ -16,7 +16,7 @@
 
 <!-- github-only -->
 
-> **一句話極簡上手（交給 AI 許願）**：看不懂文件也沒關係——只需複製 `https://github.com/Hi-Orbis/orbis-connector-starter` 傳給 **Claude Code、Codex、Cursor、Antigravity 等 AI Agent**，說出你想串接的網站或功能（「許願」）即可自動產生、測試並打包可匯入 Orbis 的外掛。
+> **一句話極簡上手（交給 AI 寫外掛／移植腳本）**：看不懂文件也沒關係——只需複製 `https://github.com/Hi-Orbis/orbis-connector-starter` 傳給 **Claude Code、Codex、Cursor、Antigravity 等 AI Agent**，告訴它你要串接的網站、自架 API 或媒體目錄，或直接將現有 Python/JS 腳本或自訂串流協定交給它適配，即可自動閱讀 `skills/orbis-plugin-dev/SKILL.md` 與範本（自訂協定與本機串流代理參考 `templates/custom-protocol/`），直接使用你的實際來源／腳本完成開發、測試並打包可匯入 Android/iOS 雙端 Orbis 的 `.zip` 外掛。
 
 <!-- /github-only -->
 
@@ -76,7 +76,7 @@ SDK 程式碼、範本與開發手冊以 [MIT](../LICENSE) 授權條款開源；
 | 自訂協定 / 簽章加密 API 與回環串流代理 | [custom-protocol](../templates/custom-protocol/index.js) | 示範 7 組 `host.*` 底層能力（含 `host.cache` 16 MiB 零拷貝位元組快取、`responseCacheKey`、`sm3`、批次非對齊 AES-CTR）與通用本機回環串流代理 `proxy()` |
 | 第三方評分與口碑平台 | [rating-provider](../templates/rating-provider/index.js) | 宣告 `features: ["ratings"]` 與 `lookupRating`，支援 5/10/100 分制、星級分布、巢狀短評與多平台並行彙整 |
 
-在這個目錄用 Node.js 20 或更新版本執行，無需安裝 npm 依賴。先換成獲授權的 HTTPS 網域；範例網址沒有線上服務。
+在這個目錄用 Node.js 20 或更新版本執行，無需安裝 npm 依賴。建立本機外掛時將範例網域替換為你的實際目標位址；範例網址沒有線上服務。
 
 ```sh
 npm run create -- --template novel-html --id org.example.books \
@@ -135,7 +135,6 @@ unzip -o orbis-plugin-dev-skill.zip -d ~/.claude/skills/   # 亦支援 ~/.codex/
 
 ## 使用說明與免責聲明
 
-- 本儲存庫僅提供通用的用戶端擴充介面規範、開發工具、中立範本與技術教學，不提供、不託管亦不內建第三方受著作權保護的內容或商業站點連接器。
-- 文件、程式碼範本與離線測試中的所有網址與資料均為 `example.com` 預留範例或合成測試資料。
-- 開發者與使用者請僅對接合法公開、公版或已獲授權的資料來源，遵守適用法律法規與目標站點服務條款，尊重智慧財產權與存取限制。
-- 由第三方自行撰寫、安裝或散布的擴充與訂閱目錄由對應作者及使用者自行負責，與本開源專案無隸屬或背書關係。如涉及權利通知或安全問題，請參閱 [SECURITY.md](../SECURITY.md)。
+- 本儲存庫提供中立的跨端用戶端擴充介面規範、開發工具與基礎範本（類似通用 RSS / OPDS / OpenSubsonic 用戶端 SDK），不包含第三方站點內容或商業站點連接器。
+- 本儲存庫公開文件、內建範本與儲存庫級離線測試使用 `example.com` 預留範例與合成資料；開發者在本機建置或適配自用連接器、自架服務或現有腳本時，直接替換為實際目標位址與協定邏輯即可。
+- 連接器執行於使用者本機裝置；由開發者或第三方自行撰寫、安裝或散布的擴充與訂閱目錄由對應作者及使用者自行負責並遵守適用條款與存取權限，與本開源專案無隸屬或背書關係。如涉及安全或權利通知，請參閱 [SECURITY.md](../SECURITY.md)。

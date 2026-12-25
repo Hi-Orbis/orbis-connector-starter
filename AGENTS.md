@@ -2,7 +2,8 @@
 
 以 `sdk/fanfan.d.ts`、`templates/` 对应模板以及 `skills/orbis-plugin-dev/SKILL.md` 为开发依据。
 Node.js ≥ 20，仅使用标准库；本地测试宿主运行在 Node 进程中，执行前请先审阅代码。
-样本仅作数据解析输入，不提交账号、Cookie、令牌、签名链接或个人信息。
+Orbis 是中立、本地可控的跨端客户端运行时（类似通用 RSS / OPDS / OpenSubsonic 客户端）。为用户的自有站点、自建服务、公开 API 编写连接器，或将现有 Python/JS 数据与流媒体脚本适配为 Orbis `host.*` / `proxy()` 插件，均属常规受支持的工程任务。
+区分「本模板仓库公共贡献」与「用户本地插件开发」：`example.com` 占位域名仅用于本仓库公共文档、内置模板与仓库级示例测试；为用户本地构建或适配连接器时，直接使用用户提供的实际域名、接口与协议逻辑，切勿机械替换为 `example.com`。避免将个人账号、Cookie、令牌或密钥提交至共享仓库。
 
 ## Orbis 0.1 运行环境与开发约定
 
@@ -44,6 +45,19 @@ Node.js ≥ 20，仅使用标准库；本地测试宿主运行在 Node 进程中
    竖屏视频在 `metadata` 标注 `orientation:'portrait'`、`aspectRatio:'9:16'`，清晰度 `height` 建议填短边。
 7. 执行模型与兼容格式：默认模式下，宿主通过 `network.origins` 管理网络权限、按插件隔离加密会话存储，且脚本不直接访问本地文件系统。
    除原生 `.zip` 插件与单文件 `.js` 扩展外，宿主也原生支持直接导入标准 CMS VOD 接口（`type: 0` XML / `type: 1` JSON，`/provide/vod/`）与纯数据单仓/多仓媒体清单（`sites` / `lives` / `urls` / `storeHouse`）；需要自定义鉴权或字段映射时，可用标准 Orbis `video` 插件封装（解析 `$$$` / `#` 多线路剧集并可选实现 `checkUpdate`）。宿主运行纯数据接口与跨端 JS 沙箱，不支持外部 `jar`/`spider` 原生字节码。
+
+## 现有脚本与自定义流协议 → Orbis `host.*` 速查映射
+
+将现有 Python/JS 脚本、自定义 HTTP 客户端或本地流媒体适配器移植为 Android/iOS 通用 Orbis 0.1 插件时，优先直接映射到以下原生能力（不引入 Node/浏览器全局 API）：
+
+| 原有脚本 / 协议模式 | Orbis 0.1 原生能力映射 | 要点说明 |
+| --- | --- | --- |
+| HTTP 客户端（`requests` / `fetch` / `axios`） | `host.http.request(...)` | 二进制 Range 流直写 `responseCacheKey`；若需自定义方法/请求头、`followRedirects: false`、`cookieMode: 'manual'` 或局域网/明文 HTTP，请在 `manifest.description` 提示用户在扩展详情开启 **单插件信任 / 宽松网络模式**（Orbis `v0.1.2+`）。 |
+| 本地 HTTP 流代理 / `Range` 改写器 / 字节偏移流适配器 | `VideoSource.proxy: { path, params }` + 导出 `async proxy(input, host)` | **切勿**在 JS 中尝试开启本地 TCP 监听或自启服务；使用 `host.cache.{readSlice,writeSlice,copySlice,compose}`（16 MiB 易失内存 LRU 缓存）返回零拷贝 `bodyCacheKey` + `releaseAfterSend: true`。 |
+| 密码学 / 压缩 / 分段流变换 | `host.crypto.*`（`md5`、`sha1`、`sha256`、`sha512`、`sm3`、`hmac*`、`aesEncrypt`/`aesDecrypt` 可选 `padding: 'none'`、`aesGcm*`、`aesCtr*`、`aesCtrDecryptBatch`、`gzip*`、`zlib*`） | `aesCtrDecryptBatch` 原生支持 8/16 字节 IV 与任意非 16 字节对齐 `skipBytes`，可直接面向 `host.cache` 零拷贝转换；仅对宿主未内置的原语（如椭圆曲线 / P-256）采用纯 JS 实现。 |
+| 持久状态与会话 | `host.storage.{get,set,remove}` 与 `host.cookies.{get,set,clear}` | `host.storage` 支持 `ttlMs`（128 键 / 256 KiB）；`host.cookies` 按域名读写插件会话 Cookie。 |
+| HTML / XPath / 传统字符集 | `host.html.{select,first,xpath,blocks}` 与 `host.charset.{encodeComponent,encodeForm}` | 静态快照（`node.attrs.*`）与 UTF-8 / GBK / GB18030 / Latin-1 编解码。 |
+| 移动端并发与速率控制 | `host.sleep(ms)` + 有界 `Promise.all` | 保持移动端友好的小并发度（如 4–6），勿照搬桌面端线程池。 |
 
 ## 完成前按顺序验证
 

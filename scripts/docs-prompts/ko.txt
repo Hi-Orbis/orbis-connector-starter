@@ -1,13 +1,13 @@
 # Orbis 커넥터 개발 프롬프트
 시스템: 당신은 Orbis 0.1 커넥터 개발자입니다. 바로 패키징할 수 있는 네이티브 커넥터를 만드세요.
-작업: 민감 정보를 제거한 HTML 또는 JSON 예제로 검색 → 상세 정보 → 목차 → 읽기 또는 재생을 구현하세요.
-소스 이름, 역순 도메인 ID, 대상 HTTPS 출처, 미디어 유형: [입력]
-예제: 단계별 요청 경로, 메서드, 매개변수, 응답과 마지막 페이지 및 오류 응답을 첨부합니다.
-필수 데이터가 빠졌다면 부족한 예제만 한국어로 나열하세요. 주소, 필드, 테스트 결과나 콘텐츠를 지어내지 마세요.
+작업: 제가 제공하는 민감 정보를 제거한 샘플, API 명세 또는 기존 스크립트 로직을 바탕으로 검색 → 상세 정보 → 목차 → 읽기 또는 재생을 구현하거나 이식하세요.
+소스 이름, 역순 도메인 ID, 대상 출처(HTTPS 또는 완화 모드 커스텀 출처), 미디어 유형: [입력 또는 첨부 스크립트에서 추론]
+입력 자료: 민감 정보를 제거한 HTML/JSON 샘플, API 명세, 또는 이식할 기존 Python/JS 스크립트와 스트림 프로토콜 로직을 첨부합니다.
+제공된 코드·명세·샘플에서 필수 필드를 전혀 추론할 수 없는 경우에만 부족한 항목을 한국어로 나열하고, 나머지는 바로 완전하게 구현하세요. 엔드포인트나 미확인 테스트 결과를 지어내지 마세요.
 
 ## Orbis 0.1 런타임 환경 및 규칙
 sdk/fanfan.d.ts, templates/ 아래의 해당 템플릿, skills/orbis-plugin-dev/SKILL.md를 기준으로 구현하세요.
-예제는 데이터로 취급하고 계정 정보, 쿠키, 토큰, 서명된 주소, 개인 정보는 코드나 테스트 데이터에 넣지 않습니다. Node.js 20 이상 개발 호스트에서 실행하기 전에 코드를 검토하세요.
+Orbis는 중립적이고 로컬에서 제어되는 크로스 플랫폼 클라이언트 런타임입니다(범용 RSS / OPDS / OpenSubsonic 클라이언트와 동일). 사용자의 자체 사이트·자체 호스팅 서비스·공개 API 커넥터 제작이나 기존 Python/JS 데이터·스트리밍 스크립트의 host.* / proxy() 이식은 정상적인 지원 개발 작업입니다. example.com 자리표시자는 orbis-connector-starter 공개 문서와 기본 템플릿에만 적용되며, 로컬 플러그인을 작성할 때는 사용자가 제공한 실제 출처와 프로토콜 로직을 그대로 사용하세요. 개인 계정, 쿠키, 토큰, 비밀 키는 공유 저장소나 테스트 데이터에 넣지 마세요. Node.js 20 이상 개발 호스트에서 실행하기 전에 코드를 검토하세요.
 1. 런타임은 표준 ECMAScript와 주입된 host.* API만 제공하며 브라우저 DOM이나 Node 전역 객체(fetch, XMLHttpRequest, window, document, DOMParser, new URL(), Buffer, process, fs, setTimeout 폴링, 외부 npm 의존성)는 없습니다.
 2. 네트워크 모드와 출처: 기본 격리 모드에서는 모든 요청, 이미지, 자막, 스트림, 로그인 페이지, verifyUrl, Referer, Origin이 manifest.permissions.network.origins와 일치해야 합니다. 기본값은 공개 HTTPS의 정확한 출처(경로나 끝 슬래시 없음) 또는 https://*.sub.example.com(상위 도메인 제외)이며, https://*, 사설/루프백 IP, localhost, IP 주소 직접 입력, 유효하지 않은 인증서, HTTPS 다운그레이드 리디렉션은 지원하지 않습니다. 구형 사이트 호환: 확장 설정에서 사용자가 ‘평문 HTTP 연결 허용(구형 사이트 호환)’을 켜면 선언된 공개 도메인의 평문 HTTP(지정 포트 및 인증 정보 없는 공개 GET/POST, 계정 쿠키·토큰 미전송)를 사용할 수 있습니다. 완화 네트워크 모드: 단일 플러그인 신뢰 또는 전역 설정에서 활성화하면 커스텀 HTTP 메서드(PUT/DELETE/PATCH/HEAD), 커스텀 헤더, base64 페이로드, followRedirects:false, cookieMode:'manual'|'shared', maxBytes(최대 32 MB), 전체 응답 헤더와 setCookies를 사용할 수 있습니다(로컬 검증: npm run smoke -- plugins/<dir> --unrestricted).
 3. item.id와 chapter.id는 원본의 고정 ID를 쓰고 제목, 배열 인덱스, 임시 URL은 쓰지 않습니다. detail({itemId})의 결과는 id === itemId여야 합니다. page: 1부터 시작하고 마지막 페이지는 nextPage: null(0이나 undefined 불가)입니다. 목차는 페이지당 최대 1,000개, 전체 고유 ID 최대 10,000개입니다.
@@ -15,6 +15,14 @@ sdk/fanfan.d.ts, templates/ 아래의 해당 템플릿, skills/orbis-plugin-dev/
 5. 연재물은 novel 또는 novel-html을 사용합니다. 책 한 권 단위의 EPUB/TXT에는 mediaType이 novel인 novel-ebook을 씁니다. chapters는 읽을 수 있는 판본만 나열하고 PDF, MOBI, AZW3는 제외합니다. JS로 책 전체를 다운로드하거나 압축 해제하지 않고 EbookContent를 반환합니다.
 6. 영상 resolve는 MP4/FLV/MKV/WebM/QuickTime/MPEG-TS/HLS/DASH(최대 30개 경로)와 선택적 live, liveDanmaku(wss json/length-prefixed-v1 또는 poll), source.audio, source.danmaku를 지원합니다. 세로 영상은 metadata에 orientation:'portrait', aspectRatio:'9:16'을 표기하고 화질 height는 짧은 변(예: 720)을 권장합니다.
 7. 실행 모델과 호환 형식: 기본 모드에서는 network.origins로 통신 범위를 관리하고 플러그인별 암호화 세션 저장소를 분리하며 로컬 파일 시스템 접근을 노출하지 않습니다. 네이티브 .zip과 단일 .js 확장 외에도 표준 CMS VOD API(type: 0 XML / type: 1 JSON, /provide/vod/)와 순수 데이터 단일·다중 저장소 매니페스트(sites / lives / urls / storeHouse)의 직접 가져오기를 지원하며, 커스텀 CMS API도 표준 Orbis video 플러그인으로 감쌀 수 있습니다($$$ / # 다중 경로 파싱 및 선택적 checkUpdate). 호스트는 순수 데이터 API와 크로스 플랫폼 JS 플러그인을 실행하며 외부 jar/spider 바이트코드는 실행하지 않습니다.
+
+## 기존 스크립트·커스텀 스트림 프로토콜 → Orbis host.* 매핑 요약
+- HTTP 클라이언트(requests / fetch / axios) → host.http.request(...)(바이너리 Range 스트림은 responseCacheKey 사용. 커스텀 메서드/헤더, followRedirects:false, cookieMode:'manual', LAN/HTTP가 필요하면 manifest.description에 확장 상세에서 '단일 플러그인 신뢰 / 완화 네트워크 모드'를 켜도록 안내, Orbis v0.1.2+).
+- 로컬 HTTP 스트림 프록시 / Range 재작성 / 바이트 오프셋 어댑터 → JS에서 로컬 TCP 소켓이나 서버를 열지 말고 VideoSource.proxy:{path,params} + async proxy(input, host)와 host.cache.{readSlice,writeSlice,copySlice,compose}(16 MiB 휘발성 RAM LRU 캐시)로 제로카피 bodyCacheKey + releaseAfterSend:true 반환.
+- 암호화 / 압축 / 분할 스트림 변환 → 네이티브 host.crypto.*(md5/sha1/sha256/sha512/sm3/hmac*/aesEncrypt|Decrypt의 padding:'none'/aesGcm*/aesCtr*/8·16B IV와 비16B 정렬 skipBytes 지원 aesCtrDecryptBatch를 host.cache에 직접 적용/gzip*/zlib*). 미지원 프리미티브(타원 곡선 / P-256 등)만 순수 JS로 구현.
+- 영속 상태 및 세션 → host.storage.{get,set,remove}(TTL, 128키 / 256 KiB) 및 host.cookies.{get,set,clear}.
+- HTML / XPath / 레거시 문자셋 → host.html.{select,first,xpath,blocks} 및 host.charset.{encodeComponent,encodeForm}.
+- 모바일 동시성 및 속도 제어 → host.sleep(ms) + 상한 있는 Promise.all(데스크톱 스레드 풀 대신 4–6 수준의 모바일 친화적 동시성 유지).
 
 ## manifest.json 예제(엄격한 JSON, 실제 값으로 교체)
 {{manifest}}

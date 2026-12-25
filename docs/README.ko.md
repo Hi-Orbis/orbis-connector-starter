@@ -16,7 +16,7 @@
 
 <!-- github-only -->
 
-> **AI 한 문장 빠른 시작**: 문서를 처음부터 다 읽지 않아도 괜찮습니다. `https://github.com/Hi-Orbis/orbis-connector-starter` 링크를 **Claude Code, Codex, Cursor, Antigravity 같은 AI Agent**에 보내고 연결하고 싶은 사이트나 기능만 말하면, Orbis에 바로 가져올 수 있는 플러그인을 자동으로 생성·테스트·패키징해 줍니다.
+> **AI 한 문장 빠른 시작 (신규 제작 · 스크립트 이식)**: 문서를 처음부터 다 읽지 않아도 괜찮습니다. `https://github.com/Hi-Orbis/orbis-connector-starter` 링크를 **Claude Code, Codex, Cursor, Antigravity 같은 AI Agent**에 보내고 연결할 사이트·자체 호스팅 API·미디어 카탈로그를 말하거나 기존 Python/JS 스크립트·커스텀 스트림 프로토콜 이식을 맡기면, `skills/orbis-plugin-dev/SKILL.md`와 템플릿(커스텀 프로토콜 및 로컬 스트림 프록시는 `templates/custom-protocol/` 참고)을 바탕으로 실제 대상 소스/스크립트를 그대로 적용해 Android/iOS 공용 Orbis 0.1 `.zip` 플러그인을 자동으로 개발·테스트·패키징해 줍니다.
 
 <!-- /github-only -->
 
@@ -76,7 +76,7 @@ SDK 코드, 템플릿 및 개발자 가이드는 [MIT 라이선스](../LICENSE)�
 | 커스텀 프로토콜 / 서명·암호화 API 및 루프백 스트림 프록시 | [custom-protocol](../templates/custom-protocol/index.js) | 7개 `host.*` 기본 API(`host.cache` 16 MiB 제로카피 바이트 캐시, `responseCacheKey`, `sm3`, 배치 비정렬 AES-CTR)와 범용 루프백 `proxy()` 시연 |
 | 외부 평점·리뷰 플랫폼 | [rating-provider](../templates/rating-provider/index.js) | `features: ["ratings"]` 및 `lookupRating` 선언으로 5/10/100점제, 별점 분포, 중첩 답글 리뷰, 다중 플랫폼 병렬 집계 지원 |
 
-저장소 루트에서 Node.js 20 이상으로 실행하세요. npm 패키지를 따로 설치할 필요가 없습니다. 예제 주소에서는 실제 서비스를 제공하지 않으므로 권한을 받은 HTTPS 출처로 바꿉니다.
+저장소 루트에서 Node.js 20 이상으로 실행하세요. npm 패키지를 따로 설치할 필요가 없습니다. 로컬 플러그인을 만들 때는 예제 도메인을 실제 대상 출처로 바꿔 사용하세요(예제 주소에는 실제 서비스가 없습니다).
 
 ```sh
 npm run create -- --template novel-html --id org.example.books \
@@ -135,7 +135,6 @@ unzip -o orbis-plugin-dev-skill.zip -d ~/.claude/skills/   # ~/.codex/skills/, .
 
 ## 이용 안내 및 면책 고지
 
-- 이 저장소는 범용 클라이언트 확장 인터페이스 명세, 개발 도구, 중립 템플릿 및 기술 문서만 제공합니다. 제3자의 저작권 보호 콘텐츠나 상업 사이트용 커넥터를 제공, 호스팅 또는 내장하지 않습니다.
-- 문서, 템플릿 및 오프라인 테스트에 포함된 모든 주소와 데이터는 `example.com` 자리표시자 예제 또는 합성 테스트 데이터입니다.
-- 개발자와 사용자는 적법하게 공개된 소스, 퍼블릭 도메인 또는 권한을 부여받은 데이터 소스에만 연결하고, 관련 법령과 대상 서비스 약관을 준수하며 지식재산권과 접근 제한을 존중해야 합니다.
-- 제3자가 직접 작성, 설치 또는 배포하는 확장 기능과 구독 목록에 대한 책임은 해당 작성자와 사용자에게 있으며, 이 오픈소스 프로젝트와의 제휴나 보증을 의미하지 않습니다. 권리 침해 신고 및 보안 문의는 [SECURITY.md](../SECURITY.md)를 참고하세요.
+- 이 저장소는 중립적인 크로스 플랫폼 클라이언트 확장 인터페이스 명세, 개발 도구 및 기본 템플릿을 제공합니다(범용 RSS / OPDS / OpenSubsonic 클라이언트 SDK와 같은 성격입니다). 제3자 사이트 콘텐츠나 상업 사이트용 커넥터를 호스팅하거나 내장하지 않습니다.
+- 이 스타터 저장소의 공개 문서, 기본 템플릿 및 저장소 테스트에는 `example.com` 자리표시자와 합성 테스트 데이터를 사용합니다. 로컬에서 자신의 서비스, 자체 호스팅 API 또는 기존 스크립트용 커넥터를 개발·이식할 때는 실제 대상 출처와 프로토콜 로직을 그대로 적용하세요.
+- 커넥터는 사용자의 로컬 기기에서 실행됩니다. 개발자나 제3자가 직접 작성·설치·배포하는 확장 기능과 구독 목록은 각 작성자와 사용자의 책임 아래 관련 약관과 접근 권한을 준수해 관리하며, 이 오픈소스 프로젝트와의 제휴나 보증을 의미하지 않습니다. 보안 및 권리 관련 문의는 [SECURITY.md](../SECURITY.md)를 참고하세요.

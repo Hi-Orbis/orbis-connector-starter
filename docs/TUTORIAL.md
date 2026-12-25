@@ -1056,6 +1056,19 @@ export const accountAndSubSourceExample = {
 };
 ```
 
+### 现有脚本与自定义流协议 → Orbis `host.*` 速查映射
+
+将现有 Python/JS 目录脚本、自定义 HTTP 客户端或本地流媒体适配器移植为 Android/iOS 通用 Orbis 0.1 插件时，直接将各模块映射到下方原生能力即可（无需引入 Node/浏览器全局 API 或外部第三方依赖）：
+
+| 原有脚本 / 协议模式 | Orbis 0.1 原生能力映射 | 迁移要点与约束 |
+| --- | --- | --- |
+| HTTP 客户端（`requests` / `fetch` / `axios`） | `host.http.request(...)` | 二进制 `Range` 媒体流可直写 `responseCacheKey`；若需自定义 HTTP 方法/协议头、`followRedirects: false`、`cookieMode: 'manual'` 或局域网/明文 HTTP，请在 `manifest.description` 提示用户在 Orbis 扩展详情开启 **单插件信任 / 宽松网络模式**（Orbis `v0.1.2+`） |
+| 本地 HTTP 流代理 / `Range` 改写器 / 字节偏移流适配器 | `VideoSource.proxy: { path, params }` + 导出 `async proxy(input, host)` | **切勿**在 JS 中尝试开启本地 TCP 监听或自启 HTTP 服务；改用 `host.cache.{readSlice,writeSlice,copySlice,compose}`（16 MiB 纯内存易失 LRU 缓存）返回零拷贝 `bodyCacheKey` + `releaseAfterSend: true` |
+| 密码学 / 压缩 / 分段流变换 | `host.crypto.*`（`md5`、`sha1`、`sha256`、`sha512`、`sm3`、`hmac*`、`aesEncrypt`/`aesDecrypt` 可选 `padding: 'none'`、`aesGcm*`、`aesCtr*`、`aesCtrDecryptBatch`、`gzip*`、`zlib*`） | `aesCtrDecryptBatch` 支持 8/16 字节 IV 与任意非 16 字节对齐 `skipBytes` 直接面向 `host.cache` 零拷贝转换；仅对宿主未内置的原语（如椭圆曲线 / P-256）采用纯 JS 实现 |
+| 持久状态与会话 | `host.storage.{get,set,remove}` 与 `host.cookies.{get,set,clear}` | `host.storage` 支持按 `ttlMs` 过期（128 键 / 256 KiB）；`host.cookies` 按域名同步读写插件会话 Cookie |
+| HTML / XPath / 传统字符集 | `host.html.{select,first,xpath,blocks}` 与 `host.charset.{encodeComponent,encodeForm}` | 静态节点快照（通过 `node.attrs.*` 取属性）与 UTF-8 / GBK / GB18030 / Latin-1 编解码 |
+| 移动端并发与速率控制 | `host.sleep(ms)` + 有界 `Promise.all` | 保持移动端友好的小并发度（如 4–6 路在途请求），避免照搬桌面端高并发线程池 |
+
 <a id="ratings"></a>
 
 ## 12. 通用多平台评分与口碑插件（`features: ["ratings"]`）
