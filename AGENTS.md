@@ -21,7 +21,7 @@ Orbis 是中立、本地可控的跨端客户端运行时（类似通用 RSS / O
    - **旧站明文 HTTP 兼容**：用户在扩展设置开启「允许明文 HTTP 连接（旧站点兼容）」后，宿主放行已声明公网域名的明文 HTTP（支持指定端口与无账号凭据的公开 GET/POST，不附带账号 Cookie/Token）。
    - **宽松网络模式**：用户在单插件启用信任模式或在来源管理开启全局宽松网络后生效，支持自定义 HTTP 方法（`PUT`/`DELETE`/`PATCH`/`HEAD`）、自定义协议头、`bodyEncoding`/`responseEncoding:'base64'`、`followRedirects:false`、`cookieMode:'manual'|'shared'`、`maxBytes`（最高 32 MB）及返回完整响应头/`setCookies`；本地联调可用 `npm run smoke -- plugins/<dir> --unrestricted`（或 `--no-sandbox`）。
 3. `item.id`、`chapter.id` 使用来源稳定标识，不用标题、数组下标或临时流地址。
-   `detail({itemId})` 返回的 `id` 需与 `itemId` 一致。分页从 `page: 1` 开始，末页返回 `nextPage: null`（不用 `0` 或 `undefined`）。目录每页最多 1000 条，总计最多 10000 个不同 ID。
+   `detail({itemId})` 返回的 `id` 需与 `itemId` 一致。分页从 `page: 1` 开始，末页返回 `nextPage: null`（不用 `0` 或 `undefined`）。目录每页最多 1000 条，总计最多 30000 个不同 ID（Orbis v1.0.2+；更早宿主为 10000）。
 4. 可选能力需在 `manifest.features` 声明，并在工厂返回对象中导出对应函数：
    `browse` → `latest`，`filters` → `filters`（支持 `optionGroups` 分组与 `{keep:true}` 增量维度缓存；`search()` 同步支持多维 `filter`、`field: 'author'|'tag'|'title'|'all'`、`authorId` 与 `tagId`），
    `lyrics` → `lyrics`，标签检索由 `search` 处理；

@@ -29,7 +29,7 @@ Orbis 是中立、本機可控的跨端用戶端執行環境（類似通用 RSS 
    - 舊站明文 HTTP 相容：使用者在擴充設定開啟「允許明文 HTTP 連線（舊站相容）」後，宿主放行已宣告公網網域的明文 HTTP（支援指定連接埠與無帳號憑證的公開 GET/POST，不附帶帳號 Cookie/Token）。
    - 寬鬆網路模式：使用者在單外掛啟用信任模式或在來源管理開啟全域寬鬆網路後生效，支援自訂 HTTP 方法（PUT/DELETE/PATCH/HEAD）、自訂協定標頭、bodyEncoding/responseEncoding:'base64'、followRedirects:false、cookieMode:'manual'|'shared'、maxBytes（最高 32 MB）及完整回應標頭/setCookies；本機聯調可用 npm run smoke -- plugins/<dir> --unrestricted（或 --no-sandbox）。
 3. item.id、chapter.id 使用來源穩定標識，不用標題、陣列下標或臨時串流網址。
-   detail({itemId}) 回傳的 id 需與 itemId 一致。分頁從 page: 1 開始，末頁回傳 nextPage: null（不用 0 或 undefined）。目錄每頁最多 1000 條，總計最多 10000 個不同 ID。
+   detail({itemId}) 回傳的 id 需與 itemId 一致。分頁從 page: 1 開始，末頁回傳 nextPage: null（不用 0 或 undefined）。目錄每頁最多 1000 條，總計最多 30000 個不同 ID（Orbis v1.0.2+；較早宿主為 10000）。
 4. 可選功能需在 manifest.features 宣告，並在工廠回傳物件中匯出對應函式：
    browse → latest，filters → filters（支援 optionGroups 分組與 {keep:true} 增量維度快取），
    lyrics → lyrics，標籤檢索由 search 處理；

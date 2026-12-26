@@ -111,9 +111,11 @@ When porting an existing Python/JS catalog script, custom REST client, or local 
 - Use stable source IDs for `item.id` and `chapter.id` (never titles, array indexes, or expiring URLs).
 - `detail({ itemId })` must return `id === itemId`, `description`, and `authors: string[]`.
 - Pagination starts at `page: 1`; return `nextPage: null` on the last page (never `0` or `undefined`).
-- `chapters` cap: 1,000 items per page, 10,000 unique IDs total.
+- `chapters` cap: 1,000 items per page, 30,000 unique IDs total on Orbis `v1.0.2+` (10,000 on earlier hosts).
+- `novel`: emit one `paragraph` block per prose paragraph (Orbis `v1.0.2+` also normalizes `\r\n` and splits single-`\n` lines inside `paragraph` blocks while preserving `paraId` / `commentCount` alignment).
 - `novel-ebook`: list only `.epub` and `.txt` editions in `chapters`; `read` returns `{ kind: 'ebook', format: 'epub' | 'txt', resource: { url, headers? }, filename? }`.
-- `video`: up to 30 `sources` (`id <= 1024`, `label <= 100`, `expiresAt` in Unix ms or `null`), `subtitles: []` when absent.
+- `video`: up to 30 `sources` (`id <= 1024`, `label <= 100`, `expiresAt` in Unix ms or `null`), `subtitles: []` when absent. Orbis `v1.0.2+` reconciles HUD quality pills against actual decoded resolution once playback initializes (and discloses mismatched source labels in stream specs), so report real stream heights/labels accurately.
+- `audio`: optional clip/trial lyric alignment offsets (`trialStartMs`, `trialEndMs`, `clipStartMs`, `clipEndMs`, `lyricOffsetMs` in ms) are honored on Orbis `v1.0.2+`, and lyrics auto-detect `lrc` / `yrc` / `krc` / `qrc` / `ttml` / `vtt` / `srt`.
 
 ---
 

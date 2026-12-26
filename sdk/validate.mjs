@@ -1214,6 +1214,11 @@ export function validateResult(method, value, manifest, input = {}, options = {}
       requireValue(source.expiresAt === null || (Number.isSafeInteger(source.expiresAt) && source.expiresAt > 0), 'expiresAt must be epoch ms or null');
       if (audio) {
         optionalType(source, 'trial', 'boolean');
+        for (const key of ['trialStartMs', 'trialEndMs', 'clipStartMs', 'clipEndMs', 'lyricOffsetMs', 'startMs', 'endMs']) {
+          if (source[key] !== undefined) {
+            requireValue(Number.isFinite(source[key]) && source[key] >= 0 && source[key] <= 86400000, 'invalid audio ' + key);
+          }
+        }
       } else {
         optionalType(source, 'live', 'boolean');
         optionalType(source, 'trial', 'boolean');

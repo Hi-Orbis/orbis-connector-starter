@@ -161,8 +161,9 @@ throw host.error('ACCESS_DENIED', 'Verify required', { verifyUrl: 'https://api.e
 
 - **Video `mimeType` (8)**: `video/mp4`, `video/x-flv`, `video/x-matroska`, `video/webm`, `video/quicktime`, `video/mp2t`, `application/vnd.apple.mpegurl`, `application/dash+xml`.
 - **Subtitle `mimeType` (11)**: `text/vtt`, `application/x-subrip`, `text/srt`, `text/x-ssa`, `text/x-ass`, `text/plain`, `application/ttml+xml`, `application/xml`, `text/xml`, `application/zip`, `application/x-zip-compressed`.
-- **Audio `mimeType` (12)**: `audio/mpeg`, `audio/mp3`, `audio/mp4`, `audio/aac`, `audio/flac`, `audio/x-flac`, `audio/wav`, `audio/x-wav`, `audio/ogg`, `audio/webm`, `application/vnd.apple.mpegurl`, `application/x-mpegurl`.
+- **Audio `mimeType` (12)**: `audio/mpeg`, `audio/mp3`, `audio/mp4`, `audio/aac`, `audio/flac`, `audio/x-flac`, `audio/wav`, `audio/x-wav`, `audio/ogg`, `audio/webm`, `application/vnd.apple.mpegurl`, `application/x-mpegurl` (optional clip/trial lyric timing ms fields on Orbis `v1.0.2+`: `trialStartMs`, `trialEndMs`, `clipStartMs`, `clipEndMs`, `lyricOffsetMs`).
 - **Lyrics `format` (7)**: `'lrc' | 'yrc' | 'krc' | 'qrc' | 'vtt' | 'srt' | 'ttml'`.
+- **Host Alignment (`Orbis v1.0.2+`)**: `chapters()` total unique ID cap raised to **30,000** (1,000/page; 10,000 on earlier hosts); novel `paragraph` blocks normalize CRLF and split single-`\n` lines while keeping `paraId`/`commentCount` aligned; video player HUD reconciles quality badges against real decoded resolution.
 
 ---
 

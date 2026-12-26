@@ -1382,4 +1382,32 @@ test('v1.4.0 reader comments protocol validates paragraphComments, pageComments,
     items: [{id: 'c1', author: '读者', content: '坏页号', pageId: 'bad\x07id'}],
     nextPage: null,
   }, mangaManifest, {page: 1}), /pageId/);
+
+  // 4. Audio clip/trial lyric alignment ms fields (Orbis v1.0.2+)
+  const audio = await loadFixture('audio');
+  validateResult('resolve', {
+    kind: 'audio',
+    sources: [{
+      id: 'preview-1',
+      label: '试听',
+      url: media + '/preview.mp3',
+      mimeType: 'audio/mpeg',
+      trial: true,
+      trialStartMs: 30000,
+      trialEndMs: 60000,
+      lyricOffsetMs: 30000,
+      expiresAt: null,
+    }],
+  }, audio.manifest);
+  assert.throws(() => validateResult('resolve', {
+    kind: 'audio',
+    sources: [{
+      id: 'preview-bad',
+      label: '试听',
+      url: media + '/preview.mp3',
+      mimeType: 'audio/mpeg',
+      trialStartMs: -1,
+      expiresAt: null,
+    }],
+  }, audio.manifest), /trialStartMs/);
 });

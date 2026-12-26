@@ -14,6 +14,10 @@
   - **轻量汇总方法 `commentSummary({ itemId, chapterId })`**：返回 `{ chapterCount?, paragraphs?: Record<string, number>, pages?: Record<string, number>, hotTeaser?: { author?, content, likeCount? } }`，一次轻量请求即可拿到本章总数、热评预览与全部有评论段落/页码的计数（无评论键可省略，单章最多 5,000 条段落键）；若正文已下发内联计数也可省略此方法。
   - **统一复用 `reviews` / `postReview` / `likeReview`**：新增可选作用域字段 `ReaderCommentScope`（`paraId?`、`paraIndex?`、`pageId?`、`pageIndex?`），天然复用楼中楼嵌套 `replies` / `threadId`、点赞、防剧透 `spoiler`、排序 `sort`（书评页传 `newest`/`popular`，阅读器评论抽屉传 `hot`/`latest`，建议同时兼容归一化）与登录/验证恢复机制；`Review` 同步支持可选作用域标注及 `avatar` / `quote` / `timeLabel`，分页结果支持可选 `totalCount`。
 - **类型、校验器、离线测试工具与冒烟 CLI 同步升级**：[`sdk/fanfan.d.ts`](sdk/fanfan.d.ts) 与 `sdk/validate.mjs` 新增 `validateCommentSummary()` 及块级/页级边界校验；[`sdk/host-helpers.mjs`](sdk/host-helpers.mjs) 新增 `resolveParagraphIds()`（1:1 复现跳过插图块的 0-based 段落索引兜底）与 `createReaderCommentsTestHarness()`（模拟纯本地/关闭在线评论门控、内联与远端汇总合并及能力校验）；`scripts/smoke.mjs` 新增 `--probe-comments`、`--para-id`、`--para-index`、`--page-index`；Agent Skill（[`skills/orbis-plugin-dev/SKILL.md`](skills/orbis-plugin-dev/SKILL.md)）与 5 语开发手册同步升级。
+- **宿主运行行为对齐（Orbis `v1.0.2+` · 2026-12-26）**：
+  - **目录上限提升至 30,000 章**：`chapters({ itemId, page })` 累计唯一 ID 上限由 10,000 提升至 **30,000**（仍保持每页 ≤ 1,000；`v1.0.1` 及更早宿主维持 10,000）。
+  - **音频试听/片段歌词偏移与多格式自动识别**：`AudioContent.sources` 新增可选毫秒偏移字段 `trialStartMs`、`trialEndMs`、`clipStartMs`、`clipEndMs`、`lyricOffsetMs`（同步补齐类型与校验器校验）；音频歌词运行时支持自动识别 `lrc` / `yrc` / `krc` / `qrc` / `ttml` / `vtt` / `srt`。
+  - **小说单换行段落归一与视频实测清晰度对齐**：宿主对 `paragraph` 块内的 `\r\n` 与单 `\n` 自动按段拆分并保持 `paraId`/`commentCount` 序号对齐；视频播放器底栏清晰度标签在首帧解码后以真实分辨率为准并在规格栏标示源标差异。
 
 ## [1.3.0] - 2026-12-22
 

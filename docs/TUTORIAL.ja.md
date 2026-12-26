@@ -54,7 +54,7 @@ npm run create -- --template novel --id org.example.books \
 | [custom-protocol](../templates/custom-protocol/index.js) | ハンドシェイク・署名・暗号化・メモリキャッシュ・ループバック配信プロキシを調整し、ローカル検証では `--unrestricted` を付与 | 7 グループの `host.*` 基盤 API と `proxy()` で独自プロトコル・ランダム Range シークを貫通 |
 | [rating-provider](../templates/rating-provider/index.js) | `features: ["ratings"]` を宣言し、外部評価サイトの照合・スコア尺度・分布・レビューを対応付け | `lookupRating` が多尺度スコアとネスト返信付きレビュー、未一致時は `null` を返す |
 
-共通の入口は `search({query,page,filter})`、`detail({itemId})`、`chapters({itemId,page})` です。一覧と目次は `{items,nextPage}` を返し、1 ページ目から始め、最終ページは `nextPage: null` にします。作品、章、話、曲の ID は提供元の安定した値を使い、タイトル、配列の添字、一時 URL は避けます。目次は 1 ページ 1,000 件、全体で異なる ID が 10,000 件までです。`browse`、`filters`、`lyrics` などを宣言したら対応するメソッドを実装します。詳細の ID は入力と一致させます。[型定義](../sdk/fanfan.d.ts)も参照してください。
+共通の入口は `search({query,page,filter})`、`detail({itemId})`、`chapters({itemId,page})` です。一覧と目次は `{items,nextPage}` を返し、1 ページ目から始め、最終ページは `nextPage: null` にします。作品、章、話、曲の ID は提供元の安定した値を使い、タイトル、配列の添字、一時 URL は避けます。目次は 1 ページ 1,000 件、全体で異なる ID が最大 30,000 件です（Orbis `v1.0.2+`；旧宿主は 10,000 件）。`browse`、`filters`、`lyrics` などを宣言したら対応するメソッドを実装します。詳細の ID は入力と一致させます。[型定義](../sdk/fanfan.d.ts)も参照してください。
 
 `npm run check` と `npm test` を実行し、接続先を修正してから `npm run smoke -- plugins/my-books --query=sea` を試します。`ALL PASSED (4/4)` と表示されたら `npm run pack -- plugins/my-books my-books.zip` で作成します。「マイページ → ソース管理 → プラグインをインストール」で取り込み、ドメインを確認して同じ作品を検索します。
 

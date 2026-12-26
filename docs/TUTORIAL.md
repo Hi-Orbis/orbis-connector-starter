@@ -54,7 +54,7 @@ npm run create -- --template novel --id org.example.books \
 | [custom-protocol](../templates/custom-protocol/index.js) | 调整协议握手、签名、加解密、内存缓存与回环流代理路由；本地联调加 `--unrestricted` | 用 7 组 `host.*` 底层能力与 `proxy()` 跑通自定义协议及随机 Range Seek 全链路 |
 | [rating-provider](../templates/rating-provider/index.js) | 声明 `features: ["ratings"]`，映射外部评分平台检索、评分刻度、星级分布与短评 | `lookupRating` 返回多刻度评分、分布与嵌套短评，未命中返回 `null` |
 
-`search({query,page,filter})`、`detail({itemId})`、`chapters({itemId,page})` 是共同入口。列表和目录用 `{items,nextPage}`，从第 1 页开始，末页写 `null`。作品、章、集、曲的 ID 使用来源的稳定标识，不用标题、数组下标或临时播放 URL。目录每页最多 1,000 条，总计最多 10,000 个不同 ID。加了 `browse`、`filters`、`lyrics` 等清单能力时，应实现对应方法；详情 ID 与输入必须一致。完整字段见 [类型契约](../sdk/fanfan.d.ts)。
+`search({query,page,filter})`、`detail({itemId})`、`chapters({itemId,page})` 是共同入口。列表和目录用 `{items,nextPage}`，从第 1 页开始，末页写 `null`。作品、章、集、曲的 ID 使用来源的稳定标识，不用标题、数组下标或临时播放 URL。目录每页最多 1,000 条，总计最多 30,000 个不同 ID（Orbis `v1.0.2+`；更早宿主为 10,000）。加了 `browse`、`filters`、`lyrics` 等清单能力时，应实现对应方法；详情 ID 与输入必须一致。完整字段见 [类型契约](../sdk/fanfan.d.ts)。
 
 先跑 `npm run check` 和 `npm test`。改好接口后执行 `npm run smoke -- plugins/my-books --query=sea`，看到 `ALL PASSED (4/4)` 后用 `npm run pack -- plugins/my-books my-books.zip` 生成本地包。回到「我的 → 来源管理 → 安装插件」导入，确认域名，再搜索同一作品。
 

@@ -596,7 +596,7 @@ export interface Setting {
 }
 /** Includes the same optional tags, update status and metadata as a list Item. */
 export interface Detail extends Item { description: string; authors: string[] }
-/** chapters({itemId, page}) returns at most 1,000 per page and 10,000 unique IDs in total. */
+/** chapters({itemId, page}) returns at most 1,000 per page and 30,000 unique IDs in total (Orbis v1.0.2+; 10,000 on earlier hosts). */
 export interface Chapter extends CatalogFields {
   /** Opaque and stable within its item, including across seasons and lines. */
   id: string; title: string;
@@ -846,6 +846,12 @@ export interface AudioContent {
       /** Legacy SDK alias; use application/vnd.apple.mpegurl for App playback. */
       | 'application/x-mpegurl';
     trial?: boolean;
+    /** Optional millisecond clip/trial window & lyric alignment offsets (Orbis v1.0.2+). */
+    trialStartMs?: number;
+    trialEndMs?: number;
+    clipStartMs?: number;
+    clipEndMs?: number;
+    lyricOffsetMs?: number;
     expiresAt: number | null;
   })[];
 }

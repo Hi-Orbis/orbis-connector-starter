@@ -54,7 +54,7 @@ npm run create -- --template novel --id org.example.books \
 | [custom-protocol](../templates/custom-protocol/index.js) | 핸드셰이크·서명·암호화·메모리 캐시·루프백 스트림 프록시를 맞추고 로컬 점검 시 `--unrestricted` 추가 | 7개 `host.*` 기본 API와 `proxy()`로 커스텀 프로토콜 및 임의 Range 탐색 전체 흐름 실행 |
 | [rating-provider](../templates/rating-provider/index.js) | `features: ["ratings"]`를 선언하고 외부 평점 검색·다중 만점 척도·분포·리뷰를 매핑 | `lookupRating`이 다중 척도 평점과 중첩 답글 리뷰, 미일치 시 `null` 반환 |
 
-공통 진입점은 `search({query,page,filter})`, `detail({itemId})`, `chapters({itemId,page})`입니다. 목록과 목차는 `{items,nextPage}`를 반환합니다. 1페이지부터 시작하고 마지막은 `nextPage: null`로 지정합니다. 작품, 장, 회차, 곡에는 원본 서비스의 고정 ID를 쓰고 제목, 배열 인덱스, 임시 URL은 쓰지 않습니다. 목차는 페이지당 최대 1,000개, 전체 고유 ID는 최대 10,000개입니다. `browse`, `filters`, `lyrics` 등을 선언하면 해당 메서드도 구현합니다. 상세 정보 ID는 입력과 같아야 합니다. [타입 정의](../sdk/fanfan.d.ts)를 참고하세요.
+공통 진입점은 `search({query,page,filter})`, `detail({itemId})`, `chapters({itemId,page})`입니다. 목록과 목차는 `{items,nextPage}`를 반환합니다. 1페이지부터 시작하고 마지막은 `nextPage: null`로 지정합니다. 작품, 장, 회차, 곡에는 원본 서비스의 고정 ID를 쓰고 제목, 배열 인덱스, 임시 URL은 쓰지 않습니다. 목차는 페이지당 최대 1,000개, 전체 고유 ID는 Orbis `v1.0.2+` 기준 최대 30,000개(구형 호스트 10,000개)입니다. `browse`, `filters`, `lyrics` 등을 선언하면 해당 메서드도 구현합니다. 상세 정보 ID는 입력과 같아야 합니다. [타입 정의](../sdk/fanfan.d.ts)를 참고하세요.
 
 먼저 `npm run check`와 `npm test`를 실행합니다. API를 수정한 뒤 `npm run smoke -- plugins/my-books --query=sea`를 실행해 `ALL PASSED (4/4)`가 나오면 `npm run pack -- plugins/my-books my-books.zip`로 패키징합니다. ‘내 정보 → 소스 관리 → 플러그인 설치’에서 가져와 도메인을 확인하고 같은 작품을 검색합니다.
 
